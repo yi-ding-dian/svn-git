@@ -45,14 +45,26 @@ export async function gitCheckIgnore(repoRoot: string, relPaths: string[]): Prom
     stdinData: relPaths.join('\0') + '\0',
     timeoutMs: 30_000,
   });
-  // 退出码：0=有被忽略的；1=一个都没有（正常结果，不是错误）；>1=出错
-  if (r.code !== 0 && r.code !== 1) return ignored;
+  // 退出码：0=有被忽略的；1=一个都没有（正常结果，不是错误）；>1=出错。
+  // ⚠ 出错（实测 128，如批量里混入"位于符号链接中"的路径，pnpm 的 node_modules 很常见）时
+  //   **不能整批丢弃**：git 在 fatal 前已经把前面判定的路径写进了 stdout（仍是权威结果），
+  //   丢掉它们会让被忽略的 node_modules 在树里全部显示成干净的 ✓（用户实报）。
+  //   解析 stdout 天然覆盖两种情况：出错时拿回已判定的部分，完全没输出时就是空集合。
   for (const p of r.stdout.split('\0')) if (p) ignored.add(p);
   return ignored;
 }
 
 /** 路径归一：'' / '.' 都表示仓库根 */
 const normDir = (d: string): string => (!d || d === '.' ? '' : d.replace(/\/+$/, ''));
+
+/** 读目录条目名，**跳过符号链接**：`git check-ignore` 对"位于符号链接中"的路径会 fatal（退出码 128），
+ *  一条就能中断整批判定——pnpm 的 node_modules 里大量包文件是软链，正是这个场景（用户实报
+ *  node_modules 整体被认不出来、内部全显示干净 ✓）。符号链接本身也不参与忽略判定。 */
+const readNames = (dir: string): string[] =>
+  fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((e) => !e.isSymbolicLink())
+    .map((e) => e.name);
 
 /** 合批预取的上限：单目录条目数超过 MAX_BATCH_DIR_ENTRIES、或批内路径总数将超过 MAX_BATCH_PATHS 时，
  *  该目录不参与合批，留给惰性路径按需单跑（行为与合批前一致）——防一个巨目录（build/ 产物）把整批拖垮。 */
@@ -71,7 +83,7 @@ export function makeGitIgnoreChecker(repoRoot: string) {
     if (hit) return hit;
     let set = new Set<string>();
     try {
-      const names = fs.readdirSync(path.join(repoRoot, key || '.'));
+      const names = readNames(path.join(repoRoot, key || '.'));
       set = await gitCheckIgnore(
         repoRoot,
         names.map((n) => (key ? `${key}/${n}` : n))
@@ -95,7 +107,7 @@ export function makeGitIgnoreChecker(repoRoot: string) {
     for (const key of pending) {
       let names: string[];
       try {
-        names = fs.readdirSync(path.join(repoRoot, key || '.'));
+        names = readNames(path.join(repoRoot, key || '.'));
       } catch {
         cache.set(key, new Set()); // 读不到：与 load 一致，按"无忽略项"缓存
         continue;
@@ -131,7 +143,7 @@ export function makeGitIgnoreChecker(repoRoot: string) {
       const key = normDir(dirRel);
       let names: string[];
       try {
-        names = fs.readdirSync(path.join(repoRoot, key || '.'));
+        names = readNames(path.join(repoRoot, key || '.'));
       } catch {
         return true; // 读取失败：无可忽略内容，视作全体忽略
       }
