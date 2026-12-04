@@ -151,28 +151,43 @@ function toBytes(n: string, unit: string): number {
   return Math.round(v * mul);
 }
 
+/** 行首阶段词：英文 + 中文 locale 两套。
+ *  ⚠ 系统的 LANG=zh_CN 时 git 的进度行是中文（`接收对象中: 45% (159/352)`）；
+ *  **不能强制 LC_ALL=C 统一成英文**——C locale 下 svn 无法转换中文文件名（见 exec.ts 的 env 注释），
+ *  所以只能在这里把两套词都认下来。中文词条按 git 2.20 的 zh_CN 实测（后续版本基本沿用）：
+ *  枚举对象 / 对象计数中 / 压缩对象中 / 接收对象中 / 写入对象中 / 处理 delta 中。 */
+const RE_COUNTING = /^(?:remote:\s*)?(?:(?:Enumerating|Counting) objects|枚举对象|对象计数中)/;
+const RE_COMPRESSING = /^(?:remote:\s*)?(?:Compressing objects|压缩对象中)/;
+const RE_RECEIVING = /^(?:Receiving objects|接收对象中)/;
+const RE_UPLOADING = /^(?:Writing objects|写入对象中)/;
+const RE_RESOLVING = /^(?:Resolving deltas|处理 delta 中)/;
+/** 完成标记：`done.` / `完成.`（中文行尾常是「完成.」或「完成」） */
+const RE_DONE = /done|完成/;
+
 /** git 的一行 stderr → 更新进度；认不出的行直接忽略（认证提示、远端 hook 输出都在其中） */
 export function progressFromStderr(chan: string, line: string): void {
   const p = map.get(chan);
   if (!p) return;
-  // 对象计数：`Receiving objects:  45% (159/352), …` / `Writing objects: …`。
+  // 对象计数：`Receiving objects:  45% (159/352), …` / `接收对象中: 45% (159/352), …`。
   // 只认接收/写入（真正的传输）；Counting 阶段是远端在数对象，不是"已下载"。
   // 拉取没有总字节，界面拿它画进度条（对象数是 git 明说的，稳定且单调）
-  const objects = /^(?:remote:\s*)?(?:Receiving|Writing) objects:.*?\((\d+)\/(\d+)\)/.exec(line);
+  const objects =
+    /^(?:remote:\s*)?(?:Receiving|Writing) objects:.*?\((\d+)\/(\d+)\)/.exec(line) ??
+    /^(?:接收对象中|写入对象中):.*?\((\d+)\/(\d+)\)/.exec(line);
   if (objects) {
     p.objectsDone = Number(objects[1]);
     p.objectsTotal = Number(objects[2]);
   }
   // 克隆/拉取时这些行带 `remote: ` 前缀（那是远端进程的输出），推送时不带——前缀可选
-  if (/^(remote:\s*)?(Enumerating|Counting) objects/.test(line)) {
+  if (RE_COUNTING.test(line)) {
     p.phase = 'counting';
     return;
   }
-  if (/^(remote:\s*)?Compressing objects/.test(line)) {
+  if (RE_COMPRESSING.test(line)) {
     p.phase = 'compressing';
     return;
   }
-  if (/^Receiving objects/.test(line)) {
+  if (RE_RECEIVING.test(line)) {
     p.phase = 'receiving';
     // `Receiving objects:  23% (831/3609), 2.62 MiB | 4.87 MiB/s`
     const m = /([\d.]+)\s*(KiB|MiB|GiB) \|\s*([\d.]+)\s*(KiB|MiB|GiB)\/s/.exec(line);
@@ -182,7 +197,7 @@ export function progressFromStderr(chan: string, line: string): void {
     }
     return; // 开头几行还没有字节/速度：只更新阶段，数值保持上一次的
   }
-  if (/^Writing objects/.test(line)) {
+  if (RE_UPLOADING.test(line)) {
     p.phase = 'uploading';
     // 推送的中间几行常常**没有**字节和速度（本地传输太快，git 来不及算平均），
     // 只有收尾那行 `Writing objects: 100% (4/4), 2.86 MiB | 33.69 MiB/s, done.` 一定带
@@ -192,11 +207,11 @@ export function progressFromStderr(chan: string, line: string): void {
       p.speed = toBytes(m[3]!, m[4]!);
     }
     // 上传完 → 进入静默的"等服务器"（接收、算引用、回执）
-    if (/done\./.test(line)) p.phase = 'waiting';
+    if (RE_DONE.test(line)) p.phase = 'waiting';
     return;
   }
-  if (/^Resolving deltas/.test(line)) {
+  if (RE_RESOLVING.test(line)) {
     // 解包 100% done 之后就进入**静默的检出阶段**（没有任何输出）——如实切成"检出文件"
-    p.phase = /done/.test(line) ? 'checkout' : 'resolving';
+    p.phase = RE_DONE.test(line) ? 'checkout' : 'resolving';
   }
 }
