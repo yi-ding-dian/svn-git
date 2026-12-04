@@ -67,6 +67,9 @@ export interface RepoInfo {
   canRelease?: boolean;
   /** 项目里有打包脚本（deploy/build.sh 等）：即使没有远程也能打开「发布」弹窗的「本地打包」tab */
   canLocalBuild?: boolean;
+  /** 打开路径上方同时存在 .git 与 .svn（同目录 sameDir / 嵌套 gitRoot+svnRoot）：
+   *  每次打开项目都弹窗提醒核实；无并存为 null */
+  overlap?: { sameDir?: string; gitRoot?: string; svnRoot?: string } | null;
 }
 
 export interface FileStatus {

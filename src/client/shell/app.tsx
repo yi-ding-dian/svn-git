@@ -9,7 +9,7 @@
  *   - use-repo-actions       提交/推送/更新/还原等操作编排
  *  本组件只保留：布局、顶层状态（modal / diffTarget / view）与各 hook 的组合。 */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { get, type RepoInfo } from '../shared/api.js';
+import { get, post, type RepoInfo } from '../shared/api.js';
 import { HistoryView } from '../history/history.js';
 import { DiffView, type DiffTarget } from '../history/diff/index.js';
 import { FsView } from '../filesystem/index.js';
@@ -237,6 +237,47 @@ export function App() {
   useEffect(() => {
     browseDirRef.current = repo?.startRel ?? '';
   }, [repo?.root, repo?.startRel, openTick]);
+
+  // 打开项目时 .git / .svn 并存（同一目录或嵌套）：**每次打开都弹窗**让用户核实，
+  // 不做"不再提示"、不自动删标记、不自动切引擎（用户定稿）。
+  // 触发点选 info.root + openTick：所有打开入口最后都会 setInfo（root 变化覆盖切换项目），
+  // 同一项目重复打开时 root 不变、openTick +1 覆盖；定时刷新 info 不改变这两个值，不会重复弹。
+  useEffect(() => {
+    const ov = info?.overlap;
+    if (!info?.type || !info.root || !ov) return;
+    const asType = info.type === 'git' ? 'Git' : 'SVN';
+    const detail = ov.sameDir
+      ? // {path} 目录里同时存在 .git 和 .svn，当前按 {type} 打开。
+        t('repo.dualVcs.sameDir', { path: ov.sameDir, type: asType })
+      : info.type === 'git'
+        ? // 当前打开的是 Git 仓库 {git}，但它位于 SVN 工作副本 {svn} 内，已按 {type} 打开。
+          t('repo.dualVcs.nestedGit', { git: ov.gitRoot ?? '', svn: ov.svnRoot ?? '', type: asType })
+        : // 当前打开的是 SVN 工作副本 {svn}，但它位于 Git 仓库 {git} 内，已按 {type} 打开。
+          t('repo.dualVcs.nestedSvn', { svn: ov.svnRoot ?? '', git: ov.gitRoot ?? '', type: asType });
+    // 「打开所在目录」定位到冲突的仓库根：同目录并存看该目录，嵌套看当前打开的那个根
+    const revealPath = ov.sameDir ?? (info.type === 'git' ? ov.gitRoot : ov.svnRoot) ?? info.root;
+    setModal({
+      type: 'confirm',
+      title: t('repo.dualVcs.title'),
+      hideCancel: true,
+      confirmLabel: t('repo.dualVcs.ok'),
+      secondaryLabel: t('repo.dualVcs.reveal'),
+      secondaryAction: () => {
+        // 打开所在目录失败：{msg}
+        void post.reveal(revealPath).catch((e: Error) => showToast(t('repo.dualVcs.revealFailed', { msg: e.message }), true));
+      },
+      action: () => {},
+      message: (
+        <>
+          <div className="small">{detail}</div>
+          <div className="dim" style={{ marginTop: 8 }}>
+            {/* 这通常是误操作（例如在工作副本里执行过 git init），也可能是你确实需要的混合仓库。请核实后再继续使用；本工具不会自动删除任何标记文件。 */}
+            {t('repo.dualVcs.hint')}
+          </div>
+        </>
+      ),
+    });
+  }, [info?.root, openTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="app">

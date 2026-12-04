@@ -3,7 +3,7 @@
  *  就地更新在 recent/pull。 */
 
 import path from 'node:path';
-import { detectRepo } from '../../vcs/detect.js';
+import { detectRepo, detectVcsOverlap } from '../../vcs/detect.js';
 import { probeProjectCached } from '../../vcs/probe.js';
 import { sendJson, readBody, type Ctx } from '../http/response.js';
 import { currentScopes } from '../repo-context.js';
@@ -44,7 +44,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         currentScopes.set(r.root, scope);
         // 最近项目同时记住操作范围：下次从侧栏点开直接回到子项目，不用重新逐级选择
         addHistory({ path: r.root, type: r.type, scope: scope || undefined });
-        sendJson(res, 200, { ok: true, repo: r });
+        // .git / .svn 并存（同目录或嵌套）：让前端打开后弹窗提醒核实（每次打开都提示）
+        sendJson(res, 200, { ok: true, repo: r, overlap: detectVcsOverlap(r.cwd) ?? null });
         return true;
       }
       if (p === '/api/history') {

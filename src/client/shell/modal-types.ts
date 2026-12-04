@@ -50,6 +50,8 @@ export type Modal =
       secondaryLabel?: string;
       /** 副按钮是否红色（危险选项） */
       secondaryDanger?: boolean;
+      /** 隐藏「取消」按钮：信息型通知只留「知道了」/副操作 */
+      hideCancel?: boolean;
       action: () => void;
       secondaryAction?: () => void;
       /** 命令预览：悬浮确认/副确认按钮时显示将执行的命令 */

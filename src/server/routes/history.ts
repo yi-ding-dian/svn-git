@@ -6,6 +6,7 @@ import path from 'node:path';
 import { isBinaryFile, inRepoRoot } from '../path-safety.js';
 import { sendJson, type Ctx } from '../http/response.js';
 import { getStatusCached, currentScopes, vcsOf, repoInfo, START_DIR, INSTANCE_ID } from '../repo-context.js';
+import { detectVcsOverlap } from '../../vcs/detect.js';
 import { MSG_PATH_OUT_OF_BOUNDS } from '../errors.js';
 import { t } from '../../shared/i18n/index.js';
 import { detectBuildScript } from '../build-script.js';
@@ -72,7 +73,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         }
         const repo = repoInfo();
         if (!repo) {
-          sendJson(res, 200, { type: null, root: null, url: null, revOrBranch: null, startDir: START_DIR, home: os.homedir(), version, buildDate, commit, dirty, author, authorUrl, homepage, license, instanceId: INSTANCE_ID, canRelease: false });
+          sendJson(res, 200, { type: null, root: null, url: null, revOrBranch: null, startDir: START_DIR, home: os.homedir(), version, buildDate, commit, dirty, author, authorUrl, homepage, license, instanceId: INSTANCE_ID, canRelease: false, overlap: null });
           return true;
         }
         const { vcs } = vcsOf();
@@ -114,6 +115,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
             repo.type === 'git' && fs.existsSync(path.join(repo.root, 'deploy', 'release.mjs')),
           // 本地打包入口：有打包脚本的 git 项目（没有远程、没接入发版也能用）
           canLocalBuild: repo.type === 'git' && detectBuildScript(repo.root) !== null,
+          // .git / .svn 并存（同目录或嵌套）：打开后前端据此弹窗提醒核实
+          overlap: detectVcsOverlap(repo.cwd) ?? null,
         });
         return true;
       }

@@ -730,6 +730,7 @@ export function ModalHost(props: ModalHostProps) {
           danger={modal.danger}
           confirmLabel={modal.confirmLabel}
           secondaryLabel={modal.secondaryLabel}
+          hideCancel={modal.hideCancel}
           confirmCmd={modal.confirmCmd}
           secondaryCmd={modal.secondaryCmd}
           width={modal.width}

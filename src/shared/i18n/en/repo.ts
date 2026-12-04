@@ -333,6 +333,16 @@ export const repo = {
   'repo.bare.openWcHint': 'Open its working copy for daily work:',
   'repo.bare.enterWc': 'Open working copy {name} →',
 
+  // ---- .git / .svn coexist warning on project open (same dir or nested; shown every open) ----
+  'repo.dualVcs.title': 'Both SVN and Git markers detected',
+  'repo.dualVcs.sameDir': 'Directory {path} contains both .git and .svn; opened as {type} for now.',
+  'repo.dualVcs.nestedGit': 'The Git repository {git} is nested inside the SVN working copy {svn}; opened as {type} for now.',
+  'repo.dualVcs.nestedSvn': 'The SVN working copy {svn} is nested inside the Git repository {git}; opened as {type} for now.',
+  'repo.dualVcs.hint': 'This is usually a mistake (for example, git init inside a working copy), but it may also be an intentional mixed repository. Please verify before continuing; this tool will not delete either marker.',
+  'repo.dualVcs.reveal': 'Open containing folder',
+  'repo.dualVcs.revealFailed': 'Failed to open folder: {msg}',
+  'repo.dualVcs.ok': 'Got it',
+
   // ---- 最近项目 ----
   'repo.recent.title': 'Recent Projects (click to open)',
   'repo.recent.invalidTip': '{path} (cannot open: directory deleted or not a working copy)',

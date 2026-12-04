@@ -338,6 +338,16 @@ export const repo = {
   'repo.bare.openWcHint': '请打开它的工作副本进行日常操作：',
   'repo.bare.enterWc': '进入工作副本 {name} →',
 
+  // ---- 打开项目时 .git / .svn 并存提醒（同目录或嵌套；每次打开都提示）----
+  'repo.dualVcs.title': '检测到 SVN 与 Git 标记并存',
+  'repo.dualVcs.sameDir': '{path} 目录里同时存在 .git 和 .svn，当前按 {type} 打开。',
+  'repo.dualVcs.nestedGit': '当前打开的是 Git 仓库 {git}，但它位于 SVN 工作副本 {svn} 内，已按 {type} 打开。',
+  'repo.dualVcs.nestedSvn': '当前打开的是 SVN 工作副本 {svn}，但它位于 Git 仓库 {git} 内，已按 {type} 打开。',
+  'repo.dualVcs.hint': '这通常是误操作（例如在工作副本里执行过 git init），也可能是你确实需要的混合仓库。请核实后再继续使用；本工具不会自动删除任何标记文件。',
+  'repo.dualVcs.reveal': '打开所在目录',
+  'repo.dualVcs.revealFailed': '打开目录失败：{msg}',
+  'repo.dualVcs.ok': '知道了',
+
   // ---- 最近项目（OpenBrowser 顶部的列表 + 右键菜单）----
   'repo.recent.title': '最近项目（点击打开）',
   'repo.recent.invalidTip': '{path}（打不开，目录已删除或不是工作副本）',
