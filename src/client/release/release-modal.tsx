@@ -143,7 +143,7 @@ export const ReleaseFormPanel = forwardRef<
     /** 最后一次拿到的 Actions 页面地址（该次 run 或 Actions 列表页） */
     let htmlUrl = '';
     const failedResult = (message: string) => ({ ok: false, message, data: { kind: 'release', tag: taskTag, htmlUrl } });
-    // 前 2 分钟等 run 出现；run 出现后最多等 60 分钟
+    // 前 5 分钟等 run 出现；run 出现后最多等 60 分钟
     // （Electron 首次构建含 npm ci + electron-builder，常见 6–12 分钟，不能按 10 分钟掐）
     for (let i = 0; i < 240; i++) {
       if (signal.aborted) return { ok: false, message: t('ops.release.taskCancelled') };
@@ -153,8 +153,10 @@ export const ReleaseFormPanel = forwardRef<
           if (s.htmlUrl) htmlUrl = s.htmlUrl;
           if (s.status === 'pending') {
             noRun++;
-            // 2 分钟还看不到任何 run：workflow 未推送/未触发/被禁用，直接失败并说明原因
-            if (!sawRun && noRun >= 8) {
+            // 5 分钟还看不到任何 run：GitHub 的 /actions/runs 列表对新 run 有可见性延迟
+            // （run 已在跑、列表接口还可能晚一两分钟才返回），2 分钟窗口实测误报过（v2.2.1）；
+            // 延到 5 分钟，仍没有才判失败并说明「可能仍在排队」。
+            if (!sawRun && noRun >= 20) {
               return failedResult(t('ops.release.taskNoRun', { tag: taskTag }));
             }
           } else {

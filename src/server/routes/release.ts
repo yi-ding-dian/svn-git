@@ -135,9 +135,12 @@ async function releaseStatus(
       return { ok: false, error: `HTTP ${res.status}`, status: 'pending', conclusion: null, htmlUrl: '', artifacts: [] };
     }
     const data = (await res.json()) as { workflow_runs?: Record<string, unknown>[] };
+    // 兜底：个别情况下 run 的 head_branch 不是 tag 名（或为空），再用 tag 指向的提交 sha 匹配。
+    // 只认本地存在的 tag；解析失败（tag 未拉到本地）就只用 head_branch。
+    const tagSha = (await gitOut(root, ['rev-parse', `${tag}^{}`])).trim();
     const runInfo = (data.workflow_runs ?? []).find(
       (r) =>
-        r.head_branch === tag &&
+        (r.head_branch === tag || (tagSha !== '' && r.head_sha === tagSha)) &&
         (!docker || String(r.path ?? '') === '.github/workflows/docker.yml'),
     );
     if (!runInfo) {

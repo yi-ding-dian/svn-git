@@ -295,7 +295,7 @@ export const ops = {
   'ops.release.stepWaitCi': '等待 CI 启动',
   'ops.release.stepBuild': 'CI 构建中',
   'ops.release.stepDone': '完成',
-  'ops.release.taskNoRun': '未检测到 {tag} 的 GitHub Actions 运行，请检查 workflow 是否已推送到默认分支、tag 是否在 workflow 之后推送、Actions 是否启用',
+  'ops.release.taskNoRun': '暂未查到 {tag} 的 GitHub Actions 运行记录（GitHub 列表可能延迟），可能仍在排队，请点「查看日志」确认；若一直没有，请检查 workflow 是否已推送到默认分支、Actions 是否启用',
   'ops.release.taskFailed': '{tag} 构建失败，请到 GitHub Actions 查看日志',
   'ops.release.taskTimeout': '{tag} 构建时间过长，请到发布历史查看',
   'ops.release.taskCancelled': '发布已取消',

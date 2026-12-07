@@ -294,7 +294,7 @@ export const ops = {
   'ops.release.stepWaitCi': 'Waiting for CI to start',
   'ops.release.stepBuild': 'CI build in progress',
   'ops.release.stepDone': 'Done',
-  'ops.release.taskNoRun': 'No GitHub Actions run found for {tag}; check that the workflow is on the default branch, the tag was pushed after the workflow, and Actions is enabled',
+  'ops.release.taskNoRun': 'No GitHub Actions run found for {tag} yet (the GitHub run list can lag); it may still be queued — check the logs to confirm. If it never appears, check that the workflow is on the default branch and Actions is enabled',
   'ops.release.taskFailed': '{tag} build failed; check the GitHub Actions log',
   'ops.release.taskTimeout': '{tag} is taking too long; check the release history',
   'ops.release.taskCancelled': 'Release cancelled',
