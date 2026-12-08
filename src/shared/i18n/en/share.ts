@@ -47,4 +47,9 @@ export const share: Record<ShareKey, string> = {
   'share.noticeTitle': 'LAN access',
   'share.noticeJoin': '{ip} joined (online {n}/{max})',
   'share.noticeLeave': '{ip} left (online {n}/{max})',
+  // ---- Remote terminal (high-risk switch) ----
+  'share.allowRemoteTerminal': 'Allow remote terminal commands',
+  'share.allowRemoteTerminalHint': 'High risk: the terminal runs arbitrary commands (including pipes/redirects). Once enabled, allowlisted visitors can run commands on this machine — effectively taking control of it. Only use on a trusted LAN.',
+  'share.allowRemoteTerminalWarn': '⚠ Remote command execution is allowed: make sure every computer that can access this share is trusted.',
+  'share.remoteTerminalDenied': 'Remote terminal is not enabled (turn on "Allow remote terminal commands" in sharing settings, and set sharing to read-write)',
 };

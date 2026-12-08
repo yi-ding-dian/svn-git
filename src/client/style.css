@@ -2161,3 +2161,18 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, .16);
   font-size: 12px; white-space: nowrap;
 }
+
+/* ---------- 终端 Tab 补全候选 ---------- */
+.term-complete {
+  max-height: 180px; overflow-y: auto;
+  margin-bottom: 6px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--panel);
+}
+.term-complete-item {
+  padding: 4px 10px; cursor: pointer; font-size: 12px;
+  display: flex; align-items: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.term-complete-item:hover { background: var(--panel2); }
+.term-complete-item.active { background: var(--panel2); color: var(--accent); }

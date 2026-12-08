@@ -65,6 +65,10 @@ interface Props {
   repoType: 'svn' | 'git' | 'dir';
   /** false = 文件夹项目（无版本控制）：不渲染状态徽标、不显示状态筛选（默认 true） */
   statusEnabled?: boolean;
+  /** 远程访问且共享允许远程终端：右键菜单显示「终端（在服务器上执行）」 */
+  remoteTerminalAllowed?: boolean;
+  /** 打开应用内终端面板（dir 相对仓库根，空 = 当前浏览目录；run = 打开后自动执行的命令） */
+  onOpenTerminal?: (dir: string, run?: string) => void;
   /** 仓库根（切换仓库时重置浏览位置，避免残留上次目录） */
   repoRoot?: string | null;
   /** 操作范围(相对仓库根):大仓库打开的子项目,浏览从这里开始 */
@@ -876,6 +880,9 @@ export function FsView(props: Props) {
     repoType: props.repoType,
     // 远程访问：隐藏在本机启动外部程序的项，换浏览器新标签打开
     remote: Boolean(props.remote),
+    // 远程终端（应用内面板，在服务器执行）：共享明确允许时才显示
+    remoteTerminalAllowed: Boolean(props.remoteTerminalAllowed),
+    openTerminalPanel: (dir, run) => props.onOpenTerminal?.(dir, run),
     dir: data?.dir ?? '',
     root: data?.root,
     setIgnoreTarget,

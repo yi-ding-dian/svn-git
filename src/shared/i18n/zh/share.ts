@@ -43,4 +43,9 @@ export const share = {
   'share.noticeTitle': '局域网访问',
   'share.noticeJoin': '{ip} 已加入（在线 {n}/{max}）',
   'share.noticeLeave': '{ip} 已离开（在线 {n}/{max}）',
+  // ---- 远程终端（高风险开关）----
+  'share.allowRemoteTerminal': '允许远程执行终端命令',
+  'share.allowRemoteTerminalHint': '高风险：终端可执行任意命令（含管道/重定向）。开启后，白名单内的访问者能在本机执行命令，等于掌握本机控制权；仅在同一局域网可信环境使用。',
+  'share.allowRemoteTerminalWarn': '⚠ 已允许远程执行任意命令：请确认所有可访问的电脑都可信。',
+  'share.remoteTerminalDenied': '远程终端未开启（需要在共享设置中开启「允许远程执行终端命令」，且共享模式为可写）',
 };

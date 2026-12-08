@@ -38,7 +38,7 @@ const LOCAL_ONLY_PATHS = new Set([
   '/api/share/restart',
   '/api/share/events',
 ]);
-const LOCAL_ONLY_PREFIXES = ['/api/terminal', '/api/local-build'];
+const LOCAL_ONLY_PREFIXES = ['/api/local-build'];
 
 export interface AccessResult {
   ok: boolean;
@@ -83,6 +83,12 @@ export function checkAccess(req: http.IncomingMessage, p: string): AccessResult 
     return { ok: false, status: 403, error: t('share.localOnly'), local, ip, readOnly: true };
   }
 
+  // 远程终端：需要共享同时打开「可写」与「允许远程执行命令」两个开关（默认都关）。
+  // ⚠ 终端是不带护栏的任意命令（shell 执行），等于把本机控制权交给白名单内的访问者；
+  //   只读模式下即使开了开关也拒绝——写权限都不给，更不该给 shell。
+  if (p.startsWith('/api/terminal') && (!cfg.allowRemoteTerminal || cfg.readOnly)) {
+    return { ok: false, status: 403, error: t('share.remoteTerminalDenied'), local, ip, readOnly: true };
+  }
   // 语言包：远程页面在加入会话前就要读取（只放行 GET；POST 改语言仍受只读/会话约束）
   if (p === '/api/lang' && req.method === 'GET') return { ok: true, local, ip, readOnly: true };
 

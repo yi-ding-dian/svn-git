@@ -21,17 +21,163 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { run } from '../../vcs/exec.js';
+import { run, runStream } from '../../vcs/exec.js';
 import { sendJson, readBody, type Ctx } from '../http/response.js';
 import { vcsOf, invalidateStatusCache } from '../repo-context.js';
 import { inRepoRoot } from '../path-safety.js';
 import { t } from '../../shared/i18n/index.js';
 
-/** 命令超时：30 秒（用户定的）。超时只是兜底 —— 长命令随时可以 Ctrl+C 中断 */
-const TIMEOUT_MS = 30_000;
+/** 命令超时：10 分钟（原 30 秒，构建/测试脚本常超过；超时只是兜底，长命令随时可 Ctrl+C 中断） */
+const TIMEOUT_MS = 10 * 60_000;
 
 export async function handle(ctx: Ctx): Promise<boolean> {
-  const { req, res, p } = ctx;
+  const { req, res, p, url } = ctx;
+
+  if (p === '/api/terminal/complete' && req.method === 'GET') {
+    // Tab 补全的路径部分：只读列目录（命令/子命令由前端静态表补，不用过接口）。
+    // dir = 终端当前工作目录（相对仓库根）；prefix = 正在补的词（可含子路径，如 `src/ser`）。
+    // 返回与 prefix 同形的候选（`src/server`），前端直接替换当前词。
+    const { repo } = vcsOf();
+    const dirRel = String(url.searchParams.get('dir') ?? '').trim();
+    const prefix = String(url.searchParams.get('prefix') ?? '');
+    /** 空结果（越界/不存在/不可读统一按"没有候选"回，前端静默） */
+    const empty = (): boolean => {
+      sendJson(res, 200, { items: [] as { path: string; isDir: boolean }[] });
+      return true;
+    };
+    // 工作目录必须存在且在工作副本内（与 /api/terminal/run 同一道边界）
+    let cwdAbs = repo.root;
+    if (dirRel) {
+      const abs = path.resolve(repo.root, dirRel);
+      if (!inRepoRoot(repo.root, abs)) return empty();
+      try {
+        if (!fs.statSync(abs).isDirectory()) return empty();
+      } catch {
+        return empty();
+      }
+      cwdAbs = abs;
+    }
+    // 拆成「子目录 + 片段」：prefix 最后一个 / 之前的目录部分要在 cwd 下
+    const slash = prefix.lastIndexOf('/');
+    const sub = slash >= 0 ? prefix.slice(0, slash) : '';
+    const frag = slash >= 0 ? prefix.slice(slash + 1) : prefix;
+    if (sub.split('/').some((s) => s === '..')) return empty();
+    const baseAbs = path.resolve(cwdAbs, sub || '.');
+    if (!inRepoRoot(repo.root, baseAbs)) return empty();
+    let names: fs.Dirent[];
+    try {
+      if (!fs.statSync(baseAbs).isDirectory()) return empty();
+      names = fs.readdirSync(baseAbs, { withFileTypes: true });
+    } catch {
+      return empty();
+    }
+    // 隐藏项只在片段以 . 开头时才补（与 shell 习惯一致）
+    const showHidden = frag.startsWith('.');
+    const items = names
+      .filter((e) => (showHidden || !e.name.startsWith('.')) && e.name.startsWith(frag))
+      .map((e) => {
+        let isDir = e.isDirectory();
+        if (e.isSymbolicLink()) {
+          try {
+            isDir = fs.statSync(path.join(baseAbs, e.name)).isDirectory();
+          } catch {
+            /* 断链：按文件处理 */
+          }
+        }
+        return { path: sub ? `${sub}/${e.name}` : e.name, isDir };
+      })
+      .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.path.localeCompare(b.path))
+      .slice(0, 50);
+    sendJson(res, 200, { items });
+    return true;
+  }
+
+  if (p === '/api/terminal/stream' && req.method === 'POST') {
+    // 流式执行：NDJSON 逐行推送 stdout/stderr（终端面板实时显示）。
+    // 与 /api/terminal/run 同一套边界：命令/cwd 校验、10 分钟超时、断开即杀、输出编码探测。
+    const { repo } = vcsOf();
+    const body = await readBody(req);
+    const cmdline = String(body.cmd ?? '').trim();
+    if (!cmdline) {
+      // 命令为空
+      sendJson(res, 400, { error: t('srv.emptyCommand') });
+      return true;
+    }
+    let cwd = repo.root;
+    const dirRel = String(body.dir ?? '').trim();
+    if (dirRel) {
+      const abs = path.resolve(repo.root, dirRel);
+      if (!inRepoRoot(repo.root, abs) || !fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) {
+        // 执行目录无效（不存在或超出仓库范围）
+        sendJson(res, 400, { error: t('srv.invalidCwd') });
+        return true;
+      }
+      cwd = abs;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      'X-Accel-Buffering': 'no',
+    });
+    const ac = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
+    /** 推送上限：终端只是人看的，超过后不再推送（结尾标 clipped），进程照常跑完/被杀 */
+    const MAX_STREAM = 512 * 1024;
+    let total = 0;
+    let clipped = false;
+    const send = (ev: unknown) => {
+      if (res.writableEnded) return;
+      try {
+        res.write(`${JSON.stringify(ev)}\n`);
+      } catch {
+        /* 客户端已断开：忽略 */
+      }
+    };
+    const push = (type: 'out' | 'err', text: string) => {
+      if (clipped) return;
+      total += text.length;
+      if (total > MAX_STREAM) {
+        clipped = true;
+        return;
+      }
+      send({ type, text });
+    };
+    let r: Awaited<ReturnType<typeof runStream>>;
+    try {
+      r = await runStream(cmdline, [], {
+        shell: true, // 完整命令行：管道 / 重定向 / && 都能用
+        cwd,
+        decode: 'auto',
+        timeoutMs: TIMEOUT_MS,
+        signal: ac.signal,
+        env: {
+          GIT_TERMINAL_PROMPT: '0',
+          GIT_PAGER: 'cat',
+          GIT_CONFIG_PARAMETERS: "'color.ui=always'",
+        },
+        onLine: (line) => {
+          push('out', `${line}\n`);
+        },
+        onStderrLine: (line) => {
+          push('err', `${line}\n`);
+        },
+      });
+    } catch (e) {
+      // 子进程起不来等：响应头已发送，不能再走 sendJson（会 ERR_HTTP_HEADERS_SENT 把进程带崩）
+      send({ type: 'err', text: `${(e as Error).message}\n` });
+      send({ type: 'end', ok: false, code: -1 });
+      res.end();
+      return true;
+    }
+    // 命令可能改了工作区/索引 —— 失效状态缓存（同非流式分支）
+    invalidateStatusCache(repo.root);
+    send({ type: 'end', ok: r.code === 0, code: r.code, aborted: r.aborted === true, timedOut: r.timedOut === true, clipped });
+    res.end();
+    return true;
+  }
+
   if (p !== '/api/terminal/run' || req.method !== 'POST') return false;
 
   const { repo } = vcsOf();
@@ -70,7 +216,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     timeoutMs: TIMEOUT_MS,
     signal: ac.signal,
     env: {
-      GIT_TERMINAL_PROMPT: '0', // 要账号密码时直接失败，别卡到 30 秒超时
+      GIT_TERMINAL_PROMPT: '0', // 要账号密码时直接失败，别卡到超时
       GIT_PAGER: 'cat', // 管道里跑分页器会挂住；cat 等价于 --no-pager
       GIT_CONFIG_PARAMETERS: "'color.ui=always'", // 强制上色（见文件头）
     },

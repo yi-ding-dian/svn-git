@@ -36,7 +36,8 @@ export type Modal =
   | { type: 'remote-conflicts'; files: { path: string; lines: number[] }[] }
   | { type: 'revert-confirm'; dir: string; dirLabel: string; items: { path: string; code: string }[] }
   | { type: 'rename'; from: string; fsMode: boolean }
-  | { type: 'terminal' }
+  /** dir：打开时的工作目录（相对仓库根）；run：打开后自动执行的命令（执行记录里显示命令行） */
+  | { type: 'terminal'; dir?: string; run?: string }
   /** 项目代码统计（⋯ 菜单）：按目录统计行数并导出 md */
   | { type: 'code-stats' }
   /** 局域网共享配置（⋯ 菜单） */

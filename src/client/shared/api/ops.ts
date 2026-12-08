@@ -147,13 +147,22 @@ export const postOps = {
       stderr: string;
       /** 被 Ctrl+C 中断 */
       aborted?: boolean;
-      /** 超过 30 秒被终止 */
+      /** 超过 10 分钟被终止 */
       timedOut?: boolean;
       /** 危险命令：后端**没有执行**，等前端确认后带 confirm 重发 */
       needConfirm?: boolean;
       reason?: string;
       error?: string;
     }>('/api/terminal/run', json({ cmd, confirm, dir }, signal)),
+  /** 终端流式执行：NDJSON 事件流（out/err/end），由终端面板逐行解析实时显示。
+   *  直接返回 fetch Response —— 不走 api()（那会等整段 body 并 JSON.parse）。 */
+  terminalStream: (cmd: string, dir = '', signal?: AbortSignal) =>
+    fetch('/api/terminal/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cmd, dir }),
+      signal,
+    }),
   tag: (action: 'create' | 'delete', name: string) => api<VcsResult>('/api/tag', json({ action, name })),
   stash: (action: 'push' | 'pop' | 'drop', message = '', index = 0, paths?: string[]) =>
     api<VcsResult>('/api/stash', json({ action, message, index, paths })),

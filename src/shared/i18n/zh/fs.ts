@@ -132,6 +132,9 @@ export const fs = {
   'fs.act.updateRepo': '更新仓库',
   'fs.act.commitModified': '提交修改的文件…',
   'fs.act.openTerminal': '打开终端',
+  // 远程访问：应用内终端面板（命令在共享主机上执行）
+  'fs.act.openTerminalRemote': '终端（在服务器上执行）',
+  'fs.act.openTerminalRemoteTitle': '打开应用内终端：命令在共享主机上执行，工作目录 = 当前目录',
   'fs.act.openTerminalTitle': '在当前目录打开系统终端窗口',
   'fs.act.openFileManager': '打开文件管理器',
   'fs.act.copyCurPath': '复制当前路径',

@@ -9,7 +9,20 @@ export const term = {
   'term.title': '终端',
   'term.backToRoot': '回根目录',
   'term.backToRootTitle': '把执行目录切回仓库根（已经跑过的记录保留，只影响后面的命令）',
-  'term.footHint': '只支持 git / svn · Enter 执行 · ↑↓ 历史 · Ctrl+C 中断',
+  'term.footHint': '只支持 git / svn · Enter 执行 · ↑↓ 历史 · Tab 补全 · Ctrl+C 中断',
+  // 补全候选里的目录标记
+  'term.dirLabel': '目录',
+  // 终端 cd：面板自己维护工作目录（服务端每条命令是独立子进程）
+  'term.cdOutOfScope': '目录不在当前仓库内',
+  'term.cdNotFound': '目录不存在或无法读取：{path}',
+  'term.cdChanged': '已切换目录：{path}',
+  // 流式输出（实时显示）的异常提示
+  'term.streamUnavailable': '无法读取输出流（命令可能仍在执行）',
+  'term.streamClipped': '输出过多，后续内容不再显示（命令可能仍在执行）',
+  // 命令执行中关闭面板：先确认（关闭会中断命令）
+  'term.closeBusyTitle': '命令正在执行',
+  'term.closeBusyMsg': '关闭终端会中断正在执行的任务，确定关闭吗？',
+  'term.closeBusyConfirm': '中断并关闭',
   'term.clear': '清空记录',
   'term.clearTitle': '清掉上面这些执行记录（本次会话内的）',
   // 输入行的「执行」按钮；「关闭」按钮复用 common.close
@@ -39,7 +52,7 @@ export const term = {
   'term.noOutput': '■ 命令没有输出',
   // 被护栏拒绝（已中断 / 超时）时记在命令下方的补充说明
   'term.noteAborted': '已中断',
-  'term.noteTimeout': '超过 30 秒，已终止',
+  'term.noteTimeout': '超过 10 分钟，已终止（长任务可用系统终端，或在确认不会卡住时重试）',
   // 单条输出过长被截断时的收尾提示（{n} = 保留的字符数）
   'term.outputTruncated': '…（输出过长，仅保留前 {n} 字符）',
 

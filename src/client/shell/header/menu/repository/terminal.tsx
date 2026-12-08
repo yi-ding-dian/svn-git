@@ -6,7 +6,10 @@ import { IconTerminal } from '../../../../ui/icons.js';
 import type { ToolDef } from '../types.js';
 
 export const terminalTool: ToolDef = {
-  key: 'terminal', zone: 'menu', visible: (c) => !!c.repoType,
+  key: 'terminal',
+  zone: 'menu',
+  // 远程访问：只有共享设置明确开启「允许远程执行终端命令」才显示（后端同样校验）
+  visible: (c) => !!c.repoType && (!c.remote || Boolean(c.allowRemoteTerminal)),
   render: (c) => ({
     icon: <IconTerminal />,
     label: t('shell.tool.terminal'),

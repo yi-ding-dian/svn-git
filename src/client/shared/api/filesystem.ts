@@ -167,6 +167,11 @@ export const getFilesystem = {
   /** 读文件头判断是否二进制（未知扩展名用）：含 NUL 字节即二进制 */
   fileKind: (rel: string) =>
     api<{ ok: boolean; binary?: boolean; error?: string }>(`/api/file-kind?path=${encodeURIComponent(rel)}`),
+  /** 终端 Tab 补全的路径候选（dir = 终端工作目录，prefix = 正在补的词；相对仓库根） */
+  terminalComplete: (dir: string, prefix: string) =>
+    api<{ items: { path: string; isDir: boolean }[] }>(
+      `/api/terminal/complete?dir=${encodeURIComponent(dir)}&prefix=${encodeURIComponent(prefix)}`,
+    ),
   /** 当前目录状态：deep=true 查子树（进入目录时用），否则只查直接子项（轮询用） */
   fsStatus: (dir?: string, deep = false) =>
     api<{

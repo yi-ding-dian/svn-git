@@ -1,7 +1,7 @@
 /** 终端弹窗：非交互 git / svn 命令的快捷通道。
  *
  *  **护栏在后端**（routes/terminal.ts）：只放行 git/svn、不走 shell（管道/重定向拒绝）、
- *  交互式命令拒绝、危险命令先确认、30 秒超时。这里只负责把结果讲清楚。
+ *  交互式命令拒绝、危险命令先确认、10 分钟超时。这里只负责把结果讲清楚。
  *
  *  交互：
  *   - Enter 执行；↑↓ 翻历史（localStorage 持久化，与工具其他偏好一致）
@@ -16,6 +16,7 @@ import { isImeComposing } from '../shared/utils.js';
 import { ModalShell } from '../ui/modal-shell.js';
 import { ConfirmModal } from '../ui/prompt.js';
 import { Tooltip } from '../ui/tooltip.js';
+import { wordAt, commandCandidates, subcommandCandidates, commonPrefix } from './complete.js';
 
 /** 状态码配色：与文件列表里的状态徽标同一套色（M 橙 / A 绿 / D 红 / ? 灰 …） */
 const STATUS_COLOR: Record<string, string> = {
@@ -114,6 +115,8 @@ interface Entry {
   note?: string;
   /** 被护栏拒绝（区别于"命令本身失败"）——回显时用提示色而不是错误色 */
   rejected?: boolean;
+  /** 正在执行：输出还在实时追加（结束时置回 false） */
+  running?: boolean;
 }
 
 const HIST_KEY = 'svngit-term-history';
@@ -165,6 +168,8 @@ async function loadEntries(): Promise<Entry[]> {
 
 export function TerminalModal(props: {
   initialDir?: string;
+  /** 打开后自动执行的命令（右键脚本「终端（在服务器上执行）」）：执行记录里会显示命令行 */
+  initialCommand?: string;
   repoRoot?: string;
   /** 仓库类型（'svn' | 'git' | ''）：决定空状态示例和输入框提示给哪套命令 ——
    *  在 SVN 项目里提示 git 命令会误导（用户实报） */
@@ -187,9 +192,13 @@ export function TerminalModal(props: {
   // 仓库根。分隔符跟随仓库根本身的风格：Windows 上是 `D:\proj\sub`，用 `/` 拼会变成
   // `D:\proj/sub`（用户实报）；Linux 根就是 `/`，行为不变
   const pathSep = (props.repoRoot ?? '').includes('\\') ? '\\' : '/';
-  const fullPath = props.repoRoot
-    ? `${props.repoRoot}${cwd ? pathSep + cwd.split('/').join(pathSep) : ''}`
-    : cwd.split('/').join(pathSep) || t('term.repoRoot');
+  /** 拼接完整磁盘路径（标题/提示用）：分隔符跟随仓库根本身风格 */
+  const pathOf = (rel: string): string =>
+    props.repoRoot
+      ? `${props.repoRoot}${rel ? pathSep + rel.split('/').join(pathSep) : ''}`
+      : rel.split('/').join(pathSep) || t('term.repoRoot');
+
+  const fullPath = pathOf(cwd);
   /** 按仓库类型给示例/提示（SVN 项目里提示 git 命令会误导 —— 用户实报） */
   const isSvn = props.repoType === 'svn';
   const binName = isSvn ? 'svn' : 'git';
@@ -211,11 +220,25 @@ export function TerminalModal(props: {
         [t('term.ex.gitRenameCmd'), t('term.ex.gitRename')],
       ];
   const [entries, setEntries] = useState<Entry[]>([]);
+  /** 会话记录加载完成（自动执行的命令要等它加载完再插记录，否则会被这次 setEntries 覆盖掉） */
+  const [entriesReady, setEntriesReady] = useState(false);
   // 打开时读记录（含"服务是否重启过"的校验）—— modal 每次打开都是重新挂载，跑一次就够
   useEffect(() => {
-    void loadEntries().then(setEntries);
+    void loadEntries().then((list) => {
+      setEntries(list);
+      setEntriesReady(true);
+    });
   }, []);
   const [input, setInput] = useState('');
+  /** Tab 补全浮层：候选 + 高亮下标 + 替换边界（命令/子命令/路径共用） */
+  const [comp, setComp] = useState<{
+    items: { text: string; isDir?: boolean }[];
+    idx: number;
+    start: number;
+    end: number;
+  } | null>(null);
+  /** 路径补全的请求序号：连续按 Tab 时只认最后一次 */
+  const compSeq = useRef(0);
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<string[]>(loadHistory);
   const [hIdx, setHIdx] = useState(-1); // 历史游标：-1 = 不在翻历史
@@ -277,43 +300,110 @@ export function TerminalModal(props: {
     }
   };
 
-  const runCmd = async (cmd: string, confirm = false) => {
+  const runCmd = async (cmd: string) => {
     setBusy(true);
     const ac = new AbortController();
     abortRef.current = ac;
-    try {
-      const r = await post.terminalRun(cmd, cwd, confirm, ac.signal);
-      if (r.error) {
-        pushEntry({ cmd, dir: cwd, stdout: '', stderr: '', note: r.error, ok: false, rejected: true });
-        return;
-      }
-      if (r.needConfirm) {
-        // 后端**没有执行**：先问用户。顺手拿"当前几个文件未提交"，让后果具体化
-        let changed = 0;
+    // 先插一条"运行中"记录，输出边收边追加（结束时补齐退出状态并落盘）
+    setEntries((prev) => [...prev, { cmd, dir: cwd, stdout: '', stderr: '', ok: false, running: true }]);
+    let out = '';
+    let errText = '';
+    let lastFlush = 0;
+    /** 实时刷新最后一条记录（节流：大输出不每行 setState，100ms 一次） */
+    const flush = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastFlush < 100) return;
+      lastFlush = now;
+      setEntries((prev) => {
+        if (!prev.length) return prev;
+        const last = prev[prev.length - 1]!;
+        if (!last.running) return prev;
+        const next = [...prev];
+        next[next.length - 1] = { ...last, stdout: clip(out), stderr: clip(errText) };
+        return next;
+      });
+    };
+    /** 收尾：补齐 ok/note、取消运行中标记、写入会话存储 */
+    const finish = (patch: Partial<Entry>) => {
+      setEntries((prev) => {
+        if (!prev.length) return prev;
+        const last = prev[prev.length - 1]!;
+        if (!last.running) return prev;
+        const next = [...prev];
+        next[next.length - 1] = { ...last, ...patch, running: false, stdout: clip(out), stderr: clip(errText) };
         try {
-          const st = await get.status();
-          changed = st.items.filter((f) => f.code && f.code !== ' ').length;
+          sessionStorage.setItem(ENTRIES_KEY, JSON.stringify(next.slice(-ENTRIES_MAX)));
         } catch {
-          /* 拿不到就不显示条数，不影响确认 */
+          /* 配额满等：不致命 */
         }
-        // 这是危险操作
-        setCfm({ cmd, reason: r.reason ?? t('term.danger.reason'), changed });
+        return next;
+      });
+    };
+    try {
+      const res = await post.terminalStream(cmd, cwd, ac.signal);
+      if (!res.ok) {
+        let msg = `HTTP ${res.status}`;
+        try {
+          const j = (await res.json()) as { error?: string };
+          if (j.error) msg = j.error;
+        } catch {
+          /* 非 JSON：用状态码 */
+        }
+        finish({ ok: false, note: msg, rejected: true });
         return;
       }
-      pushEntry({
-        cmd,
-        dir: cwd,
-        stdout: r.stdout,
-        stderr: r.stderr,
-        ok: r.ok,
-        // 已中断 / 超过 30 秒，已终止
-        note: r.aborted ? t('term.noteAborted') : r.timedOut ? t('term.noteTimeout') : undefined,
+      const reader = res.body?.getReader();
+      if (!reader) {
+        finish({ ok: false, note: t('term.streamUnavailable') });
+        return;
+      }
+      const dec = new TextDecoder();
+      let buf = '';
+      type EndEvent = { ok?: boolean; aborted?: boolean; timedOut?: boolean; clipped?: boolean };
+      let end: EndEvent | null = null;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        for (;;) {
+          const i = buf.indexOf('\n');
+          if (i < 0) break;
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (!line) continue;
+          let ev: { type?: string; text?: string } & Record<string, unknown>;
+          try {
+            ev = JSON.parse(line) as typeof ev;
+          } catch {
+            continue; // 残行：忽略
+          }
+          if (ev.type === 'out') {
+            out += String(ev.text ?? '');
+            flush();
+          } else if (ev.type === 'err') {
+            errText += String(ev.text ?? '');
+            flush();
+          } else if (ev.type === 'end') {
+            end = ev as EndEvent;
+          }
+        }
+      }
+      flush(true);
+      finish({
+        ok: end?.ok === true,
+        // 已中断 / 超过 10 分钟已终止 / 输出过多被截断
+        note: end?.aborted
+          ? t('term.noteAborted')
+          : end?.timedOut
+            ? t('term.noteTimeout')
+            : end?.clipped
+              ? t('term.streamClipped')
+              : undefined,
       });
       props.onChanged?.(); // 失败也算跑过：命令可能已经改了工作区/index（如 add 成功、commit 失败）
     } catch (e) {
-      // 中断时 api() 会把 AbortError 转成 ApiError（cancelled=true，消息随语言，见 api.ts），
-      // 所以这里拿不到 AbortError —— 直接显示它的措辞，与推送/更新被取消时的提示保持一致
-      pushEntry({ cmd, dir: cwd, stdout: '', stderr: '', note: (e as Error).message, ok: false });
+      // 中断：fetch 的 AbortError 或网络错误；aborted 时与服务端"已中断"提示保持一致
+      finish({ ok: false, note: ac.signal.aborted ? t('term.noteAborted') : (e as Error).message });
       props.onChanged?.(); // 中断同样可能改了一半（如 git 改完文件才被 Ctrl+C）：不能还显示旧状态
     } finally {
       setBusy(false);
@@ -322,17 +412,216 @@ export function TerminalModal(props: {
     }
   };
 
+  /** 右键脚本打开终端：自动执行一次命令（走与手动回车相同的路径：
+   *  存历史 + 执行记录里显示命令行 + 实时输出）。
+   *  ⚠ 必须等会话记录加载完（entriesReady）再执行：否则 runCmd 刚插入的"运行中"记录
+   *  会被 loadEntries 的 setEntries 覆盖，面板看起来像什么都没发生（实报）。 */
+  const autoRan = useRef(false);
+  useEffect(() => {
+    if (!props.initialCommand || !entriesReady || autoRan.current) return;
+    autoRan.current = true;
+    const cmd = props.initialCommand;
+    saveHistory(cmd);
+    void runCmd(cmd);
+    // 命令是"打开参数"：只在打开时执行一次；entriesReady 只等首次加载
+  }, [entriesReady]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** 关闭确认：命令执行中点关闭先问一声（关闭会中断正在跑的命令） */
+  const [closeAsk, setCloseAsk] = useState(false);
+  const requestClose = () => {
+    if (busy) setCloseAsk(true);
+    else props.onClose();
+  };
+  /** 卸载兜底：无论如何离开（关窗/切项目），都中断仍在执行的流式请求，
+   *  否则服务端子进程会一直跑到超时（用户看不到输出还以为停了） */
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  /** 面板自己的 `cd`：只有单独一条 cd 命令才拦截（含管道/串接的仍交给服务端执行）。
+   *  返回 null = 不是 cd；'' = 回仓库根；其他 = 路径参数（可能带引号）。 */
+  const parseCd = (cmd: string): string | null => {
+    const m = /^cd(?:\s+(.*))?$/.exec(cmd);
+    if (!m) return null;
+    let arg = (m[1] ?? '').trim();
+    // 去掉成对引号（cd "my dir" / cd 'my dir'）
+    if (
+      (arg.startsWith('"') && arg.endsWith('"')) ||
+      (arg.startsWith("'") && arg.endsWith("'"))
+    ) {
+      arg = arg.slice(1, -1);
+    }
+    return arg;
+  };
+
+  /** 切换面板工作目录（相对仓库根）：校验在仓库内、目录存在后更新 cwd。
+   *  后续命令与标题路径都跟着变 —— 服务端每条命令是独立子进程，cd 不会天然保留。 */
+  const changeDir = async (arg: string) => {
+    const display = `cd${arg ? ` ${arg}` : ''}`;
+    const root = (props.repoRoot ?? '').replace(/\\/g, '/').replace(/\/+$/, '');
+    let targetRel = '';
+    if (!arg || arg === '~') {
+      targetRel = ''; // cd / cd ~ → 仓库根
+    } else if (arg.startsWith('/') || /^[A-Za-z]:[\\/]/.test(arg)) {
+      // 绝对路径：必须落在仓库内（与终端执行的边界一致）
+      const norm = arg.replace(/\\/g, '/').replace(/\/+$/, '');
+      if (!root || (norm !== root && !norm.startsWith(`${root}/`))) {
+        pushEntry({ cmd: display, dir: cwd, stdout: '', stderr: '', note: t('term.cdOutOfScope'), ok: false, rejected: true });
+        return;
+      }
+      targetRel = norm === root ? '' : norm.slice(root.length + 1);
+    } else {
+      // 相对路径：拼接并处理 . / ..
+      const parts = cwd ? cwd.split('/') : [];
+      for (const seg of arg.replace(/\\/g, '/').split('/')) {
+        if (!seg || seg === '.') continue;
+        if (seg === '..') {
+          if (parts.length === 0) {
+            pushEntry({ cmd: display, dir: cwd, stdout: '', stderr: '', note: t('term.cdOutOfScope'), ok: false, rejected: true });
+            return;
+          }
+          parts.pop();
+        } else {
+          parts.push(seg);
+        }
+      }
+      targetRel = parts.join('/');
+    }
+    // 目录存在性校验：light=1 只读磁盘结构，不触发状态扫描
+    try {
+      await get.fs(targetRel, false, true);
+    } catch {
+      pushEntry({ cmd: display, dir: cwd, stdout: '', stderr: '', note: t('term.cdNotFound', { path: pathOf(targetRel) }), ok: false, rejected: true });
+      return;
+    }
+    setCwd(targetRel);
+    // 回显一条切换记录（真终端 cd 无输出，但这里明确告诉用户当前在哪更清楚）
+    pushEntry({ cmd: display, dir: targetRel, stdout: '', stderr: '', ok: true, note: t('term.cdChanged', { path: pathOf(targetRel) }) });
+  };
+
   const submit = () => {
     const cmd = input.trim();
     if (!cmd || busy) return;
     saveHistory(cmd);
     setInput('');
     setHIdx(-1);
+    // cd 由面板自己处理：服务端每条命令都是新子进程，交给它执行不会改变后续命令的目录
+    const cdArg = parseCd(cmd);
+    if (cdArg !== null) {
+      void changeDir(cdArg);
+      return;
+    }
     void runCmd(cmd);
+  };
+
+  /** Tab 补全：把 [start,end) 替换成 text，并把光标放到词末（受控输入要等下一帧才能设选区） */
+  const replaceRange = (start: number, end: number, text: string) => {
+    setInput(input.slice(0, start) + text + input.slice(end));
+    const pos = start + text.length;
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(pos, pos);
+      }
+    });
+  };
+
+  /** 应用浮层里的一项（Tab/Enter/点击）：命令/子命令后补空格，目录补 /，文件补空格 */
+  const applyCompItem = (c: NonNullable<typeof comp>, idx: number) => {
+    const it = c.items[idx];
+    if (!it) return;
+    const suffix = it.isDir === undefined ? ' ' : it.isDir ? '/' : ' ';
+    replaceRange(c.start, c.end, it.text + suffix);
+    setComp(null);
+  };
+
+  /** 候选列表 → 唯一则直接替换；多个则先补公共前缀，再弹浮层 */
+  const resolveCandidates = (
+    start: number,
+    end: number,
+    word: string,
+    items: { text: string; isDir?: boolean }[],
+  ) => {
+    if (items.length === 0) {
+      setComp(null);
+      return;
+    }
+    if (items.length === 1) {
+      applyCompItem({ items, idx: 0, start, end }, 0);
+      return;
+    }
+    const cp = commonPrefix(items.map((i) => i.text));
+    if (cp.length > word.length) {
+      replaceRange(start, end, cp);
+      setComp({ items, idx: 0, start, end: start + cp.length });
+    } else {
+      setComp({ items, idx: 0, start, end });
+    }
+  };
+
+  /** Tab：按「命令 → 子命令 → 路径」三级补全当前词 */
+  const runCompletion = async () => {
+    const el = inputRef.current;
+    const caret = el?.selectionStart ?? input.length;
+    const w = wordAt(input, caret);
+    // 第一词：命令名；但 ./ ../ / 开头或含 / 的是路径（如 ./build-wsl.sh），
+    // 命令表里没有 → 交给下面的路径补全；命令候选为空时同样回退路径（补当前目录的文件名）
+    if (w.tokenCount === 0) {
+      const pathLike = /^(\.{1,2}[\\/]|[\\/])/.test(w.word) || w.word.includes('/') || w.word.includes('\\');
+      if (!pathLike) {
+        const cmds = commandCandidates(w.word);
+        if (cmds.length > 0) {
+          resolveCandidates(w.start, w.end, w.word, cmds.map((text) => ({ text })));
+          return;
+        }
+      }
+    }
+    // git/svn 之后的第一个词：子命令
+    if (w.tokenCount === 1) {
+      const subs = subcommandCandidates(w.cmd, w.word);
+      if (subs.length > 0) {
+        resolveCandidates(w.start, w.end, w.word, subs.map((text) => ({ text })));
+        return;
+      }
+    }
+    // 其余：路径（走服务端，补的是命令实际执行的服务器文件系统）
+    const seq = ++compSeq.current;
+    try {
+      const r = await get.terminalComplete(cwd, w.word);
+      if (seq !== compSeq.current) return; // 期间输入变了/又按了 Tab
+      resolveCandidates(w.start, w.end, w.word, r.items.map((it) => ({ text: it.path, isDir: it.isDir })));
+    } catch {
+      /* 网络抖动/请求被取消：静默，不影响继续输入 */
+    }
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (isImeComposing(e)) return; // 输入法选词不执行命令
+    // 补全浮层打开时接管 Tab/Enter/↑↓/Esc（↑↓ 不翻历史；Enter 只应用不执行）
+    if (comp && comp.items.length > 0) {
+      if (e.key === 'Tab' || e.key === 'Enter') {
+        e.preventDefault();
+        applyCompItem(comp, comp.idx);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setComp(null);
+        return;
+      }
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const n = comp.items.length;
+        const idx = e.key === 'ArrowUp' ? (comp.idx - 1 + n) % n : (comp.idx + 1) % n;
+        setComp({ ...comp, idx });
+        return;
+      }
+    }
+    if (e.key === 'Tab') {
+      // 输入框里的 Tab 默认切焦点，必须拦下
+      e.preventDefault();
+      void runCompletion();
+      return;
+    }
     if (e.key === 'Enter') {
       e.preventDefault();
       submit();
@@ -393,7 +682,7 @@ export function TerminalModal(props: {
         }
         width={880}
         height={560}
-        onClose={props.onClose}
+        onClose={requestClose}
         foot={
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
             <span className="dim small">
@@ -420,7 +709,7 @@ export function TerminalModal(props: {
                 </Tooltip>
               )}
               {/* 关闭 */}
-              <button onClick={props.onClose}>{t('common.close')}</button>
+              <button onClick={requestClose}>{t('common.close')}</button>
             </span>
           </div>
         }
@@ -477,8 +766,9 @@ export function TerminalModal(props: {
               )}
               {e.stderr.trim() && <div style={{ color: 'var(--err)' }}>{renderAnsi(e.stderr.replace(/\n$/, ''))}</div>}
               {e.note && <div style={{ color: e.rejected ? 'var(--dim)' : 'var(--warn)' }}>■ {e.note}</div>}
-              {/* 成功但没输出的命令（如 git branch -m）也要给个回执，否则用户不知道成没成 */}
-              {!e.note && !e.stdout.trim() && !e.stderr.trim() && (
+              {/* 成功但没输出的命令（如 git branch -m）也要给个回执，否则用户不知道成没成。
+                  运行中的记录不出回执（输出还会继续追加，末尾有"执行中"提示） */}
+              {!e.note && !e.running && !e.stdout.trim() && !e.stderr.trim() && (
                 <div style={{ color: e.ok ? 'var(--ok)' : 'var(--warn)' }}>
                   {/* ✓ 完成（无输出） / ■ 命令没有输出 */}
                   {e.ok ? t('term.doneNoOutput') : t('term.noOutput')}
@@ -490,6 +780,25 @@ export function TerminalModal(props: {
           {busy && <div className="dim">{t('term.running')}</div>}
         </div>
 
+        {/* Tab 补全候选（输入行上方；多候选时出现，↑↓ 选择、Tab/Enter 应用、Esc 关闭） */}
+        {comp && comp.items.length > 0 && (
+          <div className="term-complete" role="listbox">
+            {comp.items.map((it, i) => (
+              <div
+                key={it.text}
+                className={`term-complete-item${i === comp.idx ? ' active' : ''}`}
+                // mousedown 而不是 click：先 preventDefault 阻止输入框 blur（blur 会关浮层，click 就丢了）
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  applyCompItem(comp, i);
+                }}
+              >
+                <span className="mono">{it.isDir ? `${it.text}/` : it.text}</span>
+                {it.isDir ? <span className="dim small" style={{ marginLeft: 6 }}>{t('term.dirLabel')}</span> : null}
+              </div>
+            ))}
+          </div>
+        )}
         {/* 输入行 */}
         <div className="row" style={{ marginTop: 10, alignItems: 'center', gap: 8 }}>
           <span className="mono" style={{ color: 'var(--accent)', flexShrink: 0 }}>$</span>
@@ -504,11 +813,15 @@ export function TerminalModal(props: {
             value={input}
             onChange={(e) => {
               setInput(e.target.value);
+              setComp(null); // 输入变了：旧候选的替换边界作废
               if (cmdPreview) setCmdPreview(false);
             }}
             onKeyDown={onKeyDown}
             onFocus={() => setCmdPreview(true)}
-            onBlur={() => setCmdPreview(false)}
+            onBlur={() => {
+              setCmdPreview(false);
+              setComp(null); // 点浮层项已 preventDefault 阻止 blur，这里关掉是安全的
+            }}
           />
           <button className="primary" disabled={busy || !input.trim()} onClick={submit}>
             {/* 执行 */}
@@ -547,9 +860,25 @@ export function TerminalModal(props: {
           onConfirm={() => {
             const c = cfm;
             setCfm(null);
-            void runCmd(c.cmd, true); // 用户确认过，带 confirm 重发
+            void runCmd(c.cmd); // 已确认（当前服务端不拦截危险命令，保留确认入口以备恢复）
           }}
           onCancel={() => setCfm(null)}
+        />
+      )}
+
+      {/* 命令执行中关闭：先确认（关闭会中断正在跑的命令） */}
+      {closeAsk && (
+        <ConfirmModal
+          title={t('term.closeBusyTitle')}
+          message={t('term.closeBusyMsg')}
+          confirmLabel={t('term.closeBusyConfirm')}
+          danger
+          onConfirm={() => {
+            setCloseAsk(false);
+            abortRef.current?.abort(); // 中断流式请求 → 服务端 res close → 杀进程组
+            props.onClose();
+          }}
+          onCancel={() => setCloseAsk(false)}
         />
       )}
     </>

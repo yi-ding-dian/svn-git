@@ -206,6 +206,8 @@ export function App() {
   });
 
   // 全局快捷键（Ctrl+` / Ctrl+滚轮 / Ctrl+0 / Ctrl+A / F5）+ 缩放提示
+  // 共享访问状态（提前到快捷键之前：远程终端开关决定 Ctrl+` 是否响应）
+  const shareStatus = useShareWatch();
   const { zoomTip } = useAppShortcuts({
     zoom,
     setZoom,
@@ -215,12 +217,12 @@ export function App() {
     refresh,
     showToast,
     setModal,
+    // 本机恒可用；远程只有共享明确开了「允许远程执行终端命令」才响应
+    terminalAllowed: !shareStatus || shareStatus.local || shareStatus.allowRemoteTerminal,
   });
 
   // 后台任务完成通知（铃铛留档 + 气泡）
   useTaskNotifications();
-  // 共享访问状态：本机在开启局域网共享时轮询远程加入/离开事件
-  const shareStatus = useShareWatch();
   // 环境检测（缺失 svn/git 时顶部横幅提示安装；「环境检测」弹窗每次打开重查）
   const { env, missingSvn, missingGit, envMissing } = useEnvCheck({ modalType: modal?.type, repoType: repo?.type });
 
@@ -544,6 +546,9 @@ export function App() {
                   repoType={repo.type}
                   // 文件夹项目没有版本控制状态：隐藏状态徽标与状态筛选
                   statusEnabled={repo.type !== 'dir'}
+                  // 远程访问且共享允许远程终端：右键显示「终端（在服务器上执行）」
+                  remoteTerminalAllowed={shareStatus ? !shareStatus.local && shareStatus.allowRemoteTerminal : false}
+                  onOpenTerminal={(dir, run) => setModal({ type: 'terminal', dir, run })}
                   remote={shareStatus ? !shareStatus.local : false}
                   shareReadOnly={shareStatus ? shareStatus.readOnly : false}
                   repoRoot={repo.root}

@@ -23,6 +23,10 @@ export type ToolCtx = {
   canLocalBuild?: boolean;
   /** svn/git = 版本库；dir = 文件夹项目（普通目录，无版本控制）；null = 未打开项目 */
   repoType: 'git' | 'svn' | 'dir' | null;
+  /** 是否远程（局域网共享）访问：本机专属能力（系统终端/打开方式等）据此隐藏 */
+  remote?: boolean;
+  /** 共享设置是否允许远程执行终端命令（远程时决定终端入口显隐；本机恒可用） */
+  allowRemoteTerminal?: boolean;
   /** 当前操作范围（相对仓库根的子项目；空 = 整个工作副本）：更新等按范围执行 */
   startRel?: string | null;
   /** 当前仓库的远程地址（git；/api/info 带回）；GitHub 信息菜单的可见性判断用 */

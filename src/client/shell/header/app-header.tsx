@@ -271,6 +271,9 @@ export function AppHeader(props: {
     canRelease: repo?.canRelease ?? false,
     canLocalBuild: repo?.canLocalBuild ?? false,
     repoType: repo?.type ?? null,
+    // 远程访问：本机专属入口（终端等）按分享开关决定显隐
+    remote: !shareLocal,
+    allowRemoteTerminal: share?.allowRemoteTerminal ?? false,
     repoUrl: repo?.url ?? null,
     conflictCount: props.conflictCount,
     unpushedCount: props.unpushedCount,

@@ -132,6 +132,9 @@ export const fs = {
   'fs.act.updateRepo': 'Update Repository',
   'fs.act.commitModified': 'Commit Modified Files…',
   'fs.act.openTerminal': 'Open Terminal',
+  // Remote access: in-app terminal (commands run on the shared host)
+  'fs.act.openTerminalRemote': 'Terminal (runs on server)',
+  'fs.act.openTerminalRemoteTitle': 'Open the in-app terminal: commands run on the shared host, working directory = current directory',
   'fs.act.openTerminalTitle': 'Open a system terminal window in the current folder',
   'fs.act.openFileManager': 'Open File Manager',
   'fs.act.copyCurPath': 'Copy Current Path',

@@ -108,6 +108,8 @@ export interface RunResult {
  *  结果里 stdout 恒为空串（内容已随行消费）；stderr 照常收集（报错消息用）。 */
 export interface StreamRunOptions extends RunOptions {
   onLine: (line: string) => boolean | void;
+  /** stderr 按行实时回调（终端实时输出用）；stderr 照常收集在结果里（报错摘要）。 */
+  onStderrLine?: (line: string) => void;
 }
 
 export function runStream(cmd: string, args: string[], opts: StreamRunOptions): Promise<RunResult> {
@@ -124,7 +126,7 @@ export function runStream(cmd: string, args: string[], opts: StreamRunOptions): 
       // 有控制台的宿主（终端里跑）本来就不弹，所以以前没暴露。
       windowsHide: true,
     };
-    const child = spawn(cmd, args, spawnOpts);
+    const child = opts.shell ? spawn(cmd, { ...spawnOpts, shell: true }) : spawn(cmd, args, spawnOpts);
     trackChild(child);
 
     const killTree = () => killProcessTree(child);
@@ -136,6 +138,8 @@ export function runStream(cmd: string, args: string[], opts: StreamRunOptions): 
     let stopped = false;
     /** 未成行的残留字节（一个 chunk 可能截断在多字节字符/行中间） */
     let pending: Buffer = Buffer.alloc(0);
+    /** stderr 行回调用：未成行的残留字节 */
+    let pendingErr: Buffer = Buffer.alloc(0);
     const finish = (code: number, extra: Partial<RunResult> = {}): RunResult => ({
       code,
       stdout: '',
@@ -193,6 +197,27 @@ export function runStream(cmd: string, args: string[], opts: StreamRunOptions): 
         stderr.push(d);
         stderrLen += d.length;
       }
+      // 实时回调：按 \r / \n 拆行（git 的进度也用 \r 刷新），解码与 onLine 同一口径
+      if (!opts.onStderrLine) return;
+      pendingErr = pendingErr.length > 0 ? Buffer.concat([pendingErr, d]) : d;
+      for (;;) {
+        let idx = -1;
+        for (let i = 0; i < pendingErr.length; i++) {
+          const b = pendingErr[i];
+          if (b === 10 || b === 13) {
+            idx = i;
+            break;
+          }
+        }
+        if (idx < 0) break;
+        const line = pendingErr.subarray(0, idx);
+        pendingErr = pendingErr.subarray(idx + 1);
+        // \r\n：把紧跟的 \n 也吃掉，避免产出一行空
+        if (pendingErr[0] === 10) pendingErr = pendingErr.subarray(1);
+        if (line.length > 0) opts.onStderrLine(decodeMixedText(line));
+      }
+      // 异常输出（迟迟没有分隔符）：丢弃，别无限涨
+      if (pendingErr.length > 8192) pendingErr = Buffer.alloc(0);
     });
 
     child.on('error', (err) => {
@@ -201,6 +226,9 @@ export function runStream(cmd: string, args: string[], opts: StreamRunOptions): 
     });
 
     child.on('close', (code) => {
+      // 最后一行没有换行结尾（如 `echo -n abc`）：补一次回调，别丢
+      if (!stopped && pending.length > 0) opts.onLine(decodeMixedText(pending));
+      if (opts.onStderrLine && pendingErr.length > 0) opts.onStderrLine(decodeMixedText(pendingErr));
       finalize();
       resolve(finish(code ?? -1));
     });

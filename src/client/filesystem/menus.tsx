@@ -17,6 +17,10 @@ import { multiRevertName, removableFromRepo, renameableCode, renameItem, joinPat
 export interface MenuServices {
   /** dir = 文件夹项目（无版本控制）：菜单只生成纯文件操作 */
   repoType: 'svn' | 'git' | 'dir';
+  /** 远程访问且共享允许远程终端：显示「终端（在服务器上执行）」 */
+  remoteTerminalAllowed?: boolean;
+  /** 打开应用内终端面板（命令在服务器上执行，dir 相对仓库根；run = 打开后自动执行的命令） */
+  openTerminalPanel?: (dir: string, run?: string) => void;
   /** 是否远程（局域网共享）访问：隐藏在本机启动外部程序的项，换成浏览器新标签打开 */
   remote: boolean;
   dir: string;
@@ -134,6 +138,32 @@ function runScriptItem(row: { rel: string; name: string }, s: MenuServices): Ctx
 }
 
 /** 空白区右键菜单 */
+/** 远程终端项：应用内终端面板，命令在**共享主机**上执行（浏览器开不了访客自己的终端）。
+ *  只在远程 + 共享明确允许时出现；本机继续用「打开终端」（系统终端）。 */
+function remoteTerminalItem(s: MenuServices, dir: string, run?: string): CtxMenuItem[] {
+  if (!s.remote || !s.remoteTerminalAllowed || !s.openTerminalPanel) return [];
+  return [{
+    icon: <IconTerminal />,
+    // 终端（在服务器上执行）
+    label: t('fs.act.openTerminalRemote'),
+    title: t('fs.act.openTerminalRemoteTitle'),
+    action: () => s.openTerminalPanel!(dir, run),
+  }];
+}
+
+/** 脚本文件的执行命令（右键「终端（在服务器上执行）」打开后自动执行，记录里显示命令行）。
+ *  用解释器显式执行，不依赖可执行位（远程共享来的文件常常没有 +x）。 */
+function scriptRunCommand(name: string): string | undefined {
+  const lower = name.toLowerCase();
+  const quoted = `"${name.replace(/"/g, '\\"')}"`;
+  if (lower.endsWith('.sh') || lower.endsWith('.bash')) return `bash ${quoted}`;
+  if (lower.endsWith('.bat') || lower.endsWith('.cmd')) return `cmd /c ${quoted}`;
+  if (lower.endsWith('.mjs') || lower.endsWith('.js')) return `node ${quoted}`;
+  if (lower.endsWith('.py')) return `python3 ${quoted}`;
+  if (lower.endsWith('.ps1')) return `powershell -File ${quoted}`;
+  return undefined;
+}
+
 /** 「复制当前路径」菜单项（空白区菜单；文件夹项目也用它） */
 function copyCurPathItem(s: MenuServices): CtxMenuItem {
   return {
@@ -156,7 +186,9 @@ export function buildBlankItems(s: MenuServices): CtxMenuItem[] {
       ...pasteItem(s),
       copyCurPathItem(s),
       // 打开终端（系统终端窗口，工作目录 = 当前浏览目录）
-      { icon: <IconTerminal />, label: t('fs.act.openTerminal'), title: t('fs.act.openTerminalTitle'), action: () => s.openTerminal(s.dir) },
+      // 远程访问不能在本机启动终端（/api/open-terminal 仅本机）
+      ...(s.remote ? [] : [{ icon: <IconTerminal />, label: t('fs.act.openTerminal'), title: t('fs.act.openTerminalTitle'), action: () => s.openTerminal(s.dir) }]),
+      ...remoteTerminalItem(s, s.dir),
       // 打开文件管理器
       { icon: <IconFolder />, label: t('fs.act.openFileManager'), action: () => s.openInFm(s.dir) },
     ];
@@ -188,7 +220,9 @@ export function buildBlankItems(s: MenuServices): CtxMenuItem[] {
     { icon: <IconHistory />, label: t('fs.act.viewHistoryLong'), cmd: cmdOfRepo(s.repoType, 'view_history', { path: s.dir || '.' }), action: () => s.onLog(s.dir, true) },
     copyCurPathItem(s),
     // 打开终端（系统终端窗口，工作目录 = 当前浏览目录）
-    { icon: <IconTerminal />, label: t('fs.act.openTerminal'), title: t('fs.act.openTerminalTitle'), action: () => s.openTerminal(s.dir) },
+    // 远程访问不能在本机启动终端（/api/open-terminal 仅本机）
+    ...(s.remote ? [] : [{ icon: <IconTerminal />, label: t('fs.act.openTerminal'), title: t('fs.act.openTerminalTitle'), action: () => s.openTerminal(s.dir) }]),
+    ...remoteTerminalItem(s, s.dir),
     // 打开文件管理器
     { icon: <IconFolder />, label: t('fs.act.openFileManager'), action: () => s.openInFm(s.dir) },
   ];
@@ -598,6 +632,13 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
         });
       }
     }
+  }
+  // 远程终端（应用内面板，在服务器执行）：目录 = 该目录，文件 = 所在目录
+  {
+    const dirOfRow = row.isDir ? row.rel : row.rel.includes('/') ? row.rel.slice(0, row.rel.lastIndexOf('/')) : '';
+    // 脚本文件：打开后直接执行；普通文件/目录：只打开面板
+    const rt = remoteTerminalItem(s, dirOfRow, row.isDir ? undefined : scriptRunCommand(row.name));
+    if (rt.length) items.push({ sep: true }, ...rt);
   }
   // 打开方式：只对**磁盘上真实存在的文件**提供 ——
   //   目录没有"用某个程序打开"这回事（该走「打开文件管理器」）；

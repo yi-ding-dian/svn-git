@@ -24,6 +24,8 @@ export function ShareDialog(props: { onClose: () => void }) {
   const [allowText, setAllowText] = useState('');
   const [maxViewers, setMaxViewers] = useState(DEFAULT_SHARE.maxViewers);
   const [readOnly, setReadOnly] = useState(true);
+  /** 允许远程执行终端命令（高风险；仅可写模式可开） */
+  const [allowRemoteTerminal, setAllowRemoteTerminal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [err, setErr] = useState('');
@@ -39,6 +41,7 @@ export function ShareDialog(props: { onClose: () => void }) {
         setAllowText(s.config.allow.join('\n'));
         setMaxViewers(s.config.maxViewers);
         setReadOnly(s.config.readOnly);
+        setAllowRemoteTerminal(s.config.allowRemoteTerminal);
         setLoading(false);
       })
       .catch((e: Error) => {
@@ -60,7 +63,7 @@ export function ShareDialog(props: { onClose: () => void }) {
       .map((s) => s.trim())
       .filter(Boolean);
     try {
-      await post.shareSave({ mode, allow, maxViewers, readOnly });
+      await post.shareSave({ mode, allow, maxViewers, readOnly, allowRemoteTerminal });
     } catch (e) {
       setErr((e as Error).message);
       setBusy(false);
@@ -198,6 +201,25 @@ export function ShareDialog(props: { onClose: () => void }) {
           >
             {readOnly ? t('share.readOnlyNote') : t('share.readWriteWarn')}
           </div>
+
+          {/* 远程终端：高风险开关（终端是不带护栏的任意命令）；只读模式下不可开 */}
+          <label className="row" style={{ gap: 10, opacity: readOnly ? 0.55 : 1 }}>
+            <input
+              type="checkbox"
+              checked={allowRemoteTerminal}
+              disabled={readOnly}
+              onChange={(e) => setAllowRemoteTerminal(e.target.checked)}
+            />
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span className="small" style={{ fontWeight: 600 }}>{t('share.allowRemoteTerminal')}</span>
+              <span className="dim small" style={{ display: 'block' }}>{t('share.allowRemoteTerminalHint')}</span>
+            </span>
+          </label>
+          {!readOnly && allowRemoteTerminal && (
+            <div className="small" style={{ color: 'var(--err)' }}>
+              {t('share.allowRemoteTerminalWarn')}
+            </div>
+          )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span className="small" style={{ fontWeight: 600 }}>{t('share.addresses')}</span>

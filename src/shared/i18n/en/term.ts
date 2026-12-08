@@ -9,7 +9,20 @@ export const term = {
   'term.title': 'Terminal',
   'term.backToRoot': 'Back to root',
   'term.backToRootTitle': 'Switch the working directory back to the repository root (existing records are kept; only later commands are affected)',
-  'term.footHint': 'git / svn only · Enter to run · ↑↓ history · Ctrl+C to interrupt',
+  'term.footHint': 'git / svn only · Enter to run · ↑↓ history · Tab to complete · Ctrl+C to interrupt',
+  // Directory marker in completion candidates
+  'term.dirLabel': 'dir',
+  // Terminal cd: the panel keeps its own working directory (each server command is a separate process)
+  'term.cdOutOfScope': 'Directory is outside the current repository',
+  'term.cdNotFound': 'Directory does not exist or cannot be read: {path}',
+  'term.cdChanged': 'Changed directory: {path}',
+  // Streaming output (live display) warnings
+  'term.streamUnavailable': 'Cannot read the output stream (the command may still be running)',
+  'term.streamClipped': 'Too much output; further output is hidden (the command may still be running)',
+  // Closing while a command runs: confirm first (closing interrupts it)
+  'term.closeBusyTitle': 'A command is running',
+  'term.closeBusyMsg': 'Closing the terminal will interrupt the running task. Close anyway?',
+  'term.closeBusyConfirm': 'Interrupt and close',
   'term.clear': 'Clear',
   'term.clearTitle': 'Clear the execution records above (this session only)',
   'term.run': 'Run',
@@ -32,7 +45,7 @@ export const term = {
   'term.doneNoOutput': '✓ Done (no output)',
   'term.noOutput': '■ Command produced no output',
   'term.noteAborted': 'Interrupted',
-  'term.noteTimeout': 'Exceeded 30 seconds; terminated',
+  'term.noteTimeout': 'Exceeded 10 minutes; terminated (use a system terminal for long tasks)',
   'term.outputTruncated': '… (output too long; only the first {n} characters kept)',
 
   // ---- Dangerous command confirm ----

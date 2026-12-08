@@ -53,6 +53,8 @@ function parseShare(body: Record<string, unknown>): { cfg: ShareConfig; badRule?
       maxViewers: Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 100) : DEFAULT_SHARE.maxViewers,
       // 默认为只读；只有显式传 false 才开放远程写操作
       readOnly: body.readOnly !== false,
+      // 高风险：允许远程执行终端命令；只有显式 true 才开（且仅可写模式生效，见 access-control）
+      allowRemoteTerminal: body.allowRemoteTerminal === true,
     },
     badRule,
   };
@@ -83,6 +85,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
   const access = {
     local,
     readOnly: !local && cfg.readOnly,
+    // 远程终端开关（本机不受限，前端 remote=false 时不看它）
+    allowRemoteTerminal: cfg.allowRemoteTerminal,
     viewers: viewerCount(),
     max: cfg.maxViewers,
     mode: cfg.mode,

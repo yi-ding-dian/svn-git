@@ -321,7 +321,8 @@ export function ModalHost(props: ModalHostProps) {
       )}
       {modal?.type === 'terminal' && (
         <TerminalModal
-          initialDir={browseDir}
+          initialDir={modal.dir ?? browseDir}
+          initialCommand={modal.run}
           repoRoot={repo?.root ?? ''}
           repoType={repo?.type ?? ''}
           // 命令跑完就刷新（与 branches/tags 弹窗同一套）：终端能改的东西最宽 ——

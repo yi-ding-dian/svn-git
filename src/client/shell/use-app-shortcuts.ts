@@ -37,14 +37,18 @@ export function useAppShortcuts(opts: {
   refresh: () => void;
   showToast: (msg: string, err?: boolean, quick?: boolean, durationMs?: number) => void;
   setModal: React.Dispatch<React.SetStateAction<Modal>>;
+  /** 是否允许打开终端（远程访问且共享未开启远程终端时为 false：快捷键不响应） */
+  terminalAllowed?: boolean;
 }) {
-  const { zoom, setZoom, contentZoom, setContentZoom, mouseRef, refresh, showToast, setModal } = opts;
+  const { zoom, setZoom, contentZoom, setContentZoom, mouseRef, refresh, showToast, setModal, terminalAllowed } = opts;
 
   // Ctrl+` 打开终端（跟 VSCode 一致）。用 e.code === 'Backquote' 而不是 e.key ——
   // 后者随键盘布局变（中文输入法/非美式布局下 e.key 未必是反引号）。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.code === 'Backquote') {
+        // 远程访问且共享未开放远程终端：快捷键不响应（后端也会 403）
+        if (!terminalAllowed) return;
         // 已有弹窗打开时不响应：直接 setModal 会把当前弹窗替换掉，未提交的注释等状态随卸载丢失
         if (document.querySelector('.modal-mask')) return;
         e.preventDefault();
@@ -53,7 +57,7 @@ export function useAppShortcuts(opts: {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [setModal]);
+  }, [setModal, terminalAllowed]);
 
   /** 缩放提示（Ctrl+滚轮 / Ctrl+0）：跟随鼠标，停止滚动后消失；content = 缩放的是文件内容 */
   const [zoomTip, setZoomTip] = useState<ZoomTip | null>(null);

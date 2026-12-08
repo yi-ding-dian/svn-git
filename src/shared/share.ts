@@ -17,6 +17,10 @@ export interface ShareConfig {
   maxViewers: number;
   /** 远程是否只读。当前产品只支持只读，保留字段便于以后扩展 */
   readOnly: boolean;
+  /** 是否允许远程执行终端命令（默认 false）。
+   *  ⚠ 高风险：终端是**不带护栏的任意命令**（shell 执行），打开等于把本机控制权交给白名单内的访问者。
+   *  仅在「可写」模式下生效（只读模式仍拒绝）。 */
+  allowRemoteTerminal: boolean;
 }
 
 export const DEFAULT_SHARE: ShareConfig = {
@@ -25,6 +29,7 @@ export const DEFAULT_SHARE: ShareConfig = {
   // 本机不占名额；默认只允许 1 个远程访问者（按 IP 计）
   maxViewers: 1,
   readOnly: true,
+  allowRemoteTerminal: false,
 };
 
 /** 本机通知事件：远程有人加入/离开时产生，本机前端轮询后写入「铃铛」通知 */
@@ -43,6 +48,8 @@ export interface ShareAccess {
   local: boolean;
   /** 远程只读（本机恒 false） */
   readOnly: boolean;
+  /** 是否允许远程执行终端命令（远程据此显示/隐藏终端入口；本机恒可用） */
+  allowRemoteTerminal: boolean;
   /** 当前远程在线人数（不含本机） */
   viewers: number;
   /** 人数上限；0 = 不限 */
