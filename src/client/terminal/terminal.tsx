@@ -1,13 +1,14 @@
-/** 终端弹窗：非交互 git / svn 命令的快捷通道。
+/** 终端弹窗：在仓库工作目录下执行命令的快捷通道（任意命令，shell 执行）。
  *
- *  **护栏在后端**（routes/terminal.ts）：只放行 git/svn、不走 shell（管道/重定向拒绝）、
- *  交互式命令拒绝、危险命令先确认、10 分钟超时。这里只负责把结果讲清楚。
+ *  **后端**（routes/terminal.ts）：shell: true（管道 / 重定向 / 串联都支持），
+ *  10 分钟超时，前端断开即杀进程组；流式接口逐行推送输出。交互式命令（非 TTY）跑不了，
+ *  需要 `git rebase -i` 这类请用系统终端。
  *
  *  交互：
- *   - Enter 执行；↑↓ 翻历史（localStorage 持久化，与工具其他偏好一致）
+ *   - Enter 执行；↑↓ 翻历史（localStorage 持久化）；Tab 补全（命令/子命令/路径）
+ *   - `cd [path]` 由面板自己接管：后续命令与标题路径随面板 cwd 变化
  *   - **Ctrl+C 中断**执行中的命令（abort fetch → 后端 res 'close' → 杀子进程，与 pull/push 同一套）
- *   - 危险命令：后端返回 needConfirm（**尚未执行**）→ 本组件弹确认框，
- *     并附「当前 N 个文件未提交」—— 让用户知道这一下会丢什么
+ *   - 命令执行中关闭面板：先确认，确认后中断
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { t } from '../../shared/i18n/index.js';
@@ -201,7 +202,6 @@ export function TerminalModal(props: {
   const fullPath = pathOf(cwd);
   /** 按仓库类型给示例/提示（SVN 项目里提示 git 命令会误导 —— 用户实报） */
   const isSvn = props.repoType === 'svn';
-  const binName = isSvn ? 'svn' : 'git';
   const examples: [string, string][] = isSvn
     ? [
         // 看工作副本信息
@@ -728,7 +728,7 @@ export function TerminalModal(props: {
           {!entries.length && (
             <div className="dim">
               {/* 输入要执行的 {bin} 命令，例如： */}
-              <div>{t('term.emptyIntro', { bin: binName })}</div>
+              <div>{t('term.emptyIntro')}</div>
               <div style={{ margin: '12px 0' }}>
                 {examples.map(([cmd, desc]) => (
                   <div key={cmd} style={{ display: 'flex', gap: 18, lineHeight: 1.9 }}>

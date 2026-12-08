@@ -9,7 +9,7 @@ export const term = {
   'term.title': 'Terminal',
   'term.backToRoot': 'Back to root',
   'term.backToRootTitle': 'Switch the working directory back to the repository root (existing records are kept; only later commands are affected)',
-  'term.footHint': 'git / svn only · Enter to run · ↑↓ history · Tab to complete · Ctrl+C to interrupt',
+  'term.footHint': 'Any command · Enter to run · ↑↓ history · Tab to complete · Ctrl+C to interrupt',
   // Directory marker in completion candidates
   'term.dirLabel': 'dir',
   // Terminal cd: the panel keeps its own working directory (each server command is a separate process)
@@ -31,8 +31,8 @@ export const term = {
   'term.repoFallback': 'repo',
 
   // ---- Empty state ----
-  'term.emptyIntro': 'Type a {bin} command to run, for example:',
-  'term.emptyGuard': 'Pipes / redirection / chaining are not supported; use a system terminal for interactive commands (e.g. git rebase -i).',
+  'term.emptyIntro': 'Type a command to run, for example:',
+  'term.emptyGuard': 'Pipes / redirection / chaining are supported; use a system terminal for interactive commands (e.g. git rebase -i).',
   'term.ex.svnInfo': 'Show working copy info',
   'term.ex.svnLog': 'Show the last 10 commits',
   'term.ex.status': 'Show working copy status',

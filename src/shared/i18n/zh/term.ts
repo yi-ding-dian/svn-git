@@ -9,7 +9,7 @@ export const term = {
   'term.title': '终端',
   'term.backToRoot': '回根目录',
   'term.backToRootTitle': '把执行目录切回仓库根（已经跑过的记录保留，只影响后面的命令）',
-  'term.footHint': '只支持 git / svn · Enter 执行 · ↑↓ 历史 · Tab 补全 · Ctrl+C 中断',
+  'term.footHint': '支持任意命令 · Enter 执行 · ↑↓ 历史 · Tab 补全 · Ctrl+C 中断',
   // 补全候选里的目录标记
   'term.dirLabel': '目录',
   // 终端 cd：面板自己维护工作目录（服务端每条命令是独立子进程）
@@ -34,8 +34,8 @@ export const term = {
   'term.repoFallback': '仓库',
 
   // ---- 空态说明（本次会话还没跑过命令时）----
-  'term.emptyIntro': '输入要执行的 {bin} 命令，例如：',
-  'term.emptyGuard': '不支持管道 / 重定向 / 串联；需要交互的命令（如 git rebase -i）请用系统终端。',
+  'term.emptyIntro': '输入要执行的命令，例如：',
+  'term.emptyGuard': '支持管道 / 重定向 / 串联；需要交互的命令（如 git rebase -i）请用系统终端。',
   // 空态示例列表：左列命令（原样显示，不翻）、右列说明。「git 重命名分支」那条的命令含中文占位
   // 「旧名 新名」（用户要照着换成自己的分支名），整条按文案处理，故单独成 key
   'term.ex.svnInfo': '看工作副本信息',
