@@ -72,6 +72,7 @@ export const ops = {
   'ops.commitSelect.stagePartialTip': '已部分暂存：提交时只提交选中的改动，未选中的留在工作区',
   'ops.commitSelect.stagePartial': '✂ 部分',
   'ops.commitSelect.noChanges': '当前目录下没有变更文件',
+  'ops.commitSelect.nestedWcHint': '🔀 该目录下有独立工作副本（{dirs}）：它们内部的修改不在此列表，请进入对应目录提交',
   'ops.commitSelect.noMatch': '没有匹配当前过滤的文件',
   'ops.commitSelect.confirm': '提交勾选的 {n} 个文件',
 

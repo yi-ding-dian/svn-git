@@ -15,6 +15,8 @@ export function CommitSelectModal(props: {
   repoType: string;
   dirLabel: string;
   items: { path: string; code: string; isDir: boolean }[];
+  /** 范围内独立检出的工作副本（相对仓库根）：父 WC 不能一次提交它们的内容，弹窗里提示去各自目录 */
+  nestedWcDirs?: string[];
   /** 恢复勾选（从差异视图/提交确认返回时保留）；缺省全选 */
   checked?: string[];
   /** 已部分暂存（hunk 级）的文件：提交时跳过整文件 add，只提交已选中的块 */
@@ -169,6 +171,13 @@ export function CommitSelectModal(props: {
               </Tooltip>
             )}
           </div>
+          {/* 范围内有独立工作副本：列表里不会有它们的内部变更（svn 不能从父 WC 一次提交），
+              明确告诉用户去哪提交，避免"列表不全"的困惑（用户实报：父目录右键空白提交报空） */}
+          {props.nestedWcDirs?.length ? (
+            <div className="dim" style={{ paddingBottom: 6, fontSize: 12, color: 'var(--warn)' }}>
+              {t('ops.commitSelect.nestedWcHint', { dirs: props.nestedWcDirs.join('、') })}
+            </div>
+          ) : null}
           {/* 文件列表：弹窗高度变化时跟随伸缩，全部显示得下则不滚动；滚动条只属于这个容器（表头在它外面） */}
           <div className="changed" style={{ flex: 1, minHeight: 80, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8, padding: 6, marginBottom: 12 }}>
             {visibleItems.map((it) => (

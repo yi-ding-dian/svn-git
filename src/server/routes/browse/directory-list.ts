@@ -7,7 +7,7 @@ import { compareName } from '../../../shared/types.js';
 import { run } from '../../../vcs/exec.js';
 import { inRepoRoot, realpathSafe } from '../../path-safety.js';
 import { sendJson, type Ctx } from '../../http/response.js';
-import { getStatusCached, vcsOf } from '../../repo-context.js';
+import { currentScopes, fullIgnoredSet, fullStatusItems, fullStatusValid, getStatusCached, vcsOf } from '../../repo-context.js';
 import { MSG_OUT_OF_SCOPE } from '../../errors.js';
 import { CODES_ORDER, CODE_RANK } from '../../../vcs/status-codes.js';
 import { t } from '../../../shared/i18n/index.js';
@@ -19,6 +19,32 @@ const MAX_IGNORE_SCAN_BYTES = 1024 * 1024;
 
 /** 独立工作副本的状态聚合：按它自己的版本化变更取最高码 + 变更数
  *  （内部未版本化 ? 不计入数量；它不影响目录"干净/有改动"的判定）。 */
+/** 直接子目录里是否是**独立检出的工作副本**，是则返回它自身 WC 的状态聚合。
+ *  父 WC 可能把它报成 ?（未版本化），也可能完全不给条目（稀疏/排除后视为正常目录节点，
+ *  且 svn status 不递归进去）——后者是用户实报「父目录角标 M 几秒后消失」的根源：
+ *  父级聚合拿不到内部变更，deep 刷新就用空结果把角标冲掉了。
+ *  预筛用 `.svn` 存在性（零进程成本），命中后才探测 wc-root + 在它自己的 WC 里查状态。 */
+async function nestedWcOf(
+  vcs: {
+    wcRootOf?: (p: string) => Promise<string | null>;
+    statusAt?: (root: string, rel?: string, shallow?: boolean) => Promise<{ code: string }[]>;
+  },
+  rootReal: string,
+  childAbs: string,
+): Promise<{ agg: ReturnType<typeof aggregateNestedWc>; cwRel: string } | null> {
+  if (!vcs.wcRootOf || !vcs.statusAt) return null;
+  if (!fs.existsSync(path.join(childAbs, '.svn'))) return null;
+  try {
+    const cw = await vcs.wcRootOf(childAbs);
+    if (!cw || cw === rootReal) return null;
+    const cwRel = path.relative(rootReal, cw).split(path.sep).join('/');
+    if (!cwRel || cwRel.startsWith('..')) return null;
+    return { agg: aggregateNestedWc(await vcs.statusAt(cw)), cwRel };
+  } catch {
+    return null;
+  }
+}
+
 function aggregateNestedWc(st: { code: string }[]): { code: string; codes?: string[]; count?: number; unversioned: number } {
   const ops = new Set<string>();
   let count = 0;
@@ -235,6 +261,17 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           }
         }
       }
+      // 用户点过「完整扫描」：结果缓存 5 分钟，这里优先用它 —— 否则 deep 刷新又会跑一次
+      // 全量/浅扫，轮询还会把完整角标冲回浅结果。嵌套 WC 内部仍按它自己的 WC 查（缓存不含其内部）。
+      const fullList = fullStatusItems(repo) as { path: string; code: string; treeConflicted?: boolean }[] | null;
+      const fullPrefix = rel ? rel + '/' : '';
+      const fromFull = fullList
+        ? fullList.filter((i) => {
+            if (i.path === rel || !i.path.startsWith(fullPrefix)) return false;
+            if (deep) return true;
+            return !i.path.slice(fullPrefix.length).includes('/');
+          })
+        : null;
       // deep：查当前目录子树（42ms 级），用于把深层 M 聚合到直接子目录；
       // 不 deep：只查直接子项，供 30 秒轮询用。
       const list =
@@ -242,9 +279,11 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           ? (
               await vcs.statusAt(wcRoot, rel === wcRel ? undefined : rel.slice(wcRel.length + 1), !deep)
             ).map((i) => ({ ...i, path: `${wcRel}/${i.path}` }))
-          : deep
-            ? await vcs.status(rel)
-            : await vcs.statusShallow(rel);
+          : fromFull
+            ? fromFull
+            : deep
+              ? await vcs.status(rel)
+              : await vcs.statusShallow(rel);
       items = list.map((i) => ({
         path: i.path,
         code: i.code,
@@ -253,6 +292,9 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       treeConflicts = list.filter((i) => i.treeConflicted).length;
       // 父 WC 认为是未版本化的**直接子目录**里，有些其实是独立检出的工作副本（自己的 .svn）。
       // 外层列表没有完整数据可补，这里不识别就会把有效工作副本标成 ?（用户实报）。
+      // 另外有些独立 WC 在父 WC 里是**正常目录节点**（稀疏/排除后单独检出）：父 WC 不给条目，
+      // svn status 也不递归进去 —— 父级聚合拿不到内部 M，返回上级后角标会被 deep 刷新冲掉
+      // （用户实报：M 几秒后消失）。两类都按它自己的 WC 查。
       if (deep && vcs.wcRootOf && vcs.statusAt) {
         const selfPrefix = rel ? rel + '/' : '';
         for (let idx = 0; idx < items.length; idx++) {
@@ -260,16 +302,30 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           if (it.code !== '?') continue;
           const seg = it.path.slice(selfPrefix.length);
           if (!seg || seg.includes('/')) continue; // 只看直接子项
-          try {
-            const cw = await vcs.wcRootOf(path.join(repo.root, it.path));
-            const cRel = cw ? path.relative(rootReal, cw).split(path.sep).join('/') : '';
-            if (cw && cw !== rootReal && cRel === it.path) {
-              const agg = aggregateNestedWc(await vcs.statusAt(cw));
-              items[idx] = { path: it.path, code: agg.code, codes: agg.codes, count: agg.count, nestedWc: true };
-            }
-          } catch {
-            /* 探测失败：保持父工作副本视角的 ? */
+          const r = await nestedWcOf(vcs, rootReal, path.join(repo.root, it.path));
+          if (r && r.cwRel === it.path) {
+            items[idx] = { path: it.path, code: r.agg.code, codes: r.agg.codes, count: r.agg.count, nestedWc: true };
           }
+        }
+        // 父 WC 里**没有条目的独立 WC**：条目不会出现在上面 items 里，只能从磁盘直接子目录探测
+        let children: string[] = [];
+        try {
+          children = fs
+            .readdirSync(abs, { withFileTypes: true })
+            .filter((e) => e.isDirectory())
+            .map((e) => e.name);
+        } catch {
+          children = [];
+        }
+        for (const name of children) {
+          const childRel = selfPrefix + name;
+          if (items.some((i) => i.path === childRel)) continue;
+          const r = await nestedWcOf(vcs, rootReal, path.join(abs, name));
+          if (!r || r.cwRel !== childRel) continue;
+          // 父 WC 自己会递归进嵌套 WC 时（部分 svn 客户端），items 里已有内部文件条目：
+          // 折叠成目录聚合一条，避免前端把同一变更既按文件又按目录重复计一次
+          items = items.filter((i) => !i.path.startsWith(childRel + '/'));
+          items.push({ path: childRel, code: r.agg.code, codes: r.agg.codes, count: r.agg.count, nestedWc: true });
         }
       }
     } else {
@@ -314,7 +370,16 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           .map((i) => ({ path: i.path, code: i.code }));
       }
     }
-    sendJson(res, 200, { items, treeConflicts, ...(dirSelf ? { dirSelf } : {}) });
+    sendJson(res, 200, {
+      items,
+      treeConflicts,
+      ...(dirSelf ? { dirSelf } : {}),
+      // 超大工作副本且没有完整扫描：角标可能不含子目录内部变更（前端显示「完整扫描」横幅）。
+      // 只在打开仓库根（scope 为空）时提示——子项目/子目录的 status 已按路径全量，角标是完整的。
+      ...((currentScopes.get(repo.root) ?? '') === '' && (vcs.isHugeWc?.() ?? false) && !fullStatusValid(repo)
+        ? { statusIncomplete: true }
+        : {}),
+    });
     return true;
   }
 
@@ -489,12 +554,21 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     let svnIgnored: Set<string> | null = null;
     const getSvnIgnored = async (): Promise<Set<string>> => {
       if (!svnIgnored) {
+        // 完整扫描时已顺带采集过：直接用（否则完整模式下每次列目录都要重跑 --no-ignore）
+        const full = fullIgnoredSet(repo);
+        if (full) return full;
         svnIgnored = new Set();
-        // 超大工作副本：这个全量命令本身就要 0.8s 扫全库（输出 5MB+），而收益只是把被忽略的
+        // 超大工作副本且没有完整扫描：这个全量命令本身就要 0.8s 扫全库（输出 5MB+），而收益只是把被忽略的
         // 条目标成 I——连跑都不值。被忽略的条目会显示为未版本化 ?，提交/还原照常。
-        if (vcs.isHugeWc?.()) return svnIgnored;
+        if (vcs.isHugeWc?.() && !fullStatusValid(repo)) return svnIgnored;
         try {
-          const r = await run('svn', ['status', '--no-ignore'], { cwd: repo.root, timeoutMs: 120_000 });
+          // 限定到**当前操作范围**（打开子项目时的 scope）：整仓 `--no-ignore` 在大工作副本上
+          // 要把全库扫一遍（实测同事的 CWBS-SCA：目录加载 7 秒，主因就是这条），而忽略集合只需要
+          // 覆盖当前浏览目录及其子目录/祖先链。浏览目录在范围外（理论上不会）时退回全量，不误标。
+          const scope = currentScopes.get(repo.root) ?? '';
+          const args = ['status', '--no-ignore'];
+          if (scope && (rel === scope || rel.startsWith(scope + '/'))) args.push(scope);
+          const r = await run('svn', args, { cwd: repo.root, timeoutMs: 120_000 });
           if (r.code === 0 && r.stdout.length <= MAX_IGNORE_SCAN_BYTES) {
             for (const line of r.stdout.split('\n')) {
               // 首列 I = ignored；! 列（missing）非忽略，排除；路径可能与列粘连（非 8 列对齐的版本），用正则取尾段
@@ -627,21 +701,17 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       // 父工作副本未跟踪它（?），但它本地是**独立检出的工作副本**（自己的 .svn）：
       // 父仓库里它确实是未版本化的，但内部是正常版本化的 —— 按它自己的工作副本显示，
       // 而不是把一个有效工作副本标成未版本化（用户实报：VWEL-SCA_2.0 整个被标 ?）。
+      // 父 WC 把它当**正常目录节点**（code 空）的情况同样要识别：稀疏/排除后单独检出的目录，
+      // svn status 不递归进去，父级角标就看不到内部变更（用户实报：角标 M 几秒后消失）。
       let nestedWcChild = false;
-      if (repo.type === 'svn' && code === '?' && vcs.wcRootOf && vcs.statusAt) {
-        try {
-          const cw = await vcs.wcRootOf(path.join(abs, d));
-          const cRel = cw ? path.relative(rootReal, cw).split(path.sep).join('/') : '';
-          if (cw && cw !== rootReal && cRel === relDir) {
-            const agg = aggregateNestedWc(await vcs.statusAt(cw));
-            code = agg.code;
-            count = agg.count;
-            codes = agg.codes;
-            unversionedCount = agg.unversioned;
-            nestedWcChild = true;
-          }
-        } catch {
-          /* 探测失败：保持父工作副本视角的 ? */
+      if (repo.type === 'svn' && (code === '?' || !code)) {
+        const r = await nestedWcOf(vcs, rootReal, path.join(abs, d));
+        if (r && r.cwRel === relDir) {
+          code = r.agg.code;
+          count = r.agg.count;
+          codes = r.agg.codes;
+          unversionedCount = r.agg.unversioned;
+          nestedWcChild = true;
         }
       }
       // 目录在磁盘上存在就总是显示（svn/git status 对干净目录无条目，不 push 会丢失目录）
@@ -726,7 +796,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     let selfLocked: string[] = [];
     if (repo.type === 'svn') {
       try {
-        selfLocked = (await vcs.selfLockedFiles?.()) ?? [];
+        selfLocked = (await vcs.selfLockedFiles?.(rel || undefined)) ?? [];
       } catch {
         /* ignore */
       }
@@ -745,7 +815,22 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     const wcBroken = selfEntry?.code === '!' && !wcIncomplete;
     // 树冲突计数（零成本：status 已经带出来了）。>0 时前端再去 /api/wc-conflicts 问服务器
     const treeConflicts = (items as { treeConflicted?: boolean }[]).filter((i) => i.treeConflicted).length;
-    sendJson(res, 200, { dir: rel, abs, root: repo.root, entries, selfLocked, wcBroken, wcLocked, wcIncomplete, treeConflicts });
+    sendJson(res, 200, {
+      dir: rel,
+      abs,
+      root: repo.root,
+      entries,
+      selfLocked,
+      wcBroken,
+      wcLocked,
+      wcIncomplete,
+      treeConflicts,
+      // 超大工作副本且没有完整扫描：角标/忽略标记可能不完整（前端显示「完整扫描」横幅）。
+      // 只在打开仓库根（scope 为空）时提示——子项目/子目录的 status 已按路径全量，角标是完整的。
+      ...((currentScopes.get(repo.root) ?? '') === '' && (vcs.isHugeWc?.() ?? false) && !fullStatusValid(repo)
+        ? { statusIncomplete: true }
+        : {}),
+    });
     return true;
   }
 

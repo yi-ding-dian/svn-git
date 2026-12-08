@@ -380,6 +380,7 @@ export const shell = {
   'shell.commitSelect.noChangedWithUnversioned': '当前目录下没有已版本化的变更；有 {n} 个未版本化文件（?），需先右键「添加到版本库」才能提交',
   'shell.commitSelect.onlyExternals': '当前目录下只有外部引用（{n} 个，链环图标）——它里面是另一个仓库路径的内容，请到那个目录提交',
   'shell.commitSelect.noChanges': '当前目录下没有变更文件',
+  'shell.commitSelect.nestedWc': '该目录下有独立工作副本（{dirs}），其内部修改请进入对应目录提交',
   'shell.commitSelect.readFailed': '读取变更失败: {msg}',
 
   // ---- 移到回收站 / 从版本库移除（确认框）----

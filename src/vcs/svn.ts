@@ -342,10 +342,13 @@ export class SvnVcs {
 
   /** svn status --xml：工作副本状态 */
   async status(pathRel?: string): Promise<FileStatus[]> {
-    // 已判定为超大工作副本：直接走浅扫描，不再跑会产生十几 MB 输出的全量命令。
+    // 已判定为超大工作副本：**只有不限定路径的全量扫描**才降级浅扫。
+    // 限定路径（当前子项目 scope / 浏览目录）的 status 输出与解析量只和该子树有关，
+    // 不能因为整仓被判 huge 就一刀切变浅 —— 否则父级聚合、全局提交列表都看不到子目录
+    // 内部的修改（用户实报：父目录角标 M 几秒后消失、右键空白提交报「没有变更文件」）。
     // 必须用 isHugeWc()（含进程级标记）——只看 this.hugeWc 的话，每个新实例都是 false，
     // 会为了"重新探测输出大小"白跑一遍全量命令（实测每次 0.8s）
-    if (this.isHugeWc()) return this.statusShallow(pathRel);
+    if (this.isHugeWc() && !pathRel) return this.statusShallow(pathRel);
     // pathRel:限定扫描范围(大仓库中的子项目),只返回该路径内状态,避免全仓库扫描卡顿
     const args = ['status', '--xml'];
     if (pathRel) args.push(pathRel);
@@ -366,6 +369,9 @@ export class SvnVcs {
       HUGE_WCS.add(this.repo.root); // 进程级记住：后续请求（新实例）也直接走浅扫描
       return this.statusShallow();
     }
+    // 限定的这个子目录本身也可能大到同步解析卡死：这次降级为浅扫，但**不标记整个仓库**
+    // （别的子目录仍可正常全量；整仓级别的卡死风险只由上面那条无路径扫描触发）
+    if (pathRel && res.stdout.length > MAX_STATUS_BYTES) return this.statusShallow(pathRel);
     return this.parseStatusXml(res.stdout);
   }
 
@@ -1159,9 +1165,18 @@ export class SvnVcs {
   }
 
   /** svn status 文本解析：自己锁定的文件（锁列在 index 5，K=自己锁） */
-  async selfLockedFiles(): Promise<string[]> {
-    const res = await this.exec(['status']);
-    if (res.code !== 0) return [];
+  /** 自己持有的锁（status 第 6 列 K）。限定到当前浏览目录：
+   *  原来每次列目录都从仓库根跑**全量** `svn status`——同事 35 万文件的工作副本实测
+   *  这一条固定吃掉 6~7 秒（与打开哪个目录无关），是目录加载慢的主因。
+   *  超大工作副本且没有路径时直接跳过（全量命令正是让它被判 huge 的那条；锁信息价值低）。
+   *  pathRel：当前请求目录（相对仓库根）。 */
+  async selfLockedFiles(pathRel?: string): Promise<string[]> {
+    if (this.isHugeWc() && !pathRel) return [];
+    const args = ['status'];
+    if (pathRel) args.push(pathRel);
+    const res = await this.exec(args, { timeoutMs: 120_000 });
+    // 输出过大不解析（与忽略检测同一取舍：锁标记收益不值同步扫大输出）
+    if (res.code !== 0 || res.stdout.length > MAX_STATUS_BYTES) return [];
     const out: string[] = [];
     for (const line of res.stdout.split('\n')) {
       if (line.length >= 8 && line[5] === 'K') out.push(line.slice(8).trim());

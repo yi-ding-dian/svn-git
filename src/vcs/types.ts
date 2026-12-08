@@ -442,7 +442,7 @@ export interface Vcs {
   diffUrl?(a: string, b: string, url: string): Promise<DiffResult>;
   catRev?(rev: string, pathRel: string): Promise<DiffResult>;
   update?(pathRel?: string, signal?: AbortSignal): Promise<VcsResult & { files?: { path: string; status: string; code: string }[] }>;
-  selfLockedFiles?(): Promise<string[]>;
+  selfLockedFiles?(pathRel?: string): Promise<string[]>;
   cleanup?(signal?: AbortSignal): Promise<VcsResult>;
   resolve?(pathRel: string, accept: string): Promise<VcsResult>;
   propSetIgnore?(pathRel: string, pattern: string): Promise<VcsResult>;

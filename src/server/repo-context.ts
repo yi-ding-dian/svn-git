@@ -56,10 +56,58 @@ export const  STATUS_TTL = 30_000;
 // 当前操作范围：大仓库中打开的子项目(相对仓库根路径)。状态扫描限定在该范围内,避免全仓库扫描卡顿
 export const  currentScopes = new Map<string, string>();
 
+/** 「完整扫描」结果（用户主动触发，按 root::scope）：超大工作副本平时走浅扫描，
+ *  角标不含子目录内部变更；用户点「完整扫描」后，完整结果在 TTL 内**优先**返回
+ *  （列目录/轮询/提交列表都命中它），不会被浅扫描结果重新冲掉。
+ *  任意写操作立即失效（见 invalidateStatusCache），TTL 到期后自动回退浅扫描。 */
+export const FULL_STATUS_TTL = 300_000;
+export const fullStatusCache = new Map<string, { time: number; items: unknown[] }>();
+
+function fullStatusKey(repo: RepoInfo): string {
+  return `${repo.root}::${currentScopes.get(repo.root) ?? ''}`;
+}
+
+/** 有效（未过期）的完整扫描结果；null = 没有/已过期 */
+export function fullStatusItems(repo: RepoInfo): unknown[] | null {
+  const hit = fullStatusCache.get(fullStatusKey(repo));
+  return hit && Date.now() - hit.time < FULL_STATUS_TTL ? hit.items : null;
+}
+
+/** 当前仓库+范围是否有有效的完整扫描结果（供降级标记、忽略检测判断） */
+export function fullStatusValid(repo: RepoInfo): boolean {
+  return fullStatusItems(repo) !== null;
+}
+
+/** 记录一次完整扫描结果（/api/status/full 成功后调用） */
+export function setFullStatus(repo: RepoInfo, items: unknown[]): void {
+  fullStatusCache.set(fullStatusKey(repo), { time: Date.now(), items });
+}
+
+/** 完整扫描时顺带采集的忽略条目集合（root::scope）：5 分钟内列目录直接用它，
+ *  不必每次都跑 `svn status --no-ignore`（超大工作副本上本来是被跳过的）。 */
+export const fullIgnoredCache = new Map<string, { time: number; paths: Set<string> }>();
+
+/** 有效（未过期）的完整扫描忽略集合；null = 没有/已过期（回退浅扫描的忽略策略） */
+export function fullIgnoredSet(repo: RepoInfo): Set<string> | null {
+  const hit = fullIgnoredCache.get(fullStatusKey(repo));
+  return hit && Date.now() - hit.time < FULL_STATUS_TTL ? hit.paths : null;
+}
+
+export function setFullIgnored(repo: RepoInfo, paths: Set<string>): void {
+  fullIgnoredCache.set(fullStatusKey(repo), { time: Date.now(), paths });
+}
+
 /** 写操作成功后失效该仓库的状态缓存（add/commit/update/revert/delete 等会改变状态码,30s 缓存会显示旧状态） */
 export function invalidateStatusCache(root: string): void {
   for (const key of statusCache.keys()) {
     if (key.startsWith(root + '::')) statusCache.delete(key);
+  }
+  // 完整扫描结果同样失效：提交/更新后旧快照会显示过期状态
+  for (const key of fullStatusCache.keys()) {
+    if (key.startsWith(root + '::')) fullStatusCache.delete(key);
+  }
+  for (const key of fullIgnoredCache.keys()) {
+    if (key.startsWith(root + '::')) fullIgnoredCache.delete(key);
   }
 }
 
@@ -75,6 +123,10 @@ export async function runVcs(ctx: Ctx, op: () => VcsResult | undefined | Promise
 }
 
 export async function getStatusCached(repo: RepoInfo, force = false, rel?: string): Promise<unknown[]> {
+  // 用户手动触发的完整扫描结果优先：这是 scope 级全量，浏览器按前缀过滤即可，
+  // 不能在缓存有效期内又被 huge 浅扫描（或 30s 状态缓存）覆盖回去。
+  const full = fullStatusItems(repo);
+  if (full) return full;
   const scope = currentScopes.get(repo.root) ?? '';
   const { vcs } = vcsOf();
   // 已降级的大仓库：按「当前浏览目录」查（svn status -N 只列直接子项，毫秒级）。

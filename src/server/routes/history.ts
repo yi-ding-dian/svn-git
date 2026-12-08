@@ -3,13 +3,83 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isBinaryFile, inRepoRoot } from '../path-safety.js';
+import { isBinaryFile, inRepoRoot, realpathSafe } from '../path-safety.js';
 import { sendJson, type Ctx } from '../http/response.js';
-import { getStatusCached, currentScopes, vcsOf, repoInfo, START_DIR, INSTANCE_ID } from '../repo-context.js';
+import { getStatusCached, currentScopes, vcsOf, repoInfo, START_DIR, INSTANCE_ID, fullStatusValid, setFullStatus, setFullIgnored } from '../repo-context.js';
+import { run } from '../../vcs/exec.js';
+import type { RepoInfo } from '../../vcs/types.js';
 import { detectVcsOverlap } from '../../vcs/detect.js';
 import { MSG_PATH_OUT_OF_BOUNDS } from '../errors.js';
 import { t } from '../../shared/i18n/index.js';
 import { detectBuildScript } from '../build-script.js';
+
+/** 某目录（含子树）的变更列表。
+ *  目录本身处于**独立检出的工作副本**时，必须用该 WC 自己的 status：父 WC 的 status 不会
+ *  递归进另一个 WC，直接用父级列表会得到"没有变更文件"（用户实报：嵌套 WC 目录里右键
+ *  空白处提交报空，但右键单个文件能提交）。返回路径统一相对仓库根。 */
+async function statusOfDir(
+  vcs: {
+    status(rel?: string): Promise<{ path: string; code: string; absPath?: string }[]>;
+    statusAt?: (root: string, rel?: string, shallow?: boolean) => Promise<{ path: string; code: string; absPath?: string }[]>;
+    wcRootOf?: (abs: string) => Promise<string | null>;
+  },
+  repo: RepoInfo,
+  rel: string,
+): Promise<{ path: string; code: string; absPath?: string }[]> {
+  const abs = path.join(repo.root, rel);
+  if (repo.type === 'svn' && vcs.wcRootOf && vcs.statusAt && fs.existsSync(path.join(abs, '.svn'))) {
+    const cw = await vcs.wcRootOf(abs);
+    if (cw) {
+      const cRel = path.relative(realpathSafe(repo.root), cw).split(path.sep).join('/');
+      if (cRel && !cRel.startsWith('..')) {
+        const st = await vcs.statusAt(cw);
+        // absPath 也要按 WC 根重算：statusAt 给的是相对该 WC 根拼的，直接用会少掉前缀
+        return st.map((i) => ({
+          ...i,
+          path: cRel ? `${cRel}/${i.path}` : i.path,
+          absPath: path.join(repo.root, cRel, i.path),
+        }));
+      }
+    }
+  }
+  return vcs.status(rel);
+}
+
+/** 超大工作副本且没有有效的完整扫描结果：角标/提交列表可能不含子目录内部变更。
+ *  **只在打开仓库根（scope 为空）时提示**：打开子项目/浏览子目录时 status 已按该路径全量，
+ *  角标与提交列表是完整的，再提示只会打扰用户。
+ *  前端据此显示「完整扫描当前范围」横幅。 */
+function statusIncompleteOf(repo: RepoInfo, vcs: { isHugeWc?: () => boolean }): boolean {
+  return (
+    (currentScopes.get(repo.root) ?? '') === '' && (vcs.isHugeWc?.() ?? false) && !fullStatusValid(repo)
+  );
+}
+
+/** 在途的完整扫描（并发去重）：同一仓库+范围同时点多次只跑一遍 */
+const fullScanInflight = new Map<string, Promise<unknown[]>>();
+
+/** 完整扫描顺带采集忽略集合的输出上限：忽略条目本身只用来标 I，太大不值得同步解析 */
+const FULL_IGNORE_MAX_BYTES = 8 * 1024 * 1024;
+
+/** 完整扫描时顺带跑一次 `svn status --no-ignore`（限定范围），结果缓存 5 分钟：
+ *  超大工作副本平时会跳过忽略检测（条目标 ? 而非 I），完整扫描后用户应看到准确标记。 */
+async function collectFullIgnored(repo: RepoInfo, scope: string): Promise<void> {
+  try {
+    const args = ['status', '--no-ignore'];
+    if (scope) args.push(scope);
+    const r = await run('svn', args, { cwd: repo.root, timeoutMs: 120_000 });
+    if (r.code !== 0 || r.stdout.length > FULL_IGNORE_MAX_BYTES) return;
+    const paths = new Set<string>();
+    for (const line of r.stdout.split('\n')) {
+      if (!line.startsWith('I')) continue;
+      const m = line.match(/^I\s+(\S.*)$/);
+      if (m) paths.add(m[1]!.trim());
+    }
+    setFullIgnored(repo, paths);
+  } catch {
+    /* 采集失败：忽略标记维持浅扫描策略，不影响状态结果 */
+  }
+}
 
 export async function handle(ctx: Ctx): Promise<boolean> {
   const { res, url } = ctx;
@@ -134,11 +204,76 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         return true;
       }
 
+      if (p === '/api/status/full' && ctx.req.method === 'POST') {
+        // 用户主动触发的**完整扫描**：范围 = 当前操作范围（打开的子项目；打开根则整仓）。
+        // 同步执行（确认框已写明期间界面可能短暂无响应）；结果缓存 5 分钟，
+        // 期间列目录/轮询/提交列表都优先用它，不会被浅扫描重新冲掉。
+        const { vcs, repo } = vcsOf();
+        const scope = currentScopes.get(repo.root) ?? '';
+        const key = `${repo.root}::${scope}`;
+        const t0 = Date.now();
+        let task = fullScanInflight.get(key);
+        if (!task) {
+          // statusAt 走 execAt，不做 huge 降级判断 —— 这正是"强制全量"的入口。
+          // 忽略集合顺带并行采集：同一次用户等待里把标记也补准（`--no-ignore` 限定同范围）。
+          task = (async () => {
+            const [st] = await Promise.all([
+              repo.type === 'svn' && vcs.statusAt
+                ? vcs.statusAt(repo.root, scope || undefined)
+                : vcs.status(scope || undefined),
+              repo.type === 'svn' ? collectFullIgnored(repo, scope) : Promise.resolve(),
+            ]);
+            return st;
+          })();
+          fullScanInflight.set(key, task);
+          void task.finally(() => fullScanInflight.delete(key));
+        }
+        const items = await task;
+        setFullStatus(repo, items);
+        sendJson(res, 200, { ok: true, count: items.length, elapsedMs: Date.now() - t0 });
+        return true;
+      }
+
       if (p === '/api/status') {
-        const { repo } = vcsOf();
+        const { vcs, repo } = vcsOf();
         const force = url.searchParams.get('force') === '1';
-        const items = await getStatusCached(repo, force);
-        sendJson(res, 200, { items });
+        const rel = (url.searchParams.get('dir') ?? '').replace(/^\/+|\/+$/g, '');
+        if (!rel) {
+          const items = await getStatusCached(repo, force);
+          sendJson(res, 200, { items, ...(statusIncompleteOf(repo, vcs) ? { statusIncomplete: true } : {}) });
+          return true;
+        }
+        const abs = path.join(repo.root, rel);
+        if (!inRepoRoot(repo.root, abs)) {
+          sendJson(res, 400, { error: MSG_PATH_OUT_OF_BOUNDS() });
+          return true;
+        }
+        const items = await statusOfDir(vcs, repo, rel);
+        // 范围内直接子目录里的独立工作副本：svn 不能从父 WC 一次提交另一个 WC 的内容，
+        // 列表里不会有它们；带回去让前端提示用户去各自目录提交（避免"没有变更文件"的误导）。
+        const nestedWcDirs: string[] = [];
+        const rootReal = realpathSafe(repo.root);
+        try {
+          for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
+            if (!e.isDirectory()) continue;
+            if (!fs.existsSync(path.join(abs, e.name, '.svn'))) continue;
+            const cw = (await vcs.wcRootOf?.(path.join(abs, e.name))) ?? null;
+            if (!cw) continue;
+            const cRel = path.relative(rootReal, cw).split(path.sep).join('/');
+            // 父 WC 自己能看到内部变更时（部分 svn 客户端会递归进嵌套 WC），列表已经覆盖，
+            // 不必再提示"不在此列表"——避免提示与列表自相矛盾
+            if (cRel && !cRel.startsWith('..') && !items.some((i) => i.path.startsWith(cRel + '/'))) {
+              nestedWcDirs.push(cRel);
+            }
+          }
+        } catch {
+          /* 探测失败：不给提示不影响提交 */
+        }
+        sendJson(res, 200, {
+          items,
+          ...(nestedWcDirs.length ? { nestedWcDirs } : {}),
+          ...(statusIncompleteOf(repo, vcs) ? { statusIncomplete: true } : {}),
+        });
         return true;
       }
 

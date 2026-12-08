@@ -30,6 +30,7 @@ import { useWcConflicts, useConflictLookup, tcState } from './use-wc-conflicts.j
 import { useCopyPaste } from './use-file-transfer.js';
 import { UploadConflictModal } from './upload-conflict.js';
 import { ModuleIndexDialog } from './module-index.js';
+import { StatusIncompleteBanner } from './status-incomplete-banner.js';
 
 /** 磁盘存在且可改名（renameItem 内部按状态分流：?/I 走磁盘改名，其余走 svn/git move）：
  *  干净 / M / A / C / ? / I（D 已删调度、R/~/U 调度中或磁盘不在 → 均不可改名） */
@@ -1645,6 +1646,15 @@ export function FsView(props: Props) {
             {/* 正在加载… */}
             <div style={{ marginTop: 8 }}>{t('fs.loading')}</div>
           </div>
+        )}
+        {/* 超大工作副本：角标可能不含子目录内部变更 → 横幅 + 手动完整扫描（仅本机） */}
+        {data?.statusIncomplete && !error && (
+          <StatusIncompleteBanner
+            scope={props.startRel ?? ''}
+            readOnly={!!(props.remote || props.shareReadOnly)}
+            onDone={() => void load(dir, true)}
+            onToast={props.onToast}
+          />
         )}
         {/* 列表/浏览模式：加载/补状态提示条（两阶段：先出文件，再补状态并显示已用时间） */}
         {(mode === 'list' || mode === 'browse') && (fsLoading || scanState) && !error && (

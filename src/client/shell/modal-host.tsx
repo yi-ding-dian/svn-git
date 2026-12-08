@@ -641,6 +641,7 @@ export function ModalHost(props: ModalHostProps) {
           repoType={repo?.type ?? ''}
           dirLabel={modal.dirLabel}
           items={modal.items}
+          nestedWcDirs={modal.nestedWcDirs}
           checked={modal.checked}
           stagedOnly={modal.stagedOnly}
           msg={modal.msg}
@@ -702,7 +703,7 @@ export function ModalHost(props: ModalHostProps) {
               // 返回修改
               secondaryLabel: t('shell.commit.backBtn'),
               // 返回修改：回到「提交修改的文件」弹窗（保留原目录、列表、勾选与注释）
-              secondaryAction: () => setModal({ type: 'commit-select', dir: modal.dir, dirLabel: modal.dirLabel, items: modal.items, checked: paths, stagedOnly, msg }),
+              secondaryAction: () => setModal({ type: 'commit-select', dir: modal.dir, dirLabel: modal.dirLabel, items: modal.items, nestedWcDirs: modal.nestedWcDirs, checked: paths, stagedOnly, msg }),
               action: () =>
                 void doCommitSelected(paths, msg, stagedOnly).then((ok) => {
                   // 提交成功才清草稿（失败保留，返回修改时还能用）

@@ -371,6 +371,7 @@ export const shell = {
   'shell.commitSelect.noChangedWithUnversioned': 'No versioned changes in this directory; {n} unversioned file (?) — right-click "Add to Repository" before committing|No versioned changes in this directory; {n} unversioned files (?) — right-click "Add to Repository" before committing',
   'shell.commitSelect.onlyExternals': 'Only externals here ({n} item with the link icon) — they point to a different repository path; commit from that directory|Only externals here ({n} items with the link icon) — they point to a different repository path; commit from that directory',
   'shell.commitSelect.noChanges': 'No changed files in this directory',
+  'shell.commitSelect.nestedWc': 'This folder contains standalone working copies ({dirs}). Commit their changes from inside those folders',
   'shell.commitSelect.readFailed': 'Failed to read changes: {msg}',
 
   // ---- 移到回收站 / 从版本库移除（确认框）----

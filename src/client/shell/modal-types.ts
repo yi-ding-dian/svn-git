@@ -4,7 +4,7 @@ import type React from 'react';
 /** 全局弹窗状态（App 根组件 / 顶部工具栏共用） */
 export type Modal =
   | { type: 'commit'; paths: string[] }
-  | { type: 'commit-select'; dir: string; dirLabel: string; items: { path: string; code: string; isDir: boolean }[]; checked?: string[]; stagedOnly?: string[]; msg?: string }
+  | { type: 'commit-select'; dir: string; dirLabel: string; items: { path: string; code: string; isDir: boolean }[]; checked?: string[]; stagedOnly?: string[]; msg?: string; nestedWcDirs?: string[] }
   /** SVN 信息（仓库信息 + 当前身份，认证失败时也自动弹出） */
   | { type: 'svn-info' }
   | { type: 'open'; startDir?: string }

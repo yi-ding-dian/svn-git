@@ -66,6 +66,8 @@ export interface FsData {
   wcIncomplete?: boolean;
   /** 树冲突条目数（>0 时前端再去 /api/wc-conflicts 问服务器，确认这些路径还在不在） */
   treeConflicts?: number;
+  /** 超大工作副本且尚未完整扫描：角标不含子目录内部变更（前端显示「完整扫描当前范围」横幅） */
+  statusIncomplete?: boolean;
   /** 预加载（light=1）拿到的数据：只有磁盘目录结构，**entries 的 code 全是空串**。
    *  进入该目录时要用整份数据静默补一次——被忽略的条目（.gitignore / svn:ignore）
    *  在 /api/fs-status 里根本不存在，靠状态接口补不回来，会一直显示成干净 ✓（用户实报）。 */
@@ -153,7 +155,12 @@ export interface CodeStatsTick {
 }
 
 export const getFilesystem = {
-  status: () => api<{ items: FileStatus[] }>('/api/status'),
+  /** 变更列表。传 dir 时只查该目录（含子树），提交弹窗用它收集范围；
+   *  nestedWcDirs = 范围内独立检出的工作副本（svn 不能在父 WC 一次提交它们）。 */
+  status: (dir?: string) =>
+    api<{ items: FileStatus[]; nestedWcDirs?: string[]; statusIncomplete?: boolean }>(
+      `/api/status${dir ? `?dir=${encodeURIComponent(dir)}` : ''}`,
+    ),
   filteredTree: (dir?: string, codes: string[] = []) =>
     api<{ tree: FilterTreeNode[] }>(`/api/filtered-tree?dir=${encodeURIComponent(dir ?? '')}&codes=${encodeURIComponent(codes.join(','))}`),
   /** 目录下（含子目录）该状态文件，按 mtime 降序（角标跳转定位） */
@@ -187,6 +194,8 @@ export const getFilesystem = {
       treeConflicts?: number;
       /** 当前目录自身未版本化（父工作副本没跟踪它）：所有条目统一标 ? */
       dirSelf?: '?';
+      /** 超大工作副本且打开的是根：角标可能不含子目录内部变更（前端显示完整扫描横幅） */
+      statusIncomplete?: boolean;
     }>(`/api/fs-status?dir=${encodeURIComponent(dir ?? '')}${deep ? '&deep=1' : ''}`),
   /** 工作副本树冲突诊断：去服务器核对冲突路径是否还在（只在 /api/fs 报了 treeConflicts 时调用） */
   wcConflicts: (dir: string) =>
@@ -318,6 +327,9 @@ export const getFilesystem = {
 };
 
 export const postFilesystem = {
+  /** 用户主动触发的完整扫描（范围=当前操作范围）：超大工作副本浅扫描看不到子目录内部变更时使用。
+   *  同步执行（界面可能短暂无响应），结果在服务端缓存 5 分钟；写操作后自动失效。仅本机可调用。 */
+  statusFull: () => api<{ ok: boolean; count: number; elapsedMs: number }>('/api/status/full', json({})),
   /** 模块索引注入/更新（included：勾选保留的 path 清单，null/缺省=全保留）；clear=清除作用目录注入 */
   moduleIndexSet: (dir: string, md: string, included: string[] | null) =>
     api<{ ok: boolean; count: number }>('/api/module-index', json({ dir, md, included })),

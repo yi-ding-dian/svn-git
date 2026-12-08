@@ -193,7 +193,15 @@ export function useFsStatus(opts: {
             const next = apply(d);
             // 树冲突条数一并回填：light/浅扫描数据靠第二阶段才能点亮横幅
             const tc = r.treeConflicts ?? d.treeConflicts;
-            if (next !== d || tc !== d.treeConflicts) map = new Map(map).set(cur, { ...next, treeConflicts: tc });
+            // 超大工作副本的「角标可能不完整」标记：完整扫描后服务端不再返回 → 横幅收起
+            const si = r.statusIncomplete === true;
+            if (next !== d || tc !== d.treeConflicts || si !== (d.statusIncomplete === true)) {
+              map = new Map(map).set(cur, {
+                ...next,
+                treeConflicts: tc,
+                ...(si ? { statusIncomplete: true } : { statusIncomplete: undefined }),
+              });
+            }
           }
           if (deep && name) {
             const pd = map.get(parent);
@@ -209,8 +217,9 @@ export function useFsStatus(opts: {
           if (d.dir === cur) {
             const next = apply(d);
             const tc = r.treeConflicts ?? d.treeConflicts;
-            if (next === d && tc === d.treeConflicts) return d;
-            return { ...next, treeConflicts: tc };
+            const si = r.statusIncomplete === true;
+            if (next === d && tc === d.treeConflicts && si === (d.statusIncomplete === true)) return d;
+            return { ...next, treeConflicts: tc, ...(si ? { statusIncomplete: true } : { statusIncomplete: undefined }) };
           }
           if (deep && name && d.dir === parent) return patchParent(d);
           return d;

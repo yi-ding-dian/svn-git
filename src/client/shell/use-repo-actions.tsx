@@ -743,7 +743,9 @@ export function useRepoActions(opts: RepoActionsOptions) {
       preserve?: { checked?: string[]; msg?: string; stagedOnly?: string[] },
     ) => {
       try {
-        const st = await get.status();
+        // **按目录收集**（不是全局状态）：目录本身是独立工作副本时，父 WC 的 status 看不到它
+        // 内部的变更 —— 用全局列表会得到"没有变更文件"（用户实报：嵌套 WC 目录右键空白处提交报空）
+        const st = await get.status(dir);
         const prefix = dir ? dir + '/' : '';
         const inScope = (p: string) => (prefix ? p.startsWith(prefix) : true);
         const items = st.items
@@ -759,15 +761,20 @@ export function useRepoActions(opts: RepoActionsOptions) {
         if (items.length === 0) {
           const unversioned = st.items.filter((i) => i.code === '?' && inScope(i.path)).length;
           const externals = st.items.filter((i) => i.code === 'X' && inScope(i.path)).length;
+          // 范围内有独立工作副本（嵌套 WC）：父 WC 不能一次提交它的内容，直说去哪提交，
+          // 而不是误导成「当前目录下没有变更文件」（用户实报）
+          const nested = st.nestedWcDirs ?? [];
           showToast(
-            unversioned > 0
-              // 当前目录下没有已版本化的变更；有 {n} 个未版本化文件（?），需先右键「添加到版本库」才能提交
-              ? t('shell.commitSelect.noChangedWithUnversioned', { n: unversioned })
-              : externals > 0
-                // 当前目录下只有外部引用（{n} 个，链环图标）——它里面是另一个仓库路径的内容，请到那个目录提交
-                ? t('shell.commitSelect.onlyExternals', { n: externals })
-                // 当前目录下没有变更文件
-                : t('shell.commitSelect.noChanges')
+            nested.length > 0
+              ? t('shell.commitSelect.nestedWc', { dirs: nested.join('、') })
+              : unversioned > 0
+                // 当前目录下没有已版本化的变更；有 {n} 个未版本化文件（?），需先右键「添加到版本库」才能提交
+                ? t('shell.commitSelect.noChangedWithUnversioned', { n: unversioned })
+                : externals > 0
+                  // 当前目录下只有外部引用（{n} 个，链环图标）——它里面是另一个仓库路径的内容，请到那个目录提交
+                  ? t('shell.commitSelect.onlyExternals', { n: externals })
+                  // 当前目录下没有变更文件
+                  : t('shell.commitSelect.noChanges')
           );
           return;
         }
@@ -781,6 +788,7 @@ export function useRepoActions(opts: RepoActionsOptions) {
           dirLabel,
           items,
           stagedOnly,
+          ...(st.nestedWcDirs?.length ? { nestedWcDirs: st.nestedWcDirs } : {}),
           ...(checked !== undefined ? { checked } : {}),
           ...(preserve?.msg !== undefined ? { msg: preserve.msg } : {}),
         });

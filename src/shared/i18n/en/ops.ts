@@ -68,6 +68,7 @@ export const ops = {
   'ops.commitSelect.stagePartialTip': 'Partially staged: only the selected hunks are committed; the rest stays in the working copy',
   'ops.commitSelect.stagePartial': '✂ Partial',
   'ops.commitSelect.noChanges': 'No changed files in this directory',
+  'ops.commitSelect.nestedWcHint': '🔀 Standalone working copies detected ({dirs}): their changes are not listed here — commit from inside those folders',
   'ops.commitSelect.noMatch': 'No files match the current filter',
   'ops.commitSelect.confirm': 'Commit {n} selected file|Commit {n} selected files',
 
