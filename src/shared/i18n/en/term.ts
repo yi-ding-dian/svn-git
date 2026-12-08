@@ -18,7 +18,7 @@ export const term = {
   'term.cdChanged': 'Changed directory: {path}',
   // Streaming output (live display) warnings
   'term.streamUnavailable': 'Cannot read the output stream (the command may still be running)',
-  'term.streamClipped': 'Too much output; further output is hidden (the command may still be running)',
+  'term.streamClipped': 'Too much output; the middle part was not shown live (the final part is displayed)',
   // Closing while a command runs: confirm first (closing interrupts it)
   'term.closeBusyTitle': 'A command is running',
   'term.closeBusyMsg': 'Closing the terminal will interrupt the running task. Close anyway?',
@@ -41,12 +41,14 @@ export const term = {
   'term.ex.gitRename': 'Rename a branch',
 
   // ---- Run status / receipt ----
-  'term.running': '…running (Ctrl+C to interrupt)',
+  'term.running': 'Running… {time} elapsed (Ctrl+C to interrupt)',
+  'term.runningInput': 'Running… ({time} elapsed)',
   'term.doneNoOutput': '✓ Done (no output)',
   'term.noOutput': '■ Command produced no output',
   'term.noteAborted': 'Interrupted',
   'term.noteTimeout': 'Exceeded 10 minutes; terminated (use a system terminal for long tasks)',
-  'term.outputTruncated': '… (output too long; only the first {n} characters kept)',
+  'term.outputTruncated': '… (output too long: {n} characters omitted in the middle) …',
+  'term.outputLinesOmitted': '… ({n} more lines hidden)',
 
   // ---- Dangerous command confirm ----
   'term.danger.reason': 'This is a dangerous operation',

@@ -12,6 +12,7 @@ import { addSession, loadListPos } from '../shared/file-sessions.js';
 import { flyToSessionPill, findRowEl } from '../animations/index.js';
 import type { Clip, ClipItem } from './use-file-transfer.js';
 import { multiRevertName, removableFromRepo, renameableCode, renameItem, joinPaths, revertName, type Mode } from './utils.js';
+import { copyText } from '../shared/clipboard.js';
 
 /** 菜单需要的组件侧服务（index.tsx 组装传入；菜单项动作绕过 UI 状态直接回组件回调） */
 export interface MenuServices {
@@ -174,7 +175,7 @@ function copyCurPathItem(s: MenuServices): CtxMenuItem {
       // 分隔符按 root 形态统一（Windows 上是 `D:\repo\src`，不能拼成 `D:\repo/src`）
       const abs = absPath(s.root, s.dir);
       // 当前路径已复制
-      void navigator.clipboard?.writeText(abs).then(() => s.onToast(t('fs.menu.curPathCopied')));
+      void copyText(abs).then((ok) => s.onToast(ok ? t('fs.menu.curPathCopied') : t('fs.menu.copyFailed'), !ok));
     },
   };
 }
@@ -258,7 +259,7 @@ function copyPathsItem(tArr: { rel: string }[], s: MenuServices): CtxMenuItem {
     action: () => {
       const abs = tArr.map((x) => absPath(s.root, x.rel)).join('\n');
       // 已复制 {n} 个完整路径
-      void navigator.clipboard?.writeText(abs).then(() => s.onToast(t('fs.menu.pathsCopied', { n: tArr.length })));
+      void copyText(abs).then((ok) => s.onToast(ok ? t('fs.menu.pathsCopied', { n: tArr.length }) : t('fs.menu.copyFailed'), !ok));
     },
   };
 }
@@ -376,24 +377,8 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
   const items: CtxMenuItem[] = [];
   if (s.repoType === 'dir') {
     // 文件夹项目（无版本控制）：只给文件操作；随后的尾部公共项（打开方式/复制路径/粘贴落点）照常生效
-    if (row.isDir) {
-      if (s.mode !== 'tree') {
-        items.push({
-          icon: <IconFolder />,
-          label: t('fs.act.newFolder'),
-          title: t('fs.act.newFolderTitle'),
-          action: () => s.startCreate('dir'),
-        });
-        items.push({
-          icon: <IconFile />,
-          label: t('fs.act.newFile'),
-          title: t('fs.act.newFileTitle'),
-          action: () => s.startCreate('file'),
-        });
-        items.push({ sep: true });
-      }
-    } else {
-      // 查看内容
+    if (!row.isDir) {
+      // 查看内容（文件行；目录行不给"新建"——新建是当前目录空白处的操作）
       items.push({ icon: <IconFile />, label: t('fs.act.viewContent'), action: () => void s.openFile(row.name, row.code, row.rel) });
     }
     items.push(renameItem(row.code, s.repoType, row.rel, row.isDir, s.onAction, s.startRename));
@@ -405,8 +390,6 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
       title: row.isDir ? t('fs.menu.deleteDirDiskTitle') : t('fs.menu.deleteFileDiskTitle'),
       action: () => s.onAction('fs-delete', [row.rel]),
     });
-    items.push({ sep: true });
-    items.push(...clipItems([row], s));
   }
   // 树冲突项走**精简菜单**：常规项对它们要么危险要么无效（提交必被拒/更新无效/移除语义重复），
   // 只留解决入口 + 查看历史，再落到尾部的公共工具项（打开方式 / 复制完整路径 / 复制文件名）。
@@ -467,7 +450,7 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
       action: () => {
         const abs = absPath(s.root, row.rel);
         // 完整路径已复制
-        void navigator.clipboard?.writeText(abs).then(() => s.onToast(t('fs.menu.pathCopied')));
+        void copyText(abs).then((ok) => s.onToast(ok ? t('fs.menu.pathCopied') : t('fs.menu.copyFailed'), !ok));
       },
     });
     items.push({
@@ -476,7 +459,7 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
       label: t('fs.act.copyName'),
       action: () => {
         // 文件名已复制
-        void navigator.clipboard?.writeText(row.name).then(() => s.onToast(t('fs.menu.nameCopied')));
+        void copyText(row.name).then((ok) => s.onToast(ok ? t('fs.menu.nameCopied') : t('fs.menu.copyFailed'), !ok));
       },
     });
     return items;
@@ -752,7 +735,7 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
     action: () => {
       const abs = absPath(s.root, row.rel);
       // 完整路径已复制
-      void navigator.clipboard?.writeText(abs).then(() => s.onToast(t('fs.menu.pathCopied')));
+      void copyText(abs).then((ok) => s.onToast(ok ? t('fs.menu.pathCopied') : t('fs.menu.copyFailed'), !ok));
     },
   });
   items.push({
@@ -761,7 +744,7 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
     label: t('fs.act.copyName'),
     action: () => {
       // 文件名已复制
-      void navigator.clipboard?.writeText(row.name).then(() => s.onToast(t('fs.menu.nameCopied')));
+      void copyText(row.name).then((ok) => s.onToast(ok ? t('fs.menu.nameCopied') : t('fs.menu.copyFailed'), !ok));
     },
   });
   // 稍后看：把这个文件/目录挂到右侧胶囊（目录为书签式，点胶囊在父目录中选中；文件点胶囊打开预览）；

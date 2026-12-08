@@ -173,6 +173,8 @@ export const fs = {
   'fs.menu.deleteFileDiskTitle': '把该文件移到系统回收站，可从回收站恢复（不影响版本库）',
   'fs.menu.pathCopied': '完整路径已复制',
   'fs.menu.nameCopied': '文件名已复制',
+  // 非安全上下文（局域网 HTTP）剪贴板被浏览器限制时的兜底提示
+  'fs.menu.copyFailed': '复制失败（浏览器未开放剪贴板权限，可手动选中复制）',
   'fs.menu.curPathCopied': '当前路径已复制',
   'fs.menu.ignoreGitignoreTitle': '写入仓库 .gitignore——随仓库分发，其他用户拉取后同样被忽略（适合项目通用内容）',
   'fs.menu.ignoreGlobalTitle': '写入全局忽略——仅本机生效、所有仓库统一，绝不随仓库分发（适合 record.md 等私人文件）',

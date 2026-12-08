@@ -173,6 +173,7 @@ export const fs = {
   'fs.menu.deleteFileDiskTitle': 'Move this file to the system Trash; recoverable from Trash (does not affect the repository)',
   'fs.menu.pathCopied': 'Full path copied',
   'fs.menu.nameCopied': 'File name copied',
+  'fs.menu.copyFailed': 'Copy failed (the browser blocked clipboard access; select and copy manually)',
   'fs.menu.curPathCopied': 'Current path copied',
   'fs.menu.ignoreGitignoreTitle': 'Write to the repository .gitignore — distributed with the repository; ignored for everyone who pulls (good for project-wide items)',
   'fs.menu.ignoreGlobalTitle': 'Write to the global ignore — this machine only, all repositories, never distributed (good for private files such as record.md)',

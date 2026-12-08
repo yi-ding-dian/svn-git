@@ -127,6 +127,11 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     const MAX_STREAM = 512 * 1024;
     let total = 0;
     let clipped = false;
+    /** 最近输出窗口（滑动保留）：累计超过推送上限后不再实时推送，但结束时把真正的
+     *  最后一段补发出去——否则 10 万行的命令，前端看到的是第 8 万行附近的"假尾部"。
+     *  只保留最后 64KB，内存有界。 */
+    const TAIL_KEEP = 64 * 1024;
+    let tailBuf = '';
     const send = (ev: unknown) => {
       if (res.writableEnded) return;
       try {
@@ -136,6 +141,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       }
     };
     const push = (type: 'out' | 'err', text: string) => {
+      tailBuf = (tailBuf + text).slice(-TAIL_KEEP);
       if (clipped) return;
       total += text.length;
       if (total > MAX_STREAM) {
@@ -173,7 +179,16 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     }
     // 命令可能改了工作区/索引 —— 失效状态缓存（同非流式分支）
     invalidateStatusCache(repo.root);
-    send({ type: 'end', ok: r.code === 0, code: r.code, aborted: r.aborted === true, timedOut: r.timedOut === true, clipped });
+    // clipped 时补发最终尾部：前端用它覆盖显示，保证"最新结果"可见
+    send({
+      type: 'end',
+      ok: r.code === 0,
+      code: r.code,
+      aborted: r.aborted === true,
+      timedOut: r.timedOut === true,
+      clipped,
+      tail: clipped ? tailBuf : undefined,
+    });
     res.end();
     return true;
   }

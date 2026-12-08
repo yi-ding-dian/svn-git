@@ -18,7 +18,7 @@ export const term = {
   'term.cdChanged': '已切换目录：{path}',
   // 流式输出（实时显示）的异常提示
   'term.streamUnavailable': '无法读取输出流（命令可能仍在执行）',
-  'term.streamClipped': '输出过多，后续内容不再显示（命令可能仍在执行）',
+  'term.streamClipped': '输出过多，中间部分未实时显示（已显示最后一段输出）',
   // 命令执行中关闭面板：先确认（关闭会中断命令）
   'term.closeBusyTitle': '命令正在执行',
   'term.closeBusyMsg': '关闭终端会中断正在执行的任务，确定关闭吗？',
@@ -47,14 +47,16 @@ export const term = {
   'term.ex.gitRename': '重命名分支',
 
   // ---- 执行状态 / 回执 ----
-  'term.running': '…执行中（Ctrl+C 可中断）',
+  'term.running': '执行中… 已用 {time}（Ctrl+C 可中断）',
+  'term.runningInput': '执行中…（已用 {time}）',
   'term.doneNoOutput': '✓ 完成（无输出）',
   'term.noOutput': '■ 命令没有输出',
   // 被护栏拒绝（已中断 / 超时）时记在命令下方的补充说明
   'term.noteAborted': '已中断',
   'term.noteTimeout': '超过 10 分钟，已终止（长任务可用系统终端，或在确认不会卡住时重试）',
   // 单条输出过长被截断时的收尾提示（{n} = 保留的字符数）
-  'term.outputTruncated': '…（输出过长，仅保留前 {n} 字符）',
+  'term.outputTruncated': '…（输出过长，中间省略 {n} 字符）',
+  'term.outputLinesOmitted': '…（前面还有 {n} 行未显示）',
 
   // ---- 危险命令确认框 ----
   'term.danger.reason': '这是危险操作',

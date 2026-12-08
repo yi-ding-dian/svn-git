@@ -104,6 +104,26 @@ function renderAnsi(text: string): React.ReactNode {
   return out;
 }
 
+/** 秒 → mm:ss（执行中计时显示） */
+function fmtElapsed(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+/** 逐行渲染输出（尾部优先）：行数超限只渲染最后 OUT_MAX_LINES 行，并标注前面省略的行数 */
+function renderOutputLines(text: string): React.ReactNode[] {
+  const lines = text.replace(/\n$/, '').split('\n');
+  const omitted = Math.max(0, lines.length - OUT_MAX_LINES);
+  const shown = omitted ? lines.slice(omitted) : lines;
+  return [
+    ...(omitted ? [<div key="omitted" className="dim">{t('term.outputLinesOmitted', { n: omitted })}</div>] : []),
+    ...shown.map((line, li) => (
+      <div key={`l${li}`} style={line ? undefined : { minHeight: '1.65em' }}>{renderLine(line)}</div>
+    )),
+  ];
+}
+
 /** 一条执行记录（命令 + 它的输出） */
 interface Entry {
   cmd: string;
@@ -140,11 +160,26 @@ const INSTANCE_KEY = 'svngit-term-instance';
 /** 最多留多少条（超出的从最旧丢）——"太多就滚动"是界面的事，这里是防存储无限涨 */
 const ENTRIES_MAX = 50;
 /** 单条输出上限：一条 git log 就可能几十 KB */
-const OUT_MAX = 4000;
+/** 单条输出：保留开头 + 最新尾部，中间省略。
+ *  大输出（构建日志/测试）只渲染有界窗口，运行时不会越跑越卡；最新结果始终可见。 */
+const OUT_HEAD = 1000;
+const OUT_TAIL = 19000;
+/** 单条最多渲染的行数（极长的小行长输出兜底） */
+const OUT_MAX_LINES = 3000;
 
 function clip(s: string): string {
-  // …（输出过长，仅保留前 {n} 字符）
-  return s.length > OUT_MAX ? `${s.slice(0, OUT_MAX)}\n${t('term.outputTruncated', { n: OUT_MAX })}` : s;
+  const max = OUT_HEAD + OUT_TAIL;
+  if (s.length <= max) return s;
+  const omitted = s.length - max;
+  // 头部截到最近的换行、尾部从最近的换行开始：别把一行劈成两半
+  let head = s.slice(0, OUT_HEAD);
+  const hnl = head.lastIndexOf('\n');
+  if (hnl > 0) head = head.slice(0, hnl + 1);
+  let tail = s.slice(-OUT_TAIL);
+  const tnl = tail.indexOf('\n');
+  if (tnl >= 0) tail = tail.slice(tnl + 1);
+  // …（输出过长，中间省略 {n} 字符）
+  return `${head}\n${t('term.outputTruncated', { n: omitted })}\n${tail}`;
 }
 
 /** 读本次会话的记录：服务重启过（实例标识变了）就把旧的丢掉，从头开始 */
@@ -359,7 +394,7 @@ export function TerminalModal(props: {
       }
       const dec = new TextDecoder();
       let buf = '';
-      type EndEvent = { ok?: boolean; aborted?: boolean; timedOut?: boolean; clipped?: boolean };
+      type EndEvent = { ok?: boolean; aborted?: boolean; timedOut?: boolean; clipped?: boolean; tail?: string };
       let end: EndEvent | null = null;
       for (;;) {
         const { done, value } = await reader.read();
@@ -385,6 +420,8 @@ export function TerminalModal(props: {
             flush();
           } else if (ev.type === 'end') {
             end = ev as EndEvent;
+            // 推送被截断：服务端补发了真正的最后一段输出，用它覆盖（保证看到最新结果）
+            if (typeof ev.tail === 'string' && ev.tail) out = ev.tail;
           }
         }
       }
@@ -425,6 +462,18 @@ export function TerminalModal(props: {
     void runCmd(cmd);
     // 命令是"打开参数"：只在打开时执行一次；entriesReady 只等首次加载
   }, [entriesReady]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** 执行中计时（秒）：输入框与底部提示显示"执行中… 已用 mm:ss" */
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!busy) {
+      setElapsed(0);
+      return;
+    }
+    const t0 = Date.now();
+    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - t0) / 1000)), 500);
+    return () => window.clearInterval(timer);
+  }, [busy]);
 
   /** 关闭确认：命令执行中点关闭先问一声（关闭会中断正在跑的命令） */
   const [closeAsk, setCloseAsk] = useState(false);
@@ -759,9 +808,7 @@ export function TerminalModal(props: {
               {/* 逐行渲染：状态码/diff 的着色是按行首判断的（见 renderLine） */}
               {e.stdout.trim() && (
                 <div style={{ color: 'var(--text)' }}>
-                  {e.stdout.replace(/\n$/, '').split('\n').map((line, li) => (
-                    <div key={li} style={line ? undefined : { minHeight: '1.65em' }}>{renderLine(line)}</div>
-                  ))}
+                  {renderOutputLines(e.stdout)}
                 </div>
               )}
               {e.stderr.trim() && <div style={{ color: 'var(--err)' }}>{renderAnsi(e.stderr.replace(/\n$/, ''))}</div>}
@@ -776,8 +823,8 @@ export function TerminalModal(props: {
               )}
             </div>
           ))}
-          {/* …执行中（Ctrl+C 可中断） */}
-          {busy && <div className="dim">{t('term.running')}</div>}
+          {/* 执行中… 已用 {time}（Ctrl+C 可中断） */}
+          {busy && <div className="dim">{t('term.running', { time: fmtElapsed(elapsed) })}</div>}
         </div>
 
         {/* Tab 补全候选（输入行上方；多候选时出现，↑↓ 选择、Tab/Enter 应用、Esc 关闭） */}
@@ -809,7 +856,8 @@ export function TerminalModal(props: {
             type="text"
             className="mono"
             style={{ flex: 1 }}
-            placeholder={isSvn ? 'svn info' : 'git log --oneline -10'}
+            placeholder={busy ? t('term.runningInput', { time: fmtElapsed(elapsed) }) : isSvn ? 'svn info' : 'git log --oneline -10'}
+            disabled={busy}
             value={input}
             onChange={(e) => {
               setInput(e.target.value);
