@@ -62,7 +62,9 @@ interface Props {
   tick: number;
   /** 当前视图是否激活（视图常驻挂载、display 切换；键盘监听只在激活时生效，防止隐藏时按键穿透误改状态） */
   active: boolean;
-  repoType: 'svn' | 'git';
+  repoType: 'svn' | 'git' | 'dir';
+  /** false = 文件夹项目（无版本控制）：不渲染状态徽标、不显示状态筛选（默认 true） */
+  statusEnabled?: boolean;
   /** 仓库根（切换仓库时重置浏览位置，避免残留上次目录） */
   repoRoot?: string | null;
   /** 操作范围(相对仓库根):大仓库打开的子项目,浏览从这里开始 */
@@ -533,6 +535,7 @@ export function FsView(props: Props) {
       key={row.rel}
       row={row}
       i={i}
+      statusEnabled={props.statusEnabled !== false}
       filtered={filtered}
       focused={i === focusIndex}
       multi={selected.has(row.rel)}
@@ -1238,7 +1241,7 @@ export function FsView(props: Props) {
         onContextMenu={(ev) => onRowContext(ev, { isDir: e.isDir, code: e.code, rel, name: e.name, treeConflicted: e.treeConflicted, codes: e.codes }, i)}
       >
         {/* 有树冲突就只显示 ⚠（字母与网格的变更数让位，明细见悬浮卡/右键菜单）；⚠ 可点击定位 */}
-        {tc ? (
+        {props.statusEnabled === false ? null : tc ? (
           <TreeConflictBadge state={tc.state} inner={tc.inner} innerCount={tc.innerCount} onClick={() => locateBadge(rel, 'TC')} />
         ) : e.isDir ? (
           <DirBadge codes={e.codes} />
@@ -1290,6 +1293,9 @@ export function FsView(props: Props) {
     );
   };
 
+  /** 命令预览的仓库类型：文件夹项目（dir）没有版本控制命令，收成 null（预览不显示） */
+  const cmdRepo = props.repoType === 'dir' ? null : props.repoType;
+
   /** svn 锁定/解锁 */
   const svnLock = (rel: string, action: 'lock' | 'unlock') => {
     void post
@@ -1303,31 +1309,31 @@ export function FsView(props: Props) {
       {/* diff 仅限版本化文件（文件夹无 diff；未版本化/干净文件无差异可看；缺失文件磁盘无内容） */}
       {e.code !== '' && e.code !== '?' && !e.isDir && !e.miss && (
         // 查看差异
-        <ActionBtn icon={<IconDiff />} label="diff" title={t('fs.act.viewDiff')} cmd={cmdOfRepo(props.repoType, 'diff', { path: e.rel })} onClick={() => props.onDiff(e.rel)} />
+        <ActionBtn icon={<IconDiff />} label="diff" title={t('fs.act.viewDiff')} cmd={cmdOfRepo(cmdRepo, 'diff', { path: e.rel })} onClick={() => props.onDiff(e.rel)} />
       )}
       {/* 缺失条目：还原（svn revert / git checkout 拉回） */}
       {e.code === '!' && (
         // 还原 / 文件已在磁盘上缺失，还原从版本库恢复
-        <ActionBtn icon={<IconRevert />} label={t('fs.revert.revert')} title={t('fs.act.restoreMissingFileTitle')} cmd={cmdOfRepo(props.repoType, 'revert', { paths: e.rel })} onClick={() => onAction('revert', e.rel)} />
+        <ActionBtn icon={<IconRevert />} label={t('fs.revert.revert')} title={t('fs.act.restoreMissingFileTitle')} cmd={cmdOfRepo(cmdRepo, 'revert', { paths: e.rel })} onClick={() => onAction('revert', e.rel)} />
       )}
       {e.code === '?' && (
         <>
           {/* 添加 */}
-          <ActionBtn icon={<IconPlus />} label={t('fs.act.add')} cmd={cmdOfRepo(props.repoType, 'add', { paths: e.rel })} onClick={() => onAction('add', e.rel)} />
+          <ActionBtn icon={<IconPlus />} label={t('fs.act.add')} cmd={cmdOfRepo(cmdRepo, 'add', { paths: e.rel })} onClick={() => onAction('add', e.rel)} />
           {/* 忽略 / 加入忽略 */}
-          <ActionBtn icon={<IconEyeClosed />} label={t('fs.act.ignore')} title={t('fs.act.ignoreTitle')} cmd={cmdOfRepo(props.repoType, 'ignore_add', { path: e.rel, pattern: '…' })} onClick={() => ignoreFile(e)} />
+          <ActionBtn icon={<IconEyeClosed />} label={t('fs.act.ignore')} title={t('fs.act.ignoreTitle')} cmd={cmdOfRepo(cmdRepo, 'ignore_add', { path: e.rel, pattern: '…' })} onClick={() => ignoreFile(e)} />
         </>
       )}
       {e.isDir && e.code && e.code !== '?' && !e.miss && (
         // 提交 / 提交此目录修改
-        <ActionBtn icon={<IconCommit />} label={t('fs.act.commit')} title={t('fs.act.commitDirTitle')} cmd={cmdOfRepo(props.repoType, 'commit', { msg: '…' })} onClick={() => props.onAction('commit', [e.rel])} />
+        <ActionBtn icon={<IconCommit />} label={t('fs.act.commit')} title={t('fs.act.commitDirTitle')} cmd={cmdOfRepo(cmdRepo, 'commit', { msg: '…' })} onClick={() => props.onAction('commit', [e.rel])} />
       )}
       {(e.code === 'M' || e.code === 'A' || e.code === 'D' || e.code === 'R') && (
         <>
           {/* 还原 */}
-          <ActionBtn icon={<IconRevert />} label={t('fs.revert.revert')} cmd={cmdOfRepo(props.repoType, 'revert', { paths: e.rel })} onClick={() => onAction('revert', e.rel)} />
+          <ActionBtn icon={<IconRevert />} label={t('fs.revert.revert')} cmd={cmdOfRepo(cmdRepo, 'revert', { paths: e.rel })} onClick={() => onAction('revert', e.rel)} />
           {/* 从版本库移除 */}
-          <ActionBtn icon={<IconClean />} label={t('fs.act.removeFromRepo')} cmd={cmdOfRepo(props.repoType, 'remove_keep', { paths: e.rel })} onClick={() => onAction('delete', e.rel, true)} />
+          <ActionBtn icon={<IconClean />} label={t('fs.act.removeFromRepo')} cmd={cmdOfRepo(cmdRepo, 'remove_keep', { paths: e.rel })} onClick={() => onAction('delete', e.rel, true)} />
         </>
       )}
       {!e.isDir && e.code !== '?' && !e.miss && props.repoType === 'svn' && (
@@ -1339,7 +1345,7 @@ export function FsView(props: Props) {
         </>
       )}
       {/* 历史 */}
-      {!e.isDir && e.code !== '?' && <ActionBtn icon={<IconClock />} label={t('fs.act.history')} onClick={() => props.onLog(e.rel, false)} />}
+      {!e.isDir && e.code !== '?' && props.statusEnabled !== false && <ActionBtn icon={<IconClock />} label={t('fs.act.history')} onClick={() => props.onLog(e.rel, false)} />}
     </span>
   );
 
@@ -1373,7 +1379,10 @@ export function FsView(props: Props) {
               {showHidden ? <IconEye /> : <IconEyeClosed />} {t('fs.toolbar.hiddenFiles')}
             </button>
           </Tooltip>
-          {/* 显示开关与状态过滤是两类控件：竖线分开，过滤组内做成分段控件 */}
+          {/* 显示开关与状态过滤是两类控件：竖线分开，过滤组内做成分段控件。
+              文件夹项目（无版本控制）没有状态可筛，整组不渲染 */}
+          {props.statusEnabled !== false && (
+            <>
           <span className="fs-toolbar-sep" />
           <span className="fs-filter-group">
             {(['changed', 'new', 'deleted'] as Filter[]).map((f) => (
@@ -1422,6 +1431,8 @@ export function FsView(props: Props) {
               {t('fs.filter.all')}
             </button>
           </span>
+            </>
+          )}
           <span className="row" style={{ gap: 4, marginLeft: 4 }}>
             {/* 列表视图 */}
             <button className={`mini tool-btn ${mode === 'list' ? 'primary' : ''}`} onClick={() => switchView('list')} title={t('fs.toolbar.listTitle')}>
@@ -1862,6 +1873,7 @@ export function FsView(props: Props) {
                   key={rel}
                   entry={e}
                   rel={rel}
+                  statusEnabled={props.statusEnabled !== false}
                   focused={i === focusIndex}
                   multi={selected.has(rel)}
                   searchHit={currentMatchNames.has(e.name)}
@@ -2178,7 +2190,7 @@ export function FsView(props: Props) {
           onMouseLeave={closeCtxSoon} // 鼠标移出菜单 → 延迟关闭
         />
       )}
-      <FileTipCard tip={tip} />
+      <FileTipCard tip={tip} statusEnabled={props.statusEnabled !== false} />
     </div>
   );
 }

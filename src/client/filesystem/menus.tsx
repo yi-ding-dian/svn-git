@@ -15,7 +15,8 @@ import { multiRevertName, removableFromRepo, renameableCode, renameItem, joinPat
 
 /** 菜单需要的组件侧服务（index.tsx 组装传入；菜单项动作绕过 UI 状态直接回组件回调） */
 export interface MenuServices {
-  repoType: 'svn' | 'git';
+  /** dir = 文件夹项目（无版本控制）：菜单只生成纯文件操作 */
+  repoType: 'svn' | 'git' | 'dir';
   /** 是否远程（局域网共享）访问：隐藏在本机启动外部程序的项，换成浏览器新标签打开 */
   remote: boolean;
   dir: string;
@@ -133,7 +134,49 @@ function runScriptItem(row: { rel: string; name: string }, s: MenuServices): Ctx
 }
 
 /** 空白区右键菜单 */
+/** 「复制当前路径」菜单项（空白区菜单；文件夹项目也用它） */
+function copyCurPathItem(s: MenuServices): CtxMenuItem {
+  return {
+    icon: <IconCopy />,
+    // 复制当前路径
+    label: t('fs.act.copyCurPath'),
+    action: () => {
+      // 分隔符按 root 形态统一（Windows 上是 `D:\repo\src`，不能拼成 `D:\repo/src`）
+      const abs = absPath(s.root, s.dir);
+      // 当前路径已复制
+      void navigator.clipboard?.writeText(abs).then(() => s.onToast(t('fs.menu.curPathCopied')));
+    },
+  };
+}
+
 export function buildBlankItems(s: MenuServices): CtxMenuItem[] {
+  // 文件夹项目（无版本控制）：只给纯文件操作——粘贴 / 复制路径 / 终端 / 文件管理器 / 新建
+  if (s.repoType === 'dir') {
+    const items: CtxMenuItem[] = [
+      ...pasteItem(s),
+      copyCurPathItem(s),
+      // 打开终端（系统终端窗口，工作目录 = 当前浏览目录）
+      { icon: <IconTerminal />, label: t('fs.act.openTerminal'), title: t('fs.act.openTerminalTitle'), action: () => s.openTerminal(s.dir) },
+      // 打开文件管理器
+      { icon: <IconFolder />, label: t('fs.act.openFileManager'), action: () => s.openInFm(s.dir) },
+    ];
+    if (s.mode !== 'tree') {
+      items.push({ sep: true });
+      items.push({
+        icon: <IconFolder />,
+        label: t('fs.act.newFolder'),
+        title: t('fs.act.newFolderTitle'),
+        action: () => s.startCreate('dir'),
+      });
+      items.push({
+        icon: <IconFile />,
+        label: t('fs.act.newFile'),
+        title: t('fs.act.newFileTitle'),
+        action: () => s.startCreate('file'),
+      });
+    }
+    return items;
+  }
   const items: CtxMenuItem[] = [
     // 粘贴置顶：剪贴板里有东西时它就是用户最可能要做的事（顺带让"剪贴板非空"这件事可见）
     ...pasteItem(s),
@@ -143,17 +186,7 @@ export function buildBlankItems(s: MenuServices): CtxMenuItem[] {
     { icon: <IconUpload />, label: t('fs.act.commitModified'), cmd: cmdOfRepo(s.repoType, 'commit', { msg: '…' }), action: () => s.onCommitSelect(s.dir, s.dir) },
     // 查看历史记录
     { icon: <IconHistory />, label: t('fs.act.viewHistoryLong'), cmd: cmdOfRepo(s.repoType, 'view_history', { path: s.dir || '.' }), action: () => s.onLog(s.dir, true) },
-    {
-      icon: <IconCopy />,
-      // 复制当前路径
-      label: t('fs.act.copyCurPath'),
-      action: () => {
-        // 分隔符按 root 形态统一（Windows 上是 `D:\repo\src`，不能拼成 `D:\repo/src`）
-        const abs = absPath(s.root, s.dir);
-        // 当前路径已复制
-        void navigator.clipboard?.writeText(abs).then(() => s.onToast(t('fs.menu.curPathCopied')));
-      },
-    },
+    copyCurPathItem(s),
     // 打开终端（系统终端窗口，工作目录 = 当前浏览目录）
     { icon: <IconTerminal />, label: t('fs.act.openTerminal'), title: t('fs.act.openTerminalTitle'), action: () => s.openTerminal(s.dir) },
     // 打开文件管理器
@@ -182,11 +215,42 @@ export function buildBlankItems(s: MenuServices): CtxMenuItem[] {
   return items;
 }
 
+/** 「复制完整路径（{n} 项）」菜单项（多选菜单；文件夹项目也用它） */
+function copyPathsItem(tArr: { rel: string }[], s: MenuServices): CtxMenuItem {
+  return {
+    icon: <IconCopy />,
+    // 复制完整路径（{n} 项）
+    label: t('fs.menu.copyPathN', { n: tArr.length }),
+    action: () => {
+      const abs = tArr.map((x) => absPath(s.root, x.rel)).join('\n');
+      // 已复制 {n} 个完整路径
+      void navigator.clipboard?.writeText(abs).then(() => s.onToast(t('fs.menu.pathsCopied', { n: tArr.length })));
+    },
+  };
+}
+
 /** 多选菜单（tArr 由 index 按当前视图展开选中集合后传入） */
 export function buildMultiItems(
   tArr: { rel: string; isDir: boolean; code: string; name: string; treeConflicted?: boolean; codes?: string[] }[],
   s: MenuServices,
 ): CtxMenuItem[] {
+  // 文件夹项目（无版本控制）：回收站删除 / 复制剪切 / 复制完整路径
+  if (s.repoType === 'dir') {
+    const items: CtxMenuItem[] = [];
+    items.push({
+      icon: <IconTrash />,
+      // 移到回收站（{n} 项）
+      label: t('fs.menu.deleteDiskN', { n: tArr.length }),
+      danger: true,
+      // 把 {n} 项移到系统回收站，可从回收站恢复
+      title: t('fs.menu.deleteDiskNTitle', { n: tArr.length }),
+      action: () => s.onAction('fs-delete', tArr.map((x) => x.rel)),
+    });
+    items.push({ sep: true });
+    items.push(...clipItems(tArr, s));
+    items.push(copyPathsItem(tArr, s));
+    return items;
+  }
   const items: CtxMenuItem[] = [];
   // 树冲突项单独拎出来：它们**提交必被拒**，得先二选一（与单选菜单的置顶项同一套处理）。
   // 从 tMod 里剔除，否则"提交修改"会把它们带上——那是条点了只会报错的路。
@@ -269,30 +333,50 @@ export function buildMultiItems(
   }
   if (tNew.length || tMiss.length || tMod.length || tVer.length || tFsDel.length) items.push({ sep: true });
   items.push(...clipItems(tArr, s));
-  items.push({
-    icon: <IconCopy />,
-    // 复制完整路径（{n} 项）
-    label: t('fs.menu.copyPathN', { n: tArr.length }),
-    action: () => {
-      const abs = tArr.map((x) => absPath(s.root, x.rel)).join('\n');
-      // 已复制 {n} 个完整路径
-      void navigator.clipboard?.writeText(abs).then(() => s.onToast(t('fs.menu.pathsCopied', { n: tArr.length })));
-    },
-  });
+  items.push(copyPathsItem(tArr, s));
   return items;
 }
 
 /** 单选行右键菜单（ev 传入以便"查看历史"使用点击坐标提示无记录） */
 export function buildRowItems(row: { isDir: boolean; code: string; rel: string; name: string; treeConflicted?: boolean; codes?: string[] }, ev: React.MouseEvent, s: MenuServices): CtxMenuItem[] {
   const items: CtxMenuItem[] = [];
-  // 树冲突项走**精简菜单**：常规项对它们要么危险要么无效——
-  //   提交此目录修改：含树冲突的路径提交必被服务器拒绝（死路）
-  //   更新此目录：实测无效（冲突标记原样保留、磁盘文件也不动，什么都解决不了）
-  //   从版本库移除：与"接受服务器的删除"语义重复，且对"已添加"项不适用
-  //   重命名 / 忽略设置 / 加入常用文件夹：冲突状态下没有实际意义
-  // 所以下面那一大块常规分支整个跳过（改成 else if 链），只留解决入口 + 查看历史，
-  // 再落到尾部的公共工具项（打开方式 / 复制完整路径 / 复制文件名）。
-  if (row.treeConflicted && s.repoType === 'svn') {
+  if (s.repoType === 'dir') {
+    // 文件夹项目（无版本控制）：只给文件操作；随后的尾部公共项（打开方式/复制路径/粘贴落点）照常生效
+    if (row.isDir) {
+      if (s.mode !== 'tree') {
+        items.push({
+          icon: <IconFolder />,
+          label: t('fs.act.newFolder'),
+          title: t('fs.act.newFolderTitle'),
+          action: () => s.startCreate('dir'),
+        });
+        items.push({
+          icon: <IconFile />,
+          label: t('fs.act.newFile'),
+          title: t('fs.act.newFileTitle'),
+          action: () => s.startCreate('file'),
+        });
+        items.push({ sep: true });
+      }
+    } else {
+      // 查看内容
+      items.push({ icon: <IconFile />, label: t('fs.act.viewContent'), action: () => void s.openFile(row.name, row.code, row.rel) });
+    }
+    items.push(renameItem(row.code, s.repoType, row.rel, row.isDir, s.onAction, s.startRename));
+    // 移到回收站（磁盘操作，可从回收站恢复）
+    items.push({
+      icon: <IconTrash />,
+      label: t('fs.act.deleteDisk'),
+      danger: true,
+      title: row.isDir ? t('fs.menu.deleteDirDiskTitle') : t('fs.menu.deleteFileDiskTitle'),
+      action: () => s.onAction('fs-delete', [row.rel]),
+    });
+    items.push({ sep: true });
+    items.push(...clipItems([row], s));
+  }
+  // 树冲突项走**精简菜单**：常规项对它们要么危险要么无效（提交必被拒/更新无效/移除语义重复），
+  // 只留解决入口 + 查看历史，再落到尾部的公共工具项（打开方式 / 复制完整路径 / 复制文件名）。
+  else if (row.treeConflicted && s.repoType === 'svn') {
     // 本地是 added（含磁盘已缺失的 '!' —— 那类在 SVN 记录里同样是 added 调度）→ 接受的是"服务器的删除"。
     // 目录的 code 会被子项状态聚合改写（gRPC_src 自身 A、因子项有 M 而显示成 M），
     // 所以要看 codes 集合里有没有 A，不能只看 code。

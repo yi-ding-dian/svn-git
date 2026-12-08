@@ -86,13 +86,14 @@ export function removableFromRepo(code: string): boolean {
 /** 重命名菜单项：不在版本库（?/I）→ 磁盘改名（无命令预览）；版本化 → svn/git move（占位预览，新名弹窗输入） */
 export function renameItem(
   code: string,
-  repoType: 'svn' | 'git',
+  repoType: 'svn' | 'git' | 'dir',
   rel: string,
   isDir: boolean,
   onAction: (op: 'move' | 'fs-move', paths: string[]) => void,
   onInlineRename: (rel: string) => void,
 ): CtxMenuItem {
-  const fsOnly = code === '?' || code === 'I';
+  // 文件夹项目（dir）没有版本库：一律纯磁盘改名（就地输入），不走 svn/git move
+  const fsOnly = code === '?' || code === 'I' || repoType === 'dir';
   return {
     icon: <IconRename />,
     // 重命名

@@ -59,7 +59,7 @@ export function ConflictResolverModal(props: { onClose: () => void; onResolved: 
   useEffect(() => {
     void get
       .info()
-      .then((r) => r.type && setRepoType(r.type))
+      .then((r) => (r.type === 'git' || r.type === 'svn') && setRepoType(r.type))
       .catch(() => {});
   }, []);
   const [loading, setLoading] = useState(true);

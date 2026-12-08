@@ -12,7 +12,7 @@ export interface FileSession {
   kind?: 'file' | 'dir';
   /** 项目根（工作副本路径） */
   root: string;
-  type: 'svn' | 'git';
+  type: 'svn' | 'git' | 'dir';
   /** 文件相对路径 */
   rel: string;
   /** 文件名（胶囊显示用） */

@@ -81,7 +81,7 @@ interface Props {
   onExitFull?: () => void;
   /** 当前项目根/类型：编辑草稿按项目隔离，会话快照也带上它 */
   repoRoot?: string;
-  repoType?: 'svn' | 'git';
+  repoType?: 'svn' | 'git' | 'dir';
 }
 
 export function PreviewPane(props: Props) {

@@ -142,6 +142,8 @@ export function Sidebar(props: {
   currentRoot?: string | null;
   /** 当前操作范围（相对仓库根的子项目；空 = 整个工作副本）：与 currentRoot 一起匹配高亮 */
   currentScope?: string | null;
+  /** 当前项目的类型：dir（文件夹项目）没有历史视图，NAV 只留「文件夹」 */
+  currentType?: 'svn' | 'git' | 'dir' | null;
   /** 顶栏「刷新」信号（App 的 tick 递增）：重跑一轮状态探测——当前项目**强制绕过后端
    *  30s 缓存**（刚提交/改文件后点刷新，↑● 角标必须立刻准，用户实报"刷新后 ↑18 还是旧的"） */
   refreshTick?: number;
@@ -185,7 +187,7 @@ export function Sidebar(props: {
 }) {
   // 最近项目右键菜单（设常用 / 备注 / 浏览仓库 / 删除 / 取消）。remark/type 一并带出：
   // 菜单项要用它预填备注弹窗、决定是否显示「浏览仓库」（仅 SVN）
-  const [rmMenu, setRmMenu] = useState<{ x: number; y: number; path: string; scope?: string; fav: boolean; remark: string; type: 'svn' | 'git' | 'wsl' } | null>(null);
+  const [rmMenu, setRmMenu] = useState<{ x: number; y: number; path: string; scope?: string; fav: boolean; remark: string; type: 'svn' | 'git' | 'dir' | 'wsl' } | null>(null);
   // 备注弹窗（右键「备注」打开）：null = 关闭
   const [remarkFor, setRemarkFor] = useState<{ path: string; scope?: string; name: string; current: string } | null>(null);
 
@@ -230,7 +232,8 @@ export function Sidebar(props: {
     // **限并发 2**：弱网下每个探测（git fetch / svn status -u）最长 15~20s；全部项目一起发
     // 会占满浏览器同域连接槽（HTTP/1.1 为 6 个），把文件列表等主操作挤到队尾——用户实报
     // 打开项目时"正在加载…"迟迟不结束（网络好时探测秒回、无感，所以是"有时"）
-    const queue = props.history.filter((h) => h.type !== 'wsl'); // 运行目录不是版本库，不做远程探测
+    // 运行目录 / 文件夹项目都不是版本库，不做远程探测
+    const queue = props.history.filter((h) => h.type !== 'wsl' && h.type !== 'dir');
     const worker = async (): Promise<void> => {
       while (alive) {
         const h = queue.shift();
@@ -318,8 +321,8 @@ export function Sidebar(props: {
     // **当前项目强制绕过缓存**（force）：它是我"现在在用"的，刚提交/刷新后角标必须立刻准；
     // 其余项目走缓存（挡侧边栏成批请求的重复探测）
     for (const h of props.history) {
-      // WSL 运行目录不是版本库：探了只会得到 unavailable ⚠（用户明确不要这个提示）
-      if (h.type === 'wsl') continue;
+      // WSL 运行目录 / 文件夹项目不是版本库：探了只会得到 unavailable ⚠（用户明确不要这个提示）
+      if (h.type === 'wsl' || h.type === 'dir') continue;
       // 按条目探（根 + 子项目范围）：同一仓库的多个子项目各自独立统计
       const key = historyEntryKey(h);
       get
@@ -422,8 +425,10 @@ export function Sidebar(props: {
   };
 
   const NAV = [
-    // 历史
-    { key: 'log' as View, label: t('shell.nav.history'), icon: <IconClock size={16} /> },
+    // 历史（文件夹项目没有版本历史，不显示）
+    ...(props.currentType === 'dir'
+      ? []
+      : [{ key: 'log' as View, label: t('shell.nav.history'), icon: <IconClock size={16} /> }]),
     // 差异入口隐藏：提交弹窗双击文件/冲突界面仍可进入差异视图
     // { key: 'diff' as View, label: '差异', icon: <IconDiff size={16} /> },
     // 文件夹

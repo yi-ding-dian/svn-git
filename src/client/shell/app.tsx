@@ -49,6 +49,9 @@ export function App() {
   useLang();
   const [info, setInfo] = useState<RepoInfo | null>(null);
   const repo = info?.type ? info : null;
+  /** 版本库类型：文件夹项目（dir）在下所有版本控制入口都要关掉，用这个值给各处传参，
+   *  避免把 'dir' 传进只接受 svn/git 的组件 */
+  const vcsType = repo?.type === 'dir' ? null : (repo?.type ?? null);
   const [view, setView] = useState<View>('browse');
   const [tick, setTick] = useState(0);
   /** 「打开项目」信号（每次打开成功 +1）：文件视图据此重挂载，浏览位置回到新的操作范围。
@@ -121,7 +124,7 @@ export function App() {
     remoteFileCount,
     refreshUnpushed,
     refreshStash,
-  } = useRepoStatus({ repoType: repo?.type, repoRoot: info?.root, tick });
+  } = useRepoStatus({ repoType: vcsType, repoRoot: info?.root, tick });
 
   const refresh = useCallback((opts?: { remote?: boolean }) => {
     setTick((t) => t + 1);
@@ -238,8 +241,12 @@ export function App() {
     browseDirRef.current = repo?.startRel ?? '';
   }, [repo?.root, repo?.startRel, openTick]);
 
-  // 打开项目时 .git / .svn 并存（同一目录或嵌套）：**每次打开都弹窗**让用户核实，
-  // 不做"不再提示"、不自动删标记、不自动切引擎（用户定稿）。
+  // 文件夹项目没有历史/差异视图：从版本库项目切过来时把残留的视图切回文件浏览
+  useEffect(() => {
+    if (repo?.type === 'dir' && view !== 'browse') setView('browse');
+  }, [repo?.type, view]);
+
+  // 打开项目时 .git / .svn 并存（同一目录或嵌套）：**每次打开都弹窗**让用户核实，  // 不做"不再提示"、不自动删标记、不自动切引擎（用户定稿）。
   // 触发点选 info.root + openTick：所有打开入口最后都会 setInfo（root 变化覆盖切换项目），
   // 同一项目重复打开时 root 不变、openTick +1 覆盖；定时刷新 info 不改变这两个值，不会重复弹。
   useEffect(() => {
@@ -447,6 +454,7 @@ export function App() {
               version={info?.version}
               currentRoot={repo?.root}
               currentScope={repo?.startRel}
+              currentType={repo?.type ?? null}
               // 顶栏「刷新」信号：侧边栏重跑状态探测（当前项目绕过后端缓存——刚提交后点刷新，↑ 角标立刻准）
               refreshTick={tick}
               // 远程状态重算信号（更新/切分支/合并后 +1）：侧栏据此重跑一遍「远程检查」，
@@ -484,7 +492,7 @@ export function App() {
             <div className="content" onClick={touchHistory}>
               {/* 视图常驻（display 切换），切换回来保留原位置/展开状态 */}
               <div style={{ display: view === 'log' ? undefined : 'none', height: '100%' }}>
-                <HistoryView path={logPath} pathIsDir={logIsDir} tick={tick} active={view === 'log'} repoType={repo?.type ?? 'git'} onChanged={refresh} onToast={showToast} onOpenDiff={(path, rev) => gotoDiff(path, rev)} onBack={() => setView('browse')} />
+                <HistoryView path={logPath} pathIsDir={logIsDir} tick={tick} active={view === 'log'} repoType={vcsType ?? 'git'} onChanged={refresh} onToast={showToast} onOpenDiff={(path, rev) => gotoDiff(path, rev)} onBack={() => setView('browse')} />
               </div>
               <div style={{ display: view === 'diff' ? undefined : 'none', height: '100%' }}>
                 <DiffView
@@ -534,6 +542,8 @@ export function App() {
                   tick={tick}
                   active={view === 'browse'}
                   repoType={repo.type}
+                  // 文件夹项目没有版本控制状态：隐藏状态徽标与状态筛选
+                  statusEnabled={repo.type !== 'dir'}
                   remote={shareStatus ? !shareStatus.local : false}
                   shareReadOnly={shareStatus ? shareStatus.readOnly : false}
                   repoRoot={repo.root}

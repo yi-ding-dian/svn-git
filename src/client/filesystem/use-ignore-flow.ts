@@ -35,7 +35,7 @@ export function useIgnoreFlow(opts: {
   /** 过滤视图重拉（"仅新文件"等筛选依赖状态码） */
   reloadFilter: () => void;
   /** 仓库类型：svn 的规则落点要问后端（规则不能带路径，可能退化成忽略整段） */
-  repoType: 'svn' | 'git';
+  repoType: 'svn' | 'git' | 'dir';
 }) {
   /** 忽略规则设置弹窗（目录级：查看/删除/新增规则） */
   const [ignoreModal, setIgnoreModal] = useState<{ dir: string } | null>(null);

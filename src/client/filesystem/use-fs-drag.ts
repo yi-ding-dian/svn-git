@@ -18,7 +18,7 @@ import type { Mode, VisibleRow } from './utils.js';
 export function useFsDrag(opts: {
   dir: string;
   mode: Mode;
-  repoType: 'svn' | 'git';
+  repoType: 'svn' | 'git' | 'dir';
   selected: Set<string>;
   rowsRef: React.MutableRefObject<(VisibleRow | FsEntry)[]>;
   rowRel: (r: VisibleRow | FsEntry) => string;

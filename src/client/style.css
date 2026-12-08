@@ -554,6 +554,8 @@ body {
 .badge.git { background: var(--git); }
 /* WSL/纯 Node 包的运行目录（不是版本库） */
 .badge.wsl { background: #64748b; }
+/* 文件夹项目（普通目录当项目打开，无版本控制） */
+.badge.dir { background: #64748b; }
 
 /* ---------- GitHub 身份徽标（顶栏；按钮形态——点击打开「GitHub 仓库信息」） ---------- */
 .github-identity {

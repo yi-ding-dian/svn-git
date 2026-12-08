@@ -338,6 +338,10 @@ export const repo = {
   'repo.bare.openWcHint': '请打开它的工作副本进行日常操作：',
   'repo.bare.enterWc': '进入工作副本 {name} →',
 
+  // ---- 文件夹项目（普通目录，无版本控制）----
+  'repo.folder.notRepo': '此目录不是 SVN/Git 仓库，可作为文件夹项目打开（无版本控制，文件浏览/搜索/编辑照常）',
+  'repo.folder.open': '作为文件夹打开',
+
   // ---- 打开项目时 .git / .svn 并存提醒（同目录或嵌套；每次打开都提示）----
   'repo.dualVcs.title': '检测到 SVN 与 Git 标记并存',
   'repo.dualVcs.sameDir': '{path} 目录里同时存在 .git 和 .svn，当前按 {type} 打开。',

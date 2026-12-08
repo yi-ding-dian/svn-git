@@ -268,4 +268,6 @@ export const vcs = {
   'vcs.commitMsg.tagCreate': 'Create tag {name}',
   'vcs.commitMsg.tagDelete': 'Delete tag {name}',
   'vcs.commitMsg.stdLayout': 'Create standard layout trunk/branches/tags',
+  /** Folder project (type=dir): no version control; write operations answer with this (API fallback) */
+  'vcs.notVersioned': 'This is a folder project without version control; this operation is not supported',
 };

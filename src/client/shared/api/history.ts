@@ -5,8 +5,8 @@ import type { ParsedDiff } from '../../../shared/types.js';
 /** 最近项目记录（含常用标记） */
 export interface HistoryItem {
   path: string;
-  /** wsl：WSL/纯 Node 包的运行目录（不是版本库，点击走目录浏览） */
-  type: 'svn' | 'git' | 'wsl';
+  /** dir：文件夹项目（普通目录，无版本控制）；wsl：WSL/纯 Node 包的运行目录（不是版本库，点击走目录浏览） */
+  type: 'svn' | 'git' | 'dir' | 'wsl';
   lastOpened: number;
   /** 打开时的操作范围（相对仓库根的子项目路径；空/缺省 = 整个工作副本）。
    *  点最近项目时拼回 path 下再打开，恢复上次的子项目范围 */
@@ -61,7 +61,8 @@ export const getHistory = {
 };
 
 export const postHistory = {
-  history: (path: string, type: 'svn' | 'git') => api<{ ok: boolean }>('/api/history', json({ path, type })),
+  /** type：最近项目记录的类型（dir = 文件夹项目，服务端原样存） */
+  history: (path: string, type: 'svn' | 'git' | 'dir') => api<{ ok: boolean }>('/api/history', json({ path, type })),
   /** scope：同一仓库的不同子项目条目（大仓库按子项目分条记录） */
   historyRemove: (path: string, scope?: string) => api<{ ok: boolean; items: HistoryItem[] }>('/api/history-remove', json({ path, scope })),
   historyFav: (path: string, fav: boolean, scope?: string) => api<{ ok: boolean; items: HistoryItem[] }>('/api/history-fav', json({ path, scope, fav })),

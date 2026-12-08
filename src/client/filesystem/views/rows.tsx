@@ -30,6 +30,8 @@ export function TreeRow(props: {
   onMouseLeaveRow: () => void;
   /** 点击角标定位（状态字母与树冲突 ⚠ 共用；code 为 'TC' 时表示树冲突定位） */
   locateBadge?: (rel: string, code: string) => void;
+  /** false = 文件夹项目（无版本控制）：不渲染状态徽标（没有"干净/未版本化"的语义） */
+  statusEnabled?: boolean;
   /** 拖拽悬停在本行（仅目录可投放）：高亮提示落点 */
   dropHover?: boolean;
   /** 拖起本行（应用内移动）：拖哪些条目由上层决定（选中一批或就它自己） */
@@ -63,7 +65,7 @@ export function TreeRow(props: {
     >
       {/* 有树冲突就只显示 ⚠：字母（多半是子项聚合来的）与变更数让位，明细在悬浮/右键里。
           ⚠ 可点击：像 M/A 角标一样带用户去定位（自身冲突→它自己；内部冲突→跳进去逐个找） */}
-      {row.tc ? (
+      {props.statusEnabled === false ? null : row.tc ? (
         <TreeConflictBadge
           state={row.tc.state}
           inner={row.tc.inner}

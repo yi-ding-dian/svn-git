@@ -333,6 +333,10 @@ export const repo = {
   'repo.bare.openWcHint': 'Open its working copy for daily work:',
   'repo.bare.enterWc': 'Open working copy {name} →',
 
+  // ---- Folder project (plain directory, no version control) ----
+  'repo.folder.notRepo': 'This directory is not an SVN/Git repository; open it as a folder project (no version control, file browsing/search/edit still work)',
+  'repo.folder.open': 'Open as folder',
+
   // ---- .git / .svn coexist warning on project open (same dir or nested; shown every open) ----
   'repo.dualVcs.title': 'Both SVN and Git markers detected',
   'repo.dualVcs.sameDir': 'Directory {path} contains both .git and .svn; opened as {type} for now.',

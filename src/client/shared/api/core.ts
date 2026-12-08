@@ -37,7 +37,8 @@ export interface RepoCheck {
 }
 
 export interface RepoInfo {
-  type: 'svn' | 'git' | null;
+  /** dir = 文件夹项目（普通目录当项目打开，没有版本控制） */
+  type: 'svn' | 'git' | 'dir' | null;
   root: string | null;
   url: string | null;
   revOrBranch: string | null;

@@ -3,7 +3,7 @@
  *  就地更新在 recent/pull。 */
 
 import path from 'node:path';
-import { detectRepo, detectVcsOverlap } from '../../vcs/detect.js';
+import { detectRepoOrDir, detectVcsOverlap } from '../../vcs/detect.js';
 import { probeProjectCached } from '../../vcs/probe.js';
 import { sendJson, readBody, type Ctx } from '../http/response.js';
 import { currentScopes } from '../repo-context.js';
@@ -32,9 +32,9 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           sendJson(res, 400, { error: t('srv.missingPath') });
           return true;
         }
-        const r = detectRepo(dir);
+        const r = detectRepoOrDir(dir);
         if (!r) {
-          // {dir} 不是 SVN/Git 工作副本
+          // {dir} 不是目录
           sendJson(res, 400, { error: t('srv.notWc', { dir }) });
           return true;
         }
@@ -52,7 +52,9 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         if (req.method === 'POST') {
           const body = await readBody(req);
           const hp = String(body.path ?? '');
-          const ht = String(body.type ?? '') === 'git' ? 'git' : 'svn';
+          const rawType = String(body.type ?? '');
+          // 保留真实类型（dir = 文件夹项目），未知值按 svn 兜底
+          const ht = rawType === 'git' || rawType === 'dir' ? rawType : 'svn';
           if (hp) addHistory({ path: hp, type: ht, scope: currentScopes.get(hp) || undefined });
           sendJson(res, 200, { ok: true });
           return true;

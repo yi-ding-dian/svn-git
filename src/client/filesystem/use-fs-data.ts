@@ -24,7 +24,7 @@ export function useFsData(opts: {
   /** 全局刷新信号（App 的 tick） */
   tick: number;
   mode: 'list' | 'tree' | 'browse';
-  repoType: 'svn' | 'git';
+  repoType: 'svn' | 'git' | 'dir';
   repoRoot?: string | null;
   startRel?: string | null;
   /** 挂载时恢复的初始目录（项目上次浏览位置）；缺省 = startRel */
@@ -46,7 +46,7 @@ export function useFsData(opts: {
   /** useDirPreload 的进度快照（切换项目时判断旧预加载是否还没跑完） */
   preload: { running: boolean } | null;
   /** 仓库切换后的常用目录/预加载处理（由 useFsFavorites 提供） */
-  onRepoSwitch: (args: { repoRoot: string | null; repoType: 'svn' | 'git'; restoredDirs: { has(key: string): boolean } | null; complete: boolean }) => void;
+  onRepoSwitch: (args: { repoRoot: string | null; repoType: 'svn' | 'git' | 'dir'; restoredDirs: { has(key: string): boolean } | null; complete: boolean }) => void;
 }) {
   const {
     active,

@@ -23,7 +23,7 @@ export function IgnoreModal(props: { dir: string; onClose: () => void; onChanged
   useEffect(() => {
     void get
       .info()
-      .then((r) => r.type && setRepoType(r.type))
+      .then((r) => (r.type === 'git' || r.type === 'svn') && setRepoType(r.type))
       .catch(() => {});
   }, []);
 

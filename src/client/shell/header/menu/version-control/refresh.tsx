@@ -12,7 +12,7 @@ export const refreshTool: ToolDef = {
     icon: <IconRefresh />,
     label: t('common.refresh'),
     title: t('shell.tool.refreshTitle'),
-    cmd: cmdOfRepo(c.repoType, 'status'),
+    cmd: c.repoType === 'dir' ? undefined : cmdOfRepo(c.repoType, 'status'),
     onClick: c.onRefresh,
   }),
 };

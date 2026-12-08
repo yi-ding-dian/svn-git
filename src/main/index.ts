@@ -8,7 +8,7 @@ import { startServer, setPickDirHandler, setSaveFileHandler, setAppUpdateHandler
 import { initAppUpdate, setAppUpdatePort } from './app-update.js';
 import { killAllChildren } from '../vcs/exec.js';
 import { recoverInflight } from '../inflight.js';
-import { detectRepo } from '../vcs/detect.js';
+import { detectRepoOrDir } from '../vcs/detect.js';
 import { platform } from '../platform/index.js';
 import { dedupeHistory, loadHistory } from '../server/recent/history-store.js';
 import { loadConfig } from '../config.js';
@@ -155,8 +155,8 @@ async function boot() {
   const dup = dedupeHistory();
   //   已清理最近项目中的 {n} 条重复记录
   if (dup > 0) console.log(t('main.dedupe', { n: dup }));
-  // 预检测仓库（仅提示用，界面内可重新选择）
-  let repo = detectRepo(START_DIR);
+  // 预检测仓库（仅提示用，界面内可重新选择）；普通目录作为「文件夹项目」启动，不再落到常用项目
+  let repo = detectRepoOrDir(START_DIR);
   // 启动目录不是仓库时，优先打开最近使用的常用项目（星号标记）；显式指定目录则尊重指定
   if (!repo) {
     // 走 history-store 的统一读取入口；文件损坏时它返回空清单（等同旧行为的 catch 忽略）
@@ -164,7 +164,7 @@ async function boot() {
     if (favs.length) {
       favs.sort((a, b) => (b.lastOpened ?? 0) - (a.lastOpened ?? 0)); // 最近打开的常用项目优先
       process.env.SVNGIT_REPO_DIR = favs[0]!.path;
-      repo = detectRepo(favs[0]!.path);
+      repo = detectRepoOrDir(favs[0]!.path);
     }
   }
   // （检测到 {type} 仓库: {root}）

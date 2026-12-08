@@ -84,11 +84,12 @@ export async function handle(ctx: Ctx): Promise<boolean> {
             const info = await vcs.info?.();
             url2 = info?.url ?? url2;
             rev = info?.revision ? `r${info.revision}` : rev;
-          } else {
+          } else if (repo.type === 'git') {
             const [b, r] = await Promise.all([vcs.branch?.(), vcs.remote?.()]);
             rev = b || rev;
             url2 = r || url2;
           }
+          // dir（文件夹项目）：没有 URL/分支可查，保持空
         } catch {
           /* 忽略 */
         }

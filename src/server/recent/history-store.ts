@@ -13,7 +13,8 @@ const HISTORY_MAX = 20;
 
 export interface HistoryItem {
   path: string;
-  type: 'svn' | 'git' | 'wsl';
+  /** svn/git：版本库；dir：文件夹项目（普通目录，无版本控制）；wsl：运行目录（只浏览，不切换） */
+  type: 'svn' | 'git' | 'dir' | 'wsl';
   lastOpened: number;
   /** 打开时的操作范围（相对仓库根的子项目路径；空/缺省 = 整个工作副本）。
    *  大仓库里只打开 trunk/src 这类子项目时记住它，重新打开不用再逐级点进去 */

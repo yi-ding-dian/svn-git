@@ -3,7 +3,7 @@
  *  **单例唯一性**：vcsInstances / statusCache / currentScopes 都只在本模块存在一份，
  *  所有调用方必须从本模块导入，否则 preflight/remote/status 缓存会分裂成多份。
  */
-import { detectRepo } from '../vcs/detect.js';
+import { detectRepoOrDir } from '../vcs/detect.js';
 import { createVcs, type RepoInfo, type VcsResult } from '../vcs/index.js';
 import { loadConfig } from '../config.js';
 import type { SvnCred } from '../vcs/svn.js';
@@ -17,11 +17,12 @@ export const  START_DIR = process.env.SVNGIT_DIR ?? process.cwd();
 
 export function  repoInfo(): RepoInfo | null {
   const dir = process.env.SVNGIT_REPO_DIR ?? START_DIR;
-  const first = detectRepo(dir);
+  // 版本库优先；普通目录也允许作为「文件夹项目」打开（type='dir'，没有版本控制）
+  const first = detectRepoOrDir(dir);
   if (first) return first;
   // 瞬时失败（WSL 路径映射/挂载抖动/切项目竞态）：再检测一次；
   // 仍失败则留一行日志（带上当前项目路径），方便用户反馈时定位是哪条路径/什么环境
-  const retry = detectRepo(dir);
+  const retry = detectRepoOrDir(dir);
   if (!retry) console.warn(t('srv.noRepoDetect', { dir }));
   return retry;
 }

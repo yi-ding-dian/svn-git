@@ -16,7 +16,8 @@ import { isInternalDrag } from './use-file-transfer.js';
 const HOT_ZONE = 36;
 
 /** 可磁盘删除判定（与右键菜单「移到回收站」同一规则）：未版本化 ?；git 忽略 I 同样可删（svn 不行） */
-const canTrash = (code: string, repoType: 'svn' | 'git') => code === '?' || (repoType === 'git' && code === 'I');
+// 文件夹项目（dir）：没有版本控制，任何条目都可直接拖到回收站
+const canTrash = (code: string, repoType: 'svn' | 'git' | 'dir') => repoType === 'dir' || code === '?' || (repoType === 'git' && code === 'I');
 
 /** 光标是否在窗口边缘热区内。
  *  用 **clientWidth/clientHeight（内容区，不含滚动条）** 而不是 innerWidth：
@@ -155,7 +156,7 @@ export function useDragToTrash(opts: { onTrash: (rels: string[]) => void }) {
 
   return {
     /** 拖拽开始：本批全部可磁盘删除才启用手势（空批/含版本化条目 = 不启用） */
-    begin: (items: { rel: string; code: string }[], repoType: 'svn' | 'git') => {
+    begin: (items: { rel: string; code: string }[], repoType: 'svn' | 'git' | 'dir') => {
       droppedRef.current = false;
       leftWindowRef.current = false;
       armedRef.current = items.length > 0 && items.every((i) => canTrash(i.code, repoType)) ? items.map((i) => i.rel) : null;

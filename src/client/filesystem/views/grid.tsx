@@ -41,6 +41,8 @@ export function GridItem(props: {
   dropHover?: boolean;
   /** 该文件在编辑器里有未保存草稿（磁盘上的大小不含它，需明确标出来） */
   draft?: boolean;
+  /** false = 文件夹项目（无版本控制）：不渲染状态角标与变更数 */
+  statusEnabled?: boolean;
 }) {
   const e = props.entry;
   const dirCodes =
@@ -76,21 +78,25 @@ export function GridItem(props: {
           fallback={<GridIcon isDir={e.isDir} name={e.name} />}
         />
         <span className="grid-badge">
-          {props.tc ? (
-            <TreeConflictBadge
-              state={props.tc.state}
-              inner={props.tc.inner}
-              innerCount={props.tc.innerCount}
-              onClick={() => props.locateBadge(props.rel, 'TC')}
-            />
-          ) : e.isDir ? (
-            <DirBadge codes={dirCodes} onBadgeClick={(code) => props.locateBadge(props.rel, code)} />
-          ) : (
-            <CodeBadge code={e.code} />
+          {props.statusEnabled === false ? null : (
+            <>
+              {props.tc ? (
+                <TreeConflictBadge
+                  state={props.tc.state}
+                  inner={props.tc.inner}
+                  innerCount={props.tc.innerCount}
+                  onClick={() => props.locateBadge(props.rel, 'TC')}
+                />
+              ) : e.isDir ? (
+                <DirBadge codes={dirCodes} onBadgeClick={(code) => props.locateBadge(props.rel, code)} />
+              ) : (
+                <CodeBadge code={e.code} />
+              )}
+              {/* {n} 项有变更 */}
+              {!props.tc && e.isDir && e.count ? <span className="grid-count" title={t('fs.countChangedTip', { n: e.count })}>{e.count}</span> : null}
+              {props.locked && <IconLock size={13} />}
+            </>
           )}
-          {/* {n} 项有变更 */}
-          {!props.tc && e.isDir && e.count ? <span className="grid-count" title={t('fs.countChangedTip', { n: e.count })}>{e.count}</span> : null}
-          {props.locked && <IconLock size={13} />}
         </span>
       </span>
       <Tooltip content={e.origPath ? t('fs.movedFrom', { path: e.origPath }) : ''}>
@@ -145,7 +151,7 @@ function tcText(tc: { state: TreeConflictState; inner?: boolean; innerCount?: nu
 }
 
 /** 网格悬浮信息卡片（列表/树模式已按用户要求去掉悬浮卡，仅网格保留）：彩色状态徽标 + 紧凑描述 */
-export function FileTipCard(props: { tip: TipData | null }) {
+export function FileTipCard(props: { tip: TipData | null; statusEnabled?: boolean }) {
   const tip = props.tip;
   if (!tip) return null;
   return (
@@ -182,7 +188,7 @@ export function FileTipCard(props: { tip: TipData | null }) {
         // 编辑器中有未保存的修改，打开文件并保存后才写入磁盘
         <div style={{ color: 'var(--warn)', marginBottom: 4 }}>{t('fs.draft.tip')}</div>
       )}
-      {tip.tc ? (
+      {props.statusEnabled === false ? null : tip.tc ? (
         <>
           <div style={{ color: tip.tc.state === 'missing' ? 'var(--err)' : tip.tc.state === 'present' ? 'var(--warn)' : 'var(--dim)', marginBottom: 4 }}>
             {tcText(tip.tc)}

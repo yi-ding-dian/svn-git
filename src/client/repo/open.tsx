@@ -114,6 +114,19 @@ export function OpenBrowser(props: {
     }
   };
 
+  /** 当前目录不是版本库：作为「文件夹项目」打开（type='dir'，无版本控制，文件操作照常） */
+  const enterAsFolder = async () => {
+    try {
+      await post.open(dir);
+      const info = await get.info();
+      if (info.type) props.onOpened?.(info);
+      // 打开失败
+      else props.onToast?.(t('repo.open.failed'), true);
+    } catch (e) {
+      props.onToast?.((e as Error).message, true);
+    }
+  };
+
   /** 输入/拖入的路径：仓库 → 直接进入；目录 → 跳转浏览；否则提示 */
   const openPath = async (p: string) => {
     const path = p.trim(); // 局部变量名避开 i18n 的 t()
@@ -475,6 +488,17 @@ export function OpenBrowser(props: {
                   </div>
                 );
               })()}
+              {/* 不是版本库：允许把普通目录当「文件夹项目」打开（文件浏览/搜索/编辑，无版本控制） */}
+              {!pick && data && !data.repo && (
+                <div className="repo-enter" style={{ marginBottom: 10 }}>
+                  <span className="badge dir">DIR</span>
+                  <span className="info">
+                    {/* 此目录不是 SVN/Git 仓库，可作为文件夹项目打开 */}
+                    {t('repo.folder.notRepo')}
+                  </span>
+                  <button className="primary" onClick={() => void enterAsFolder()}>{t('repo.folder.open')}</button>
+                </div>
+              )}
             </>
           ),
           // 底部：当前路径 + 「选择此目录」（选了文件时改为「选择此文件」）——pick 模式（打开模式无底部，靠外层 hideFoot）

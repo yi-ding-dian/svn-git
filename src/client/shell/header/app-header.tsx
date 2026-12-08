@@ -35,6 +35,10 @@ import { aboutEntry } from './menu/application/about.js';
 import { useToolbarLayout } from './use-toolbar-layout.js';
 import { useShareStatus } from '../../share/share-context.js';
 
+/** 文件夹项目（无版本控制）下保留的顶栏项：刷新/打开项目/终端/代码统计/字体/退出。
+ *  key 是布局持久化的标识（见 menu/types.ts），改名会丢用户布局。 */
+const FOLDER_TOOL_KEYS = new Set(['refresh', 'open', 'terminal', 'code-stats', 'font', 'exit']);
+
 export function AppHeader(props: {
   view: View;
   repo: RepoInfo | null;
@@ -281,7 +285,12 @@ export function AppHeader(props: {
     onUpdate: props.onUpdate,
     onExit: () => void exitConfirm(),
   };
-  const defs = TOOLS.filter((d) => d.visible?.(ctx) ?? true);
+  const defs = TOOLS.filter((d) => {
+    // 文件夹项目（无版本控制）：只留与版本无关的入口（刷新/打开项目/终端/代码统计/字体/退出）。
+    // 集中在这里拦一道，各个工具的 visible 不用各自认识 dir。
+    if (ctx.repoType === 'dir') return FOLDER_TOOL_KEYS.has(d.key);
+    return d.visible?.(ctx) ?? true;
+  });
   /** tool 序列（含分隔符；过滤：按钮需可见 defs 且非 exit——exit 单独固定在末尾）
    *  未进入仓库时不渲染任何按钮与分隔符（分隔符是给按钮分组用的，无按钮无意义） */
   const shownList = ctx.repoType

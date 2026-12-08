@@ -26,6 +26,19 @@ export function detectCwd(override?: string): RepoInfo | null {
   return detectRepo(start);
 }
 
+/** 识别路径；不是版本库但目录存在时返回"文件夹项目"（type='dir'）。
+ *  只给"打开项目"与启动目录用——探测/远程检查等仍走 detectRepo（普通目录对它们没有意义）。 */
+export function detectRepoOrDir(dir: string): RepoInfo | null {
+  const repo = detectRepo(dir);
+  if (repo) return repo;
+  try {
+    const abs = path.resolve(dir);
+    return fs.statSync(abs).isDirectory() ? { type: 'dir', root: abs, cwd: abs } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 打开路径上方同时存在 .git 与 .svn 时返回两者的位置（供打开项目时弹窗让用户核实）。
  *  两种形态：
  *   - 同一目录：sameDir 有值（该目录两个标记都有，detectRepo 同层 .git 优先）

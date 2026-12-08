@@ -93,7 +93,7 @@ export function useRepoActions(opts: RepoActionsOptions) {
   };
 
   const openHistoryItem = useCallback(
-    async (h: { path: string; type?: 'svn' | 'git' | 'wsl'; scope?: string }) => {
+    async (h: { path: string; type?: 'svn' | 'git' | 'dir' | 'wsl'; scope?: string }) => {
       // WSL 运行目录不是 SVN/Git 工作副本：不调「打开仓库」接口（否则报 notWc），
       // 直接在目录浏览弹窗里定位到它（不动当前项目）
       if (h.type === 'wsl') {
@@ -292,7 +292,7 @@ export function useRepoActions(opts: RepoActionsOptions) {
           <>{t('shell.revert.discardLead')}<b>{dir}</b>{t('shell.revert.discardTail')}</>
         ),
         action: () => void runOp('revert', paths),
-        confirmCmd: cmdOfRepo(repo?.type ?? null, 'revert', { paths: paths.join(' ') }),
+        confirmCmd: cmdOfRepo(repo?.type === 'dir' ? null : (repo?.type ?? null), 'revert', { paths: paths.join(' ') }),
       });
     };
     try {
@@ -561,7 +561,7 @@ export function useRepoActions(opts: RepoActionsOptions) {
           // 从版本库移除
           confirmLabel: t('shell.remove.confirm'),
           action: () => void runOp('delete', paths, true),
-          confirmCmd: cmdOfRepo(repo?.type ?? null, 'remove_keep', { paths: paths.join(' ') }),
+          confirmCmd: cmdOfRepo(repo?.type === 'dir' ? null : (repo?.type ?? null), 'remove_keep', { paths: paths.join(' ') }),
         });
       } else if (op === 'move' || op === 'fs-move') {
         // 重命名：输入新名字弹窗（versions 文件 → vcs move；?/I → 磁盘改名）

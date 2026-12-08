@@ -8,7 +8,7 @@ import { cmdOfRepo } from '../shared/cmd-preview.js';
 /** 重命名/移动弹窗：只输入文件名（自动保留原目录），确认按钮悬浮显示将执行命令。
  * fsMode=true 走磁盘改名（?/I 未版本化文件）；否则 svn move / git mv（提交后生效）。 */
 export function RenameModal(props: {
-  repoType: 'svn' | 'git';
+  repoType: 'svn' | 'git' | 'dir';
   from: string;
   fsMode: boolean;
   onConfirm: (to: string) => void;
@@ -33,7 +33,7 @@ export function RenameModal(props: {
   const cmd = props.fsMode
     // 从磁盘直接改名，不影响版本库（状态保持 ? / I）
     ? t('fs.rename.fsCmd')
-    : cmdOfRepo(props.repoType, 'move', { from: baseName, to: trimmed || '…' }) ?? '';
+    : cmdOfRepo(props.repoType === 'dir' ? null : props.repoType, 'move', { from: baseName, to: trimmed || '…' }) ?? '';
   return (
     <div className="modal-mask">
       <ResizableModal width={440} minWidth={420} onEsc={props.onCancel}>

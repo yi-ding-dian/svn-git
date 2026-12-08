@@ -146,6 +146,8 @@ export function ModalHost(props: ModalHostProps) {
   const { state, set, ctx, appearance, theme, actions } = props;
   const { modal, pushAuth, themePop, invalidPaths, configUser } = state;
   const { repo, env, info, browseDir } = ctx;
+  /** 版本库类型：文件夹项目（dir）没有分支/标签/还原等版本控制弹窗，类型上先收成 null */
+  const vcsRepoType = repo?.type === 'dir' ? null : (repo?.type ?? null);
   const { setModal, setPushAuth, setThemePop, setConfigUser, setInfo, setOnboard, setView, showToast, setDiffReturnModal } = set;
   const { doCommit, doCommitSelected, runOp, refresh, loadHistory, gotoDiff, pushNow } = actions;
 
@@ -340,10 +342,10 @@ export function ModalHost(props: ModalHostProps) {
         />
       )}
       {/* 版本管理对话框：操作后刷新数据 + 重新拉取仓库信息（分支/版本变化） */}
-      {modal?.type === 'branches' && repo?.type && (
+      {modal?.type === 'branches' && vcsRepoType && (
         <BranchDialog
-          repoType={repo.type}
-          workDir={repo.root ?? ''}
+          repoType={vcsRepoType}
+          workDir={repo?.root ?? ''}
           onPickDir={(req) => setPickDir(req)}
           onClose={() => setModal(null)}
           onToast={(m, err) => {
@@ -376,9 +378,9 @@ export function ModalHost(props: ModalHostProps) {
           onNew={() => setModal({ type: 'branches' })}
         />
       )}
-      {modal?.type === 'tags' && repo?.type && (
+      {modal?.type === 'tags' && vcsRepoType && (
         <TagDialog
-          repoType={repo.type}
+          repoType={vcsRepoType}
           onClose={() => setModal(null)}          onChanged={refreshInfo}
           onCheckout={(tg) => {
             // 先关标签弹窗，再开检出弹窗（避免两个 ModalShell 叠加）
@@ -445,7 +447,7 @@ export function ModalHost(props: ModalHostProps) {
       )}
       {modal?.type === 'revert-confirm' && (
         <RevertModal
-          repoType={repo?.type ?? 'git'}
+          repoType={vcsRepoType ?? 'git'}
           dirLabel={modal.dirLabel}
           items={modal.items}
           onClose={() => setModal(null)}
@@ -711,7 +713,7 @@ export function ModalHost(props: ModalHostProps) {
       )}
       {modal?.type === 'rename' && (
         <RenameModal
-          repoType={repo?.type ?? 'git'}
+          repoType={vcsRepoType ?? 'git'}
           from={modal.from}
           fsMode={modal.fsMode}
           onCancel={() => setModal(null)}

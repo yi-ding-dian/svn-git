@@ -11,7 +11,7 @@ import type { FavDir } from './fav-dirs.js';
 
 export function useFsFavorites(opts: {
   repoRoot?: string | null;
-  repoType: 'svn' | 'git';
+  repoType: 'svn' | 'git' | 'dir';
   onToast: (m: string, err?: boolean) => void;
   preloadDir: (d: string, force?: boolean) => void;
   resetPreload: () => void;
@@ -48,7 +48,7 @@ export function useFsFavorites(opts: {
 
   /** 仓库切换：关闭指向旧仓库的勾选树；svn 恢复常用目录并按缓存完整性补拉，git 清空 */
   const onRepoSwitch = useCallback(
-    (args: { repoRoot: string | null; repoType: 'svn' | 'git'; restoredDirs: { has(key: string): boolean } | null; complete: boolean }) => {
+    (args: { repoRoot: string | null; repoType: 'svn' | 'git' | 'dir'; restoredDirs: { has(key: string): boolean } | null; complete: boolean }) => {
       setFavModal(false); // 仓库切换：勾选树指向旧仓库，直接关掉
       // 自动预加载该仓库保存的常用文件夹（仅 svn，git 无需预加载；后台，不阻塞界面）
       if (!args.repoRoot) return;

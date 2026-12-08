@@ -273,4 +273,6 @@ export const vcs = {
   'vcs.commitMsg.tagDelete': '删除标签 {name}',
   /** 创建标准布局（trunk/branches/tags）时的提交信息。key 在 vcs 域，但用在 server/index.ts —— 同性质的消息放一起 */
   'vcs.commitMsg.stdLayout': '创建标准布局 trunk/branches/tags',
+  /** 文件夹项目（type=dir）：没有版本控制，写操作统一回这句（前端已隐藏入口，API 兜底） */
+  'vcs.notVersioned': '当前项目是文件夹（无版本控制），不支持版本控制操作',
 } as const;

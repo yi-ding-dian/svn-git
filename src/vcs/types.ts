@@ -1,6 +1,8 @@
 /** VCS 统一类型定义 */
 
-export type RepoType = 'svn' | 'git';
+/** 仓库类型：svn / git；'dir' = 文件夹项目（普通目录当项目打开，没有版本控制）。
+ *  dir 由 vcs/folder.ts 的 FolderVcs 承接：版本控制操作统一返回"不是版本库"。 */
+export type RepoType = 'svn' | 'git' | 'dir';
 
 export interface RepoInfo {
   type: RepoType;
