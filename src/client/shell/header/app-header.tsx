@@ -37,7 +37,7 @@ import { useShareStatus } from '../../share/share-context.js';
 
 /** 文件夹项目（无版本控制）下保留的顶栏项：刷新/打开项目/终端/代码统计/字体/退出。
  *  key 是布局持久化的标识（见 menu/types.ts），改名会丢用户布局。 */
-const FOLDER_TOOL_KEYS = new Set(['refresh', 'open', 'terminal', 'code-stats', 'font', 'exit']);
+const FOLDER_TOOL_KEYS = new Set(['refresh', 'open', 'get', 'create', 'terminal', 'code-stats', 'font', 'exit']);
 
 export function AppHeader(props: {
   view: View;
@@ -274,6 +274,7 @@ export function AppHeader(props: {
     // 远程访问：本机专属入口（终端等）按分享开关决定显隐
     remote: !shareLocal,
     allowRemoteTerminal: share?.allowRemoteTerminal ?? false,
+    readOnly: share?.readOnly ?? false,
     repoUrl: repo?.url ?? null,
     conflictCount: props.conflictCount,
     unpushedCount: props.unpushedCount,

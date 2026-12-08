@@ -27,6 +27,8 @@ export type ToolCtx = {
   remote?: boolean;
   /** 共享设置是否允许远程执行终端命令（远程时决定终端入口显隐；本机恒可用） */
   allowRemoteTerminal?: boolean;
+  /** 远程只读（本机恒 false）：获取/新建仓库等写入口据此在远程隐藏 */
+  readOnly?: boolean;
   /** 当前操作范围（相对仓库根的子项目；空 = 整个工作副本）：更新等按范围执行 */
   startRel?: string | null;
   /** 当前仓库的远程地址（git；/api/info 带回）；GitHub 信息菜单的可见性判断用 */
