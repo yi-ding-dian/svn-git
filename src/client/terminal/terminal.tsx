@@ -1,7 +1,7 @@
 /** 终端弹窗：在仓库工作目录下执行命令的快捷通道（任意命令，shell 执行）。
  *
  *  **后端**（routes/terminal.ts）：shell: true（管道 / 重定向 / 串联都支持），
- *  10 分钟超时，前端断开即杀进程组；流式接口逐行推送输出。不是 PTY：
+ *  不设执行超时，前端断开即杀进程组；流式接口逐行推送输出。不是 PTY：
  *  完整的交互式程序（vim、git rebase -i）跑不了，请用系统终端；
  *  但执行中可以在输入框把 y/n、read 一行等内容发给命令 stdin（管道转发，非 TTY）。
  *
@@ -599,7 +599,7 @@ export function TerminalModal(props: {
       flush(true);
       finish({
         ok: end?.ok === true,
-        // 已中断 / 超过 10 分钟已终止 / 输出过多被截断
+        // 已中断 / 服务端超时（当前终端不设超时，保留兼容）/ 输出过多被截断
         note: end?.aborted
           ? t('term.noteAborted')
           : end?.timedOut
