@@ -130,7 +130,7 @@ export function useFsDrag(opts: {
       })();
     },
     onDone: useCallback(
-      async (okCount: number, failed: string[], saved: string[]) => {
+      async (okCount: number, failed: string[], saved: string[], canceled?: boolean) => {
         if (okCount > 0) {
           // 落地改变了目录内容：静默重载（树模式连已展开节点一起）。
           // 列表/网格必须等刷新完成再定位：否则 pendingLocate 会拿旧列表找行号，找不到就超时放弃
@@ -149,6 +149,11 @@ export function useFsDrag(opts: {
         const picked = here.length > 0 ? t('fs.drop.picked') : '';
         // ，另有 {n} 个在子文件夹里
         const sub = elsewhere > 0 ? t('fs.drop.elsewhere', { n: elsewhere }) : '';
+        // 用户取消：已完成的保留（列表已经刷新/定位），只提示"停在哪一步"
+        if (canceled) {
+          onToast(t('fs.drop.canceled', { ok: okCount }), false);
+          return;
+        }
         onToast(
           failed.length
             // 已复制 {ok} 个文件{picked}{sub}；{n} 个失败：{list}

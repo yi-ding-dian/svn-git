@@ -314,6 +314,28 @@ export const fs = {
 
   // ---- 拖入上传 / 剪贴板搬运（use-file-transfer.ts / index.tsx）----
   'fs.drop.hint': '松开即复制到 {dest}',
+  'fs.drop.canceled': '已取消上传：已完成 {ok} 个，后面的文件未传',
+  // ---- 压缩 / 解压 ----
+  'fs.menu.compress': '压缩…',
+  'fs.menu.extract': '解压到…',
+  'fs.archive.compressTitle': '压缩',
+  'fs.archive.extractTitle': '解压到…',
+  'fs.archive.format': '格式',
+  'fs.archive.formatZip': 'ZIP（.zip）',
+  'fs.archive.formatTarGz': 'tar.gz',
+  'fs.archive.name': '压缩文件名',
+  'fs.archive.namePlaceholder': '输入文件名（自动补扩展名）',
+  'fs.archive.dest': '解压到',
+  'fs.archive.destHere': '当前目录（{dir}）',
+  'fs.archive.destCustom': '指定目录',
+  'fs.archive.pickDir': '选择目录…',
+  'fs.archive.confirmCompress': '开始压缩',
+  'fs.archive.confirmExtract': '开始解压',
+  'fs.archive.taskCompress': '压缩 {name}',
+  'fs.archive.taskExtract': '解压 {name}',
+  'fs.archive.doneCompress': '已压缩到 {path}',
+  'fs.archive.doneExtract': '已解压 {n} 个文件到 {dir}',
+  'fs.archive.failed': '操作失败：{msg}',
   // 上传进度横幅：「正在上传 1/3 · big.bin（60.0 MB）· 45%」；目录拖入拿不到大小时省略括号段
   'fs.drop.uploading': '正在上传 {done}/{total} · {name}…',
   'fs.drop.uploadingSize': '正在上传 {done}/{total} · {name}（{size}）…',

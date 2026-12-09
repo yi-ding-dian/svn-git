@@ -313,6 +313,28 @@ export const fs = {
 
   // ---- Drop upload / clipboard transfer (use-file-transfer.ts / index.tsx) ----
   'fs.drop.hint': 'Release to copy into {dest}',
+  'fs.drop.canceled': 'Upload canceled: {ok} finished, the rest were not transferred',
+  // ---- compress / extract ----
+  'fs.menu.compress': 'Compress…',
+  'fs.menu.extract': 'Extract to…',
+  'fs.archive.compressTitle': 'Compress',
+  'fs.archive.extractTitle': 'Extract to…',
+  'fs.archive.format': 'Format',
+  'fs.archive.formatZip': 'ZIP (.zip)',
+  'fs.archive.formatTarGz': 'tar.gz',
+  'fs.archive.name': 'Archive name',
+  'fs.archive.namePlaceholder': 'Enter a file name (extension added automatically)',
+  'fs.archive.dest': 'Extract to',
+  'fs.archive.destHere': 'Current directory ({dir})',
+  'fs.archive.destCustom': 'Select directory',
+  'fs.archive.pickDir': 'Choose directory…',
+  'fs.archive.confirmCompress': 'Compress',
+  'fs.archive.confirmExtract': 'Extract',
+  'fs.archive.taskCompress': 'Compress {name}',
+  'fs.archive.taskExtract': 'Extract {name}',
+  'fs.archive.doneCompress': 'Compressed to {path}',
+  'fs.archive.doneExtract': 'Extracted {n} files to {dir}',
+  'fs.archive.failed': 'Operation failed: {msg}',
   // Upload progress banner: "Uploading 1/3 · big.bin (60.0 MB) · 45%"; the size part is omitted when unknown (folders)
   'fs.drop.uploading': 'Uploading {done}/{total} · {name}…',
   'fs.drop.uploadingSize': 'Uploading {done}/{total} · {name} ({size})…',

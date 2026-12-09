@@ -64,6 +64,11 @@ function pipeToFile(req: http.IncomingMessage, abs: string): Promise<void> {
       reject(e);
     };
     req.on('error', fail);
+    // 客户端中途取消（XHR abort / 关页面）：不清理会留下半截文件，被当成"已上传成功"
+    req.on('aborted', () => fail(new Error('aborted')));
+    req.on('close', () => {
+      if (!req.complete) fail(new Error('aborted'));
+    });
     ws.on('error', fail);
     ws.on('finish', () => {
       if (settled) return;

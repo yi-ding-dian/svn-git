@@ -327,6 +327,24 @@ export const getFilesystem = {
 };
 
 export const postFilesystem = {
+  /** 压缩选中的文件/目录（zip / tar.gz）：后台任务 + transfer-progress 进度；信号用于取消。 */
+  archiveCompress: (
+    dir: string,
+    paths: string[],
+    format: 'zip' | 'tar.gz',
+    name: string,
+    signal?: AbortSignal,
+  ) =>
+    api<{ ok: boolean; path?: string; files?: number; bytes?: number; error?: string; canceled?: boolean }>(
+      '/api/archive-compress',
+      json({ dir, paths, format, name }, signal),
+    ),
+  /** 解压到 destDir（相对仓库根）：目标已存在任一条目时后端整批拒绝。 */
+  archiveExtract: (file: string, destDir: string, signal?: AbortSignal) =>
+    api<{ ok: boolean; dir?: string; files?: number; error?: string; conflicts?: string[]; canceled?: boolean }>(
+      '/api/archive-extract',
+      json({ file, destDir }, signal),
+    ),
   /** 用户主动触发的完整扫描（范围=当前操作范围）：超大工作副本浅扫描看不到子目录内部变更时使用。
    *  同步执行（界面可能短暂无响应），结果在服务端缓存 5 分钟；写操作后自动失效。仅本机可调用。 */
   statusFull: () => api<{ ok: boolean; count: number; elapsedMs: number }>('/api/status/full', json({})),
@@ -379,10 +397,10 @@ export const postFilesystem = {
   uploadCheck: (dir: string, paths: string[]) => api<{ conflicts: string[] }>('/api/upload-check', json({ dir, paths })),
   /** 打包版拖入快路径：源已在磁盘上（Electron 拿到绝对路径），让后端 fs.cp 直接复制。
    *  不走 HTTP 传内容：大文件零拷贝、目录整树复制，且保留权限位（可执行位）与时间戳 */
-  copyInto: (dir: string, src: string, rel: string, mode: 'overwrite' | 'rename' | 'skip') =>
+  copyInto: (dir: string, src: string, rel: string, mode: 'overwrite' | 'rename' | 'skip', signal?: AbortSignal) =>
     api<{ ok?: boolean; savedAs?: string; skipped?: boolean; message?: string; error?: string }>(
       '/api/copy-into',
-      json({ dir, src, path: rel, mode }),
+      json({ dir, src, path: rel, mode }, signal),
     ),
   /** 系统「另存为」对话框（Electron）：默认落在 startDir 并预填 name；纯 node/浏览器返回 unsupported */
   pickSaveFile: (startDir: string, name: string) =>
@@ -401,12 +419,18 @@ export async function uploadFile(
   mode: 'overwrite' | 'rename' | 'skip',
   /** 字节级进度（XHR 才有；fetch 拿不到上传进度）。loaded/total 都是字节数 */
   onProgress?: (loaded: number, total: number) => void,
+  /** 取消信号：触发时 xhr.abort()（服务端会清理半截文件），Promise 以 AbortError 拒绝 */
+  signal?: AbortSignal,
 ): Promise<{ ok?: boolean; savedAs?: string; skipped?: boolean; message?: string; error?: string }> {
   const qs = `dir=${encodeURIComponent(dir)}&path=${encodeURIComponent(rel)}&mode=${mode}`;
   // 用 XHR 而不是 fetch：只有 xhr.upload.onprogress 能拿到上传进度。
   // 远程共享传几十 MB 的文件时，fetch 只能干等到结束，界面看起来像卡住。
   // 语义与原来的 fetch 版一致：无论 HTTP 状态码，都解析响应 JSON（403 等也带 {error}）。
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/upload?${qs}`);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
@@ -415,14 +439,31 @@ export async function uploadFile(
         if (e.lengthComputable) onProgress(e.loaded, e.total);
       };
     }
+    const onAbort = () => {
+      try {
+        xhr.abort();
+      } catch {
+        /* 已结束 */
+      }
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const done = () => signal?.removeEventListener('abort', onAbort);
     xhr.onload = () => {
+      done();
       try {
         resolve(JSON.parse(xhr.responseText) as { ok?: boolean; savedAs?: string; skipped?: boolean; message?: string; error?: string });
       } catch {
         resolve({ error: `HTTP ${xhr.status}` });
       }
     };
-    xhr.onerror = () => reject(new Error(`HTTP ${xhr.status || 'network'}`));
+    xhr.onabort = () => {
+      done();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    xhr.onerror = () => {
+      done();
+      reject(new Error(`HTTP ${xhr.status || 'network'}`));
+    };
     xhr.send(blob);
   });
 }

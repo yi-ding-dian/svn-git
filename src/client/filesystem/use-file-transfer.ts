@@ -13,6 +13,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../shared/i18n/index.js';
 import { post, uploadFile } from '../shared/api.js';
+import { mergeSameNamePaths } from './drop-paths.js';
 import { absPath } from '../shared/utils.js';
 
 // ============================ 拖入上传 ============================
@@ -104,8 +105,9 @@ export function useDropUpload(opts: {
   dir: string;
   /** 有冲突时问用户选策略（可顺带逐个改名）；返回 null = 取消整批 */
   askConflict: (conflicts: string[]) => Promise<ConflictChoice | null>;
-  /** 一批传完回调：成功数 + 失败清单 + 成功落盘的「相对仓库根路径」（调用方据此刷新列表、选中并定位） */
-  onDone: (okCount: number, failed: string[], saved: string[]) => void;
+  /** 一批传完回调：成功数 + 失败清单 + 成功落盘的「相对仓库根路径」（调用方据此刷新列表、选中并定位）。
+   *  canceled = 用户点了取消（已完成的保留，后续未传）。 */
+  onDone: (okCount: number, failed: string[], saved: string[], canceled?: boolean) => void;
   /** 远程共享只读：外部文件拖入直接拒绝（后端也会 403，这里提前给明确提示，别让人拖进来看一堆失败） */
   readOnly?: boolean;
   /** 只读时松手提示（由调用方给 toast 文案） */
@@ -132,6 +134,11 @@ export function useDropUpload(opts: {
     speed?: number;
   } | null>(null);
   const busy = useRef(false);
+  /** 当前批次的上传取消句柄（进度横幅的「取消」按钮触发） */
+  const cancelRef = useRef<AbortController | null>(null);
+  const cancel = useCallback(() => {
+    cancelRef.current?.abort();
+  }, []);
 
   // 拦住浏览器默认的「拖入即用文件替换当前页面」——拖到文件区以外也不该把界面冲掉。
   // 这里只阻止默认行为、不接管投放，真正接受文件的仍只有文件区。
@@ -150,9 +157,13 @@ export function useDropUpload(opts: {
       if (items.length === 0) return;
       if (busy.current) return; // 上一批还在传：忽略重复拖放
       busy.current = true;
+      const ac = new AbortController();
+      cancelRef.current = ac;
       try {
+        // 同名文件夹合并：拖入的文件夹和当前目录同名时，内容直接落进当前目录（不再套 X/X）
+        const effective = mergeSameNamePaths(items, targetDir);
         // 先探路：把冲突挑出来问用户，避免内容白传一遍
-        const { conflicts } = await post.uploadCheck(targetDir, items.map((i) => i.path));
+        const { conflicts } = await post.uploadCheck(targetDir, effective.map((i) => i.path));
         let choice: ConflictChoice = { mode: 'overwrite' }; // 无冲突时 mode 不生效（目标不存在，走不到冲突分支）
         if (conflicts.length > 0) {
           const chosen = await askConflict(conflicts);
@@ -162,15 +173,21 @@ export function useDropUpload(opts: {
         const failed: string[] = [];
         const saved: string[] = []; // 成功落盘的相对仓库根路径（savedAs），供调用方选中定位
         let okCount = 0;
-        setProgress({ done: 0, total: items.length, name: '', size: 0 });
-        // 逐个传：单个失败不中断整批，最后汇总（回滚已传文件反而更让人意外）
-        for (let i = 0; i < items.length; i++) {
-          const it = items[i]!;
+        let canceled = false;
+        setProgress({ done: 0, total: effective.length, name: '', size: 0 });
+        // 逐个传：单个失败不中断整批，最后汇总（回滚已传文件反而更让人意外）。
+        // 用户点「取消」：中断当前文件并停止后续，**已完成的保留**（与失败不中断同一语义）。
+        for (let i = 0; i < effective.length; i++) {
+          if (ac.signal.aborted) {
+            canceled = true;
+            break;
+          }
+          const it = effective[i]!;
           // 用户在弹窗里给这一项改了名字 → 按新名字落盘（改名即改请求里的相对路径）
           const rel = choice.renames?.[it.path] ?? it.path;
           // 进度横幅一进入这个文件就带上名字/大小（字节百分比由 XHR 回调补）；
           // 目录拖入时 File.size 可能为 0 → 界面不显示大小
-          setProgress({ done: i, total: items.length, name: rel, size: it.file.size });
+          setProgress({ done: i, total: effective.length, name: rel, size: it.file.size });
           // 当前文件的字节进度（仅浏览器上传有；copy-into 快路径没有）。
           // **按时间节流（≥200ms），不按百分比**：大文件 1% 可能要好几秒，期间速度会僵住不动。
           // 速度取两次采样的差值（≥300ms 一次）再做 EMA 平滑——直接算瞬时值会抖得看不清。
@@ -197,7 +214,7 @@ export function useDropUpload(opts: {
             const pct = totalBytes > 0 ? Math.min(100, Math.floor((loaded / totalBytes) * 100)) : 0;
             setProgress({
               done: i,
-              total: items.length,
+              total: effective.length,
               name: rel,
               size: totalBytes,
               pct,
@@ -207,22 +224,27 @@ export function useDropUpload(opts: {
           try {
             // 有源路径（打包版）就走复制：不传内容，顺带保留权限位与时间戳
             const r = it.srcPath
-              ? await post.copyInto(targetDir, it.srcPath, rel, choice.mode)
-              : await uploadFile(targetDir, rel, it.file, choice.mode, onProg);
+              ? await post.copyInto(targetDir, it.srcPath, rel, choice.mode, ac.signal)
+              : await uploadFile(targetDir, rel, it.file, choice.mode, onProg, ac.signal);
             if (r.ok) {
               okCount++;
               if (r.savedAs) saved.push(r.savedAs); // rename/skip 模式下是最终落点，不是拖入时的名字
             } else failed.push(`${it.path}${r.error ? `：${r.error}` : ''}`);
           } catch (e) {
+            if (ac.signal.aborted || (e as Error).name === 'AbortError') {
+              canceled = true;
+              break;
+            }
             failed.push(`${it.path}：${(e as Error).message}`);
           }
-          setProgress({ done: i + 1, total: items.length, name: rel, size: it.file.size });
+          setProgress({ done: i + 1, total: effective.length, name: rel, size: it.file.size });
         }
-        onDone(okCount, failed, saved);
+        onDone(okCount, failed, saved, canceled);
       } catch (e) {
         // 预检失败：{msg}
         onDone(0, [t('fs.drop.precheckFailed', { msg: (e as Error).message })], []);
       } finally {
+        cancelRef.current = null;
         setProgress(null);
         busy.current = false;
       }
@@ -287,7 +309,7 @@ export function useDropUpload(opts: {
     },
   };
 
-  return { dragging, hoverDir, progress, fileAreaProps };
+  return { dragging, hoverDir, progress, fileAreaProps, cancel };
 }
 
 // ======================= 剪贴板（复制 / 剪切 / 粘贴） =======================
