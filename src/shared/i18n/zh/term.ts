@@ -78,4 +78,9 @@ export const term = {
   'term.danger.confirm': '仍要执行',
   'term.danger.changed': '当前有 {n} 个文件未提交。',
   'term.danger.clean': '当前工作区没有未提交的改动。',
+  // ---- 最小化到后台（命令继续运行）----
+  'term.minimize': '最小化到后台（命令继续运行）',
+  'term.taskTitle': '终端 · {cmd}',
+  'term.taskDone': '命令执行完成',
+  'term.taskFailed': '命令执行失败',
 } as const;

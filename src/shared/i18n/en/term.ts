@@ -68,4 +68,9 @@ export const term = {
   'term.danger.confirm': 'Run anyway',
   'term.danger.changed': 'You have {n} uncommitted file.|You have {n} uncommitted files.',
   'term.danger.clean': 'The working copy has no uncommitted changes.',
+  // ---- Minimize to background (command keeps running) ----
+  'term.minimize': 'Minimize to background (command keeps running)',
+  'term.taskTitle': 'Terminal · {cmd}',
+  'term.taskDone': 'Command finished',
+  'term.taskFailed': 'Command failed',
 };

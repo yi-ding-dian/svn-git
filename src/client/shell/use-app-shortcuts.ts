@@ -20,6 +20,7 @@ import {
 } from '../appearance/use-appearance.js';
 import type { Modal } from './modal-types.js';
 import { t } from '../../shared/i18n/index.js';
+import { openTerminal } from '../terminal/terminal-session.js';
 
 export interface ZoomTip {
   x: number;
@@ -40,7 +41,7 @@ export function useAppShortcuts(opts: {
   /** 是否允许打开终端（远程访问且共享未开启远程终端时为 false：快捷键不响应） */
   terminalAllowed?: boolean;
 }) {
-  const { zoom, setZoom, contentZoom, setContentZoom, mouseRef, refresh, showToast, setModal, terminalAllowed } = opts;
+  const { zoom, setZoom, contentZoom, setContentZoom, mouseRef, refresh, showToast, terminalAllowed } = opts;
 
   // Ctrl+` 打开终端（跟 VSCode 一致）。用 e.code === 'Backquote' 而不是 e.key ——
   // 后者随键盘布局变（中文输入法/非美式布局下 e.key 未必是反引号）。
@@ -52,12 +53,12 @@ export function useAppShortcuts(opts: {
         // 已有弹窗打开时不响应：直接 setModal 会把当前弹窗替换掉，未提交的注释等状态随卸载丢失
         if (document.querySelector('.modal-mask')) return;
         e.preventDefault();
-        setModal({ type: 'terminal' });
+        openTerminal();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [setModal, terminalAllowed]);
+  }, [terminalAllowed]);
 
   /** 缩放提示（Ctrl+滚轮 / Ctrl+0）：跟随鼠标，停止滚动后消失；content = 缩放的是文件内容 */
   const [zoomTip, setZoomTip] = useState<ZoomTip | null>(null);

@@ -91,6 +91,39 @@ export function startTask(opts: {
   return id;
 }
 
+/** 由调用方控制收尾的后台任务句柄（终端命令这类流式任务用） */
+export interface ExternalTaskHandle {
+  id: number;
+  /** 完成/失败收尾；任务已被取消时忽略（不覆盖 cancelled） */
+  finish: (r: TaskRunResult) => void;
+}
+
+/** 启动一个**外部收尾**的后台任务：适合"已经开始、由调用方决定何时结束"的流式工作。
+ *  - 任务立即以 running 出现在顶栏/面板；
+ *  - 面板点「取消」→ signal abort → onCancel 回调（调用方据此中断实际工作）；
+ *  - 调用方在结束时调 finish；取消后 finish 被忽略。 */
+export function startExternalTask(opts: {
+  kind?: string;
+  title: string;
+  /** 任务面板取消时执行（中断实际工作，如 abort 终端的 fetch） */
+  onCancel?: () => void;
+}): ExternalTaskHandle {
+  const id = nextId++;
+  const ac = new AbortController();
+  aborts.set(id, ac);
+  tasks = [{ id, kind: opts.kind, title: opts.title, status: 'running', startedAt: Date.now() }, ...tasks];
+  emit();
+  if (opts.onCancel) ac.signal.addEventListener('abort', opts.onCancel, { once: true });
+  return {
+    id,
+    finish: (r) => {
+      if (!aborts.has(id)) return; // 已取消收尾
+      aborts.delete(id);
+      patch(id, { status: r.ok ? 'done' : 'error', message: r.message, data: r.data, endedAt: Date.now() });
+    },
+  };
+}
+
 /** 这个任务能不能重试：发起方传了 retry，且同类型任务没在跑（防叠任务） */
 export function canRetryTask(id: number): boolean {
   if (!retries.has(id)) return false;

@@ -15,6 +15,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { t } from '../../shared/i18n/index.js';
 import { get, post } from '../shared/api.js';
 import { isImeComposing } from '../shared/utils.js';
+import { startExternalTask, cancelTask, type ExternalTaskHandle } from '../shared/tasks.js';
+import { launchMagicFlight } from '../animations/index.js';
 import { ModalShell } from '../ui/modal-shell.js';
 import { ConfirmModal } from '../ui/prompt.js';
 import { Tooltip } from '../ui/tooltip.js';
@@ -349,6 +351,10 @@ export function TerminalModal(props: {
    *  （用户实报：`git branch -m master main` 跑成功，顶栏还挂着 `[master]`）。
    *  **没执行的不调**：被后端拒绝、危险命令待确认 —— 那时压根没跑，刷了是假动作。 */
   onChanged?: () => void;
+  /** 窗口是否可见：false = 最小化到后台。**组件保持挂载**，正在跑的命令/输出不丢 */
+  visible: boolean;
+  /** 最小化到后台（只隐藏窗口；命令继续跑，由组件负责注册后台任务/飞行线） */
+  onMinimize: () => void;
   onClose: () => void;
 }) {
   /** 执行目录（相对仓库根；'' = 仓库根）。初值 = 打开终端时文件浏览器停在哪（后端会做越界校验）。
@@ -414,6 +420,12 @@ export function TerminalModal(props: {
   const [cfm, setCfm] = useState<{ cmd: string; reason: string; changed: number } | null>(null);
   const [cmdPreview, setCmdPreview] = useState(false); // 底部命令预览条（显示将执行的完整命令）
   const abortRef = useRef<AbortController | null>(null);
+  /** 后台任务句柄：最小化时若命令在跑则注册；命令结束/关闭时收尾并清空 */
+  const taskRef = useRef<ExternalTaskHandle | null>(null);
+  /** 当前正在执行的命令（最小化注册任务时取标题） */
+  const currentCmdRef = useRef('');
+  /** 标题栏「−」按钮（飞行线起点） */
+  const minBtnRef = useRef<HTMLButtonElement | null>(null);
   /** 当前执行的输入会话 id（流式 start 事件下发）：执行中把输入框内容发到该命令的 stdin */
   const sessionRef = useRef<string | null>(null);
   /** 发送输入失败提示（显示在输入行下方；成功或下一次输入清除） */
@@ -481,6 +493,7 @@ export function TerminalModal(props: {
     sessionRef.current = null;
     const ac = new AbortController();
     abortRef.current = ac;
+    currentCmdRef.current = cmd;
     // 先插一条"运行中"记录，输出边收边追加（结束时补齐退出状态并落盘）
     setEntries((prev) => [...prev, { cmd, dir: cwd, stdout: '', stderr: '', ok: false, running: true }]);
     let out = '';
@@ -510,6 +523,15 @@ export function TerminalModal(props: {
     };
     /** 收尾：补齐 ok/note、取消运行中标记、写入会话存储 */
     const finish = (patch: Partial<Entry>) => {
+      // 最小化时注册的后台任务：命令结束（成功/失败/中断）即收尾，任务面板显示结果
+      const tk = taskRef.current;
+      if (tk) {
+        taskRef.current = null;
+        tk.finish({
+          ok: patch.ok === true,
+          message: patch.note ?? (patch.ok === true ? t('term.taskDone') : t('term.taskFailed')),
+        });
+      }
       setEntries((prev) => {
         if (!prev.length) return prev;
         const last = prev[prev.length - 1]!;
@@ -617,6 +639,7 @@ export function TerminalModal(props: {
       props.onChanged?.(); // 中断同样可能改了一半（如 git 改完文件才被 Ctrl+C）：不能还显示旧状态
     } finally {
       sessionRef.current = null; // 命令结束：不再接受输入
+      currentCmdRef.current = '';
       setBusy(false);
       abortRef.current = null;
       inputRef.current?.focus();
@@ -655,9 +678,35 @@ export function TerminalModal(props: {
     if (busy) setCloseAsk(true);
     else props.onClose();
   };
-  /** 卸载兜底：无论如何离开（关窗/切项目），都中断仍在执行的流式请求，
-   *  否则服务端子进程会一直跑到超时（用户看不到输出还以为停了） */
-  useEffect(() => () => abortRef.current?.abort(), []);
+  /** 最小化到后台：命令在跑时注册任务 + 飞行线；窗口隐藏但组件不卸载，命令继续 */
+  const minimizeToBack = () => {
+    if (busy && !taskRef.current) {
+      const cmd = currentCmdRef.current.trim();
+      const short = cmd.length > 40 ? `${cmd.slice(0, 40)}…` : cmd || t('term.title');
+      taskRef.current = startExternalTask({
+        kind: 'terminal',
+        title: t('term.taskTitle', { cmd: short }),
+        onCancel: () => abortRef.current?.abort(),
+      });
+    }
+    if (busy) {
+      const r = minBtnRef.current?.getBoundingClientRect();
+      if (r) launchMagicFlight({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    }
+    props.onMinimize();
+  };
+  /** 卸载兜底：无论怎么离开（真关闭/切项目/刷新），都中断流式请求并结束后台任务，
+   *  否则服务端子进程会一直跑、任务面板也会永远停在 running */
+  useEffect(
+    () => () => {
+      if (taskRef.current) {
+        cancelTask(taskRef.current.id);
+        taskRef.current = null;
+      }
+      abortRef.current?.abort();
+    },
+    [],
+  );
 
   /** 面板自己的 `cd`：只有单独一条 cd 命令才拦截（含管道/串接的仍交给服务端执行）。
    *  返回 null = 不是 cd；'' = 回仓库根；其他 = 路径参数（可能带引号）。 */
@@ -917,6 +966,9 @@ export function TerminalModal(props: {
     }
   };
 
+  // 最小化：只隐藏窗口，组件保持挂载（命令/输出/记录都不丢）
+  if (!props.visible) return null;
+
   return (
     <>
       <ModalShell
@@ -945,6 +997,19 @@ export function TerminalModal(props: {
               </Tooltip>
             )}
           </>
+        }
+        titleExtra={
+          <Tooltip content={t('term.minimize')}>
+            <button
+              ref={minBtnRef}
+              className="terminal-min"
+              title={t('term.minimize')}
+              aria-label={t('term.minimize')}
+              onClick={minimizeToBack}
+            >
+              −
+            </button>
+          </Tooltip>
         }
         width={880}
         height={560}
@@ -1214,6 +1279,11 @@ export function TerminalModal(props: {
           danger
           onConfirm={() => {
             setCloseAsk(false);
+            // 真关闭 = 中断命令；后台任务一并取消（任务面板显示已取消）
+            if (taskRef.current) {
+              cancelTask(taskRef.current.id);
+              taskRef.current = null;
+            }
             abortRef.current?.abort(); // 中断流式请求 → 服务端 res close → 杀进程组
             props.onClose();
           }}

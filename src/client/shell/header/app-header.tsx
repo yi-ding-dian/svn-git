@@ -35,6 +35,7 @@ import { languageEntry } from './menu/application/language.js';
 import { aboutEntry } from './menu/application/about.js';
 import { useToolbarLayout } from './use-toolbar-layout.js';
 import { useShareStatus, useShareSession } from '../../share/share-context.js';
+import { openTerminal } from '../../terminal/terminal-session.js';
 
 /** 文件夹项目（无版本控制）下保留的顶栏项：刷新/打开项目/终端/代码统计/字体/退出。
  *  key 是布局持久化的标识（见 menu/types.ts），改名会丢用户布局。 */
@@ -591,10 +592,22 @@ export function AppHeader(props: {
           onClose={() => setTaskPop(null)}
           onOpenDetail={(id) => {
             setTaskPop(null);
+            const tk = bgTasks.find((x) => x.id === id);
+            // 终端任务：直接恢复终端窗口（记录/输出都在）；终端已关闭则新建实例读回记录
+            if (tk?.kind === 'terminal') {
+              openTerminal();
+              return;
+            }
             setTaskDetailId(id);
           }}
           onRequestCancel={(id) => {
             setTaskPop(null);
+            const tk = bgTasks.find((x) => x.id === id);
+            // 终端任务：取消 = 中断命令（等同 Ctrl+C），无需检出式的二次确认
+            if (tk?.kind === 'terminal') {
+              cancelTask(id);
+              return;
+            }
             setCancelConfirmId(id);
           }}
         />

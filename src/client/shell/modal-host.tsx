@@ -49,6 +49,7 @@ import { ThemePopover } from '../appearance/theme-popover.js';
 import type { MyTheme } from '../shared/theme.js';
 import { FontModal } from '../appearance/font-modal.js';
 import { TerminalModal } from '../terminal/terminal.js';
+import { useTerminalSession, minimizeTerminal, closeTerminal } from '../terminal/terminal-session.js';
 import { OpenModal } from '../repo/open.js';
 import { IconOk } from '../ui/icons.js';
 import { pathAutoWidth, baseName } from '../shared/utils.js';
@@ -140,6 +141,25 @@ export interface ModalHostProps {
     /** 发起推送（后台任务；认证失败重试也走它——每次重试是新任务） */
     pushNow: () => void;
   };
+}
+
+/** 终端宿主：常驻挂载；最小化只隐藏（命令继续），关闭（active=false）才卸载并中断命令 */
+function TerminalHost(props: { repoRoot: string; repoType: string; onChanged: () => void; defaultDir?: string }) {
+  const session = useTerminalSession();
+  if (!session.active) return null;
+  return (
+    <TerminalModal
+      key={session.instance}
+      visible={session.visible}
+      initialDir={session.dir ?? props.defaultDir}
+      initialCommand={session.command}
+      repoRoot={props.repoRoot}
+      repoType={props.repoType}
+      onChanged={props.onChanged}
+      onMinimize={minimizeTerminal}
+      onClose={closeTerminal}
+    />
+  );
 }
 
 export function ModalHost(props: ModalHostProps) {
@@ -319,18 +339,8 @@ export function ModalHost(props: ModalHostProps) {
           onClose={() => setModal(null)}
         />
       )}
-      {modal?.type === 'terminal' && (
-        <TerminalModal
-          initialDir={modal.dir ?? browseDir}
-          initialCommand={modal.run}
-          repoRoot={repo?.root ?? ''}
-          repoType={repo?.type ?? ''}
-          // 命令跑完就刷新（与 branches/tags 弹窗同一套）：终端能改的东西最宽 ——
-          // 分支名 / 工作区 / 索引 / 标签都可能被一条命令改掉
-          onChanged={refreshInfo}
-          onClose={() => setModal(null)}
-        />
-      )}
+      {/* 终端常驻：最小化只隐藏窗口、命令继续；关闭（×）才卸载并中断 */}
+      <TerminalHost repoRoot={repo?.root ?? ''} repoType={repo?.type ?? ''} onChanged={refreshInfo} defaultDir={browseDir} />
 
       {modal?.type === 'practice' && (
         <PracticeRepoDialog

@@ -3,6 +3,7 @@
 import React from 'react';
 import { t } from '../../../../../shared/i18n/index.js';
 import { IconTerminal } from '../../../../ui/icons.js';
+import { openTerminal } from '../../../../terminal/terminal-session.js';
 import type { ToolDef } from '../types.js';
 
 export const terminalTool: ToolDef = {
@@ -14,6 +15,6 @@ export const terminalTool: ToolDef = {
     icon: <IconTerminal />,
     label: t('shell.tool.terminal'),
     title: t('shell.tool.terminalTitle'),
-    onClick: () => c.setModal({ type: 'terminal' }),
+    onClick: () => openTerminal(),
   }),
 };
