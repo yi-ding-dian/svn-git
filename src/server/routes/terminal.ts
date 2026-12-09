@@ -21,6 +21,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { run, runStream } from '../../vcs/exec.js';
 import { sendJson, readBody, type Ctx } from '../http/response.js';
 import { vcsOf, invalidateStatusCache } from '../repo-context.js';
@@ -29,6 +30,11 @@ import { t } from '../../shared/i18n/index.js';
 
 /** 命令超时：10 分钟（原 30 秒，构建/测试脚本常超过；超时只是兜底，长命令随时可 Ctrl+C 中断） */
 const TIMEOUT_MS = 10 * 60_000;
+
+/** 交互式输入会话：sessionId → 写入运行中子进程 stdin 的函数。
+ *  只在流式执行期间存在（命令结束/断开即删）；id 随机，不知道就无法写入。
+ *  用途：脚本问 y/n、read 一行等简单交互（不是 PTY，isatty 类程序仍然跑不了）。 */
+const terminalInputs = new Map<string, (data: string) => void>();
 
 export async function handle(ctx: Ctx): Promise<boolean> {
   const { req, res, p, url } = ctx;
@@ -92,6 +98,23 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     return true;
   }
 
+  // 交互式输入：把一行内容写入正在运行的命令 stdin（流式执行期间由 start 事件下发 sessionId）
+  if (p === '/api/terminal/input' && req.method === 'POST') {
+    const body = await readBody(req);
+    const sessionId = String(body.sessionId ?? '');
+    const text = String(body.text ?? '');
+    const write = sessionId ? terminalInputs.get(sessionId) : undefined;
+    if (!write) {
+      // 命令已结束 / 会话不存在
+      sendJson(res, 400, { error: t('srv.terminalInputGone') });
+      return true;
+    }
+    // 按行输入：补一个换行（脚本的 read 依赖它结束一行）
+    write(text.endsWith('\n') ? text : `${text}\n`);
+    sendJson(res, 200, { ok: true });
+    return true;
+  }
+
   if (p === '/api/terminal/stream' && req.method === 'POST') {
     // 流式执行：NDJSON 逐行推送 stdout/stderr（终端面板实时显示）。
     // 与 /api/terminal/run 同一套边界：命令/cwd 校验、10 分钟超时、断开即杀、输出编码探测。
@@ -119,6 +142,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       'Cache-Control': 'no-cache',
       'X-Accel-Buffering': 'no',
     });
+    /** 本次执行的输入会话 id：start 事件下发给前端，之后用它往 stdin 写内容 */
+    const sessionId = randomUUID();
     const ac = new AbortController();
     res.on('close', () => {
       if (!res.writableEnded) ac.abort();
@@ -158,6 +183,13 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         decode: 'auto',
         timeoutMs: TIMEOUT_MS,
         signal: ac.signal,
+        // 保持 stdin 打开：用户可在面板里输入内容发给运行中的命令（y/n、read 一行等）。
+        // 不是 PTY，isatty 类程序仍然跑不了；命令结束/断开后立刻摘除，写不进去。
+        openStdin: true,
+        onStdinReady: (write) => {
+          terminalInputs.set(sessionId, write);
+          send({ type: 'start', sessionId });
+        },
         env: {
           GIT_TERMINAL_PROMPT: '0',
           GIT_PAGER: 'cat',
@@ -171,12 +203,15 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         },
       });
     } catch (e) {
+      terminalInputs.delete(sessionId);
       // 子进程起不来等：响应头已发送，不能再走 sendJson（会 ERR_HTTP_HEADERS_SENT 把进程带崩）
       send({ type: 'err', text: `${(e as Error).message}\n` });
       send({ type: 'end', ok: false, code: -1 });
       res.end();
       return true;
     }
+    // 命令结束：输入会话作废（之后的写入一律拒绝，避免发到下一个偶然同 id 的会话）
+    terminalInputs.delete(sessionId);
     // 命令可能改了工作区/索引 —— 失效状态缓存（同非流式分支）
     invalidateStatusCache(repo.root);
     // clipped 时补发最终尾部：前端用它覆盖显示，保证"最新结果"可见

@@ -9,7 +9,9 @@ export const term = {
   'term.title': 'Terminal',
   'term.backToRoot': 'Back to root',
   'term.backToRootTitle': 'Switch the working directory back to the repository root (existing records are kept; only later commands are affected)',
-  'term.footHint': 'Any command · Enter to run · ↑↓ history · Tab to complete · Ctrl+C to interrupt',
+  'term.footHint': 'Enter to run · ↑↓ history · Tab to complete · Ctrl+C to interrupt',
+  'term.footHintBusy': 'Send one line of input (e.g. y/n, empty = Enter) · Ctrl+C to interrupt',
+  'term.inputPlaceholder': 'Type a command…',
   // Directory marker in completion candidates
   'term.dirLabel': 'dir',
   // Terminal cd: the panel keeps its own working directory (each server command is a separate process)
@@ -32,7 +34,7 @@ export const term = {
 
   // ---- Empty state ----
   'term.emptyIntro': 'Type a command to run, for example:',
-  'term.emptyGuard': 'Pipes / redirection / chaining are supported; use a system terminal for interactive commands (e.g. git rebase -i).',
+  'term.emptyGuard': 'Pipes / redirection / chaining are supported; while a command runs you can send y/n style input from the box; use a system terminal for fully interactive programs (e.g. git rebase -i, vim).',
   'term.ex.svnInfo': 'Show working copy info',
   'term.ex.svnLog': 'Show the last 10 commits',
   'term.ex.status': 'Show working copy status',
@@ -42,9 +44,14 @@ export const term = {
 
   // ---- Run status / receipt ----
   'term.running': 'Running… {time} elapsed (Ctrl+C to interrupt)',
-  'term.runningInput': 'Running… ({time} elapsed)',
-  'term.doneNoOutput': '✓ Done (no output)',
-  'term.noOutput': '■ Command produced no output',
+  'term.runningInput': 'Type input for the running command, Enter to send',
+  'term.send': 'Send',
+  'term.inputFailed': 'Failed to send input: {msg}',
+  'term.doneNoOutput': '✓ Done (no output), {time} elapsed',
+  'term.noOutput': '■ Command produced no output, {time} elapsed',
+  'term.doneWithElapsed': '✓ Finished, {time} elapsed',
+  'term.failWithElapsed': '■ Failed, {time} elapsed',
+  'term.elapsedSuffix': ' · {time} elapsed',
   'term.noteAborted': 'Interrupted',
   'term.noteTimeout': 'Exceeded 10 minutes; terminated (use a system terminal for long tasks)',
   'term.outputTruncated': '… (output too long: {n} characters omitted in the middle) …',

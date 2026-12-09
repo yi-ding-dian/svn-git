@@ -163,6 +163,10 @@ export const postOps = {
       body: JSON.stringify({ cmd, dir }),
       signal,
     }),
+  /** 把一行内容发送给**正在运行**的命令 stdin（sessionId 来自流式执行的 start 事件）。
+   *  只适用于问 y/n、read 一行这类简单交互（不是 PTY）。 */
+  terminalInput: (sessionId: string, text: string) =>
+    api<{ ok: boolean }>('/api/terminal/input', json({ sessionId, text })),
   tag: (action: 'create' | 'delete', name: string) => api<VcsResult>('/api/tag', json({ action, name })),
   stash: (action: 'push' | 'pop' | 'drop', message = '', index = 0, paths?: string[]) =>
     api<VcsResult>('/api/stash', json({ action, message, index, paths })),

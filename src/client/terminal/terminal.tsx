@@ -1,8 +1,9 @@
 /** 终端弹窗：在仓库工作目录下执行命令的快捷通道（任意命令，shell 执行）。
  *
  *  **后端**（routes/terminal.ts）：shell: true（管道 / 重定向 / 串联都支持），
- *  10 分钟超时，前端断开即杀进程组；流式接口逐行推送输出。交互式命令（非 TTY）跑不了，
- *  需要 `git rebase -i` 这类请用系统终端。
+ *  10 分钟超时，前端断开即杀进程组；流式接口逐行推送输出。不是 PTY：
+ *  完整的交互式程序（vim、git rebase -i）跑不了，请用系统终端；
+ *  但执行中可以在输入框把 y/n、read 一行等内容发给命令 stdin（管道转发，非 TTY）。
  *
  *  交互：
  *   - Enter 执行；↑↓ 翻历史（localStorage 持久化）；Tab 补全（命令/子命令/路径）
@@ -138,6 +139,10 @@ interface Entry {
   rejected?: boolean;
   /** 正在执行：输出还在实时追加（结束时置回 false） */
   running?: boolean;
+  /** 本条命令的总耗时（毫秒）：结束时回填，记录里显示「执行完成，耗时 m:ss」 */
+  elapsedMs?: number;
+  /** 执行期间用户发送给命令 stdin 的内容（管道没有 TTY 回显，这里补一条 `→ 内容`） */
+  inputs?: string[];
 }
 
 const HIST_KEY = 'svngit-term-history';
@@ -280,6 +285,10 @@ export function TerminalModal(props: {
   const [cfm, setCfm] = useState<{ cmd: string; reason: string; changed: number } | null>(null);
   const [cmdPreview, setCmdPreview] = useState(false); // 底部命令预览条（显示将执行的完整命令）
   const abortRef = useRef<AbortController | null>(null);
+  /** 当前执行的输入会话 id（流式 start 事件下发）：执行中把输入框内容发到该命令的 stdin */
+  const sessionRef = useRef<string | null>(null);
+  /** 发送输入失败提示（显示在输入行下方；成功或下一次输入清除） */
+  const [sendErr, setSendErr] = useState('');
   const outRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -337,6 +346,10 @@ export function TerminalModal(props: {
 
   const runCmd = async (cmd: string) => {
     setBusy(true);
+    /** 本条的起始时间：结束时算总耗时（远程共享执行脚本时，用户需要看到"跑完了、用了多久"） */
+    const startedAt = Date.now();
+    // 上一条的输入会话作废：新命令的 sessionId 由 start 事件下发
+    sessionRef.current = null;
     const ac = new AbortController();
     abortRef.current = ac;
     // 先插一条"运行中"记录，输出边收边追加（结束时补齐退出状态并落盘）
@@ -365,7 +378,7 @@ export function TerminalModal(props: {
         const last = prev[prev.length - 1]!;
         if (!last.running) return prev;
         const next = [...prev];
-        next[next.length - 1] = { ...last, ...patch, running: false, stdout: clip(out), stderr: clip(errText) };
+        next[next.length - 1] = { ...last, ...patch, elapsedMs: Date.now() - startedAt, running: false, stdout: clip(out), stderr: clip(errText) };
         try {
           sessionStorage.setItem(ENTRIES_KEY, JSON.stringify(next.slice(-ENTRIES_MAX)));
         } catch {
@@ -418,6 +431,9 @@ export function TerminalModal(props: {
           } else if (ev.type === 'err') {
             errText += String(ev.text ?? '');
             flush();
+          } else if (ev.type === 'start') {
+            // 命令已就绪：记下输入会话 id（执行中 Enter 用它把内容写进命令 stdin）
+            sessionRef.current = String(ev.sessionId ?? '');
           } else if (ev.type === 'end') {
             end = ev as EndEvent;
             // 推送被截断：服务端补发了真正的最后一段输出，用它覆盖（保证看到最新结果）
@@ -443,6 +459,7 @@ export function TerminalModal(props: {
       finish({ ok: false, note: ac.signal.aborted ? t('term.noteAborted') : (e as Error).message });
       props.onChanged?.(); // 中断同样可能改了一半（如 git 改完文件才被 Ctrl+C）：不能还显示旧状态
     } finally {
+      sessionRef.current = null; // 命令结束：不再接受输入
       setBusy(false);
       abortRef.current = null;
       inputRef.current?.focus();
@@ -546,9 +563,48 @@ export function TerminalModal(props: {
     pushEntry({ cmd: display, dir: targetRel, stdout: '', stderr: '', ok: true, note: t('term.cdChanged', { path: pathOf(targetRel) }) });
   };
 
+  /** 执行中把输入框内容发给运行中的命令 stdin（方案 B：管道转发，不是 PTY；
+   *  脚本问 y/n、read 一行可用，isatty 类程序仍然跑不了）。 */
+  const sendInput = async () => {
+    const sid = sessionRef.current;
+    if (!sid) return;
+    const text = input;
+    setInput('');
+    setHIdx(-1);
+    setComp(null);
+    setSendErr('');
+    try {
+      await post.terminalInput(sid, text);
+      // 管道没有 TTY 回显：记录里补一条 `→ 内容`，用户看得到自己发了什么。
+      // 不检查 running：命令可能在输入后瞬间结束（read 收到内容就退出），
+      // 这时 finish 可能已经先落地——仍然要把这条输入挂到刚才那条记录上。
+      setEntries((prev) => {
+        if (!prev.length) return prev;
+        const next = [...prev];
+        const last = next[next.length - 1]!;
+        next[next.length - 1] = { ...last, inputs: [...(last.inputs ?? []), text || '⏎'] };
+        // 立即持久化：命令可能在同一次输入后瞬间结束，finish 的写入可能早于这次回显
+        // （刷新页面后就会丢最后一条 → 实测试出来的）
+        try {
+          sessionStorage.setItem(ENTRIES_KEY, JSON.stringify(next.slice(-ENTRIES_MAX)));
+        } catch {
+          /* 配额满等：不致命 */
+        }
+        return next;
+      });
+    } catch (e) {
+      setSendErr(t('term.inputFailed', { msg: (e as Error).message }));
+    }
+  };
+
   const submit = () => {
+    // 执行中：Enter = 把这一行发给运行中的命令（而不是排队执行新命令）
+    if (busy) {
+      void sendInput();
+      return;
+    }
     const cmd = input.trim();
-    if (!cmd || busy) return;
+    if (!cmd) return;
     saveHistory(cmd);
     setInput('');
     setHIdx(-1);
@@ -668,6 +724,8 @@ export function TerminalModal(props: {
     if (e.key === 'Tab') {
       // 输入框里的 Tab 默认切焦点，必须拦下
       e.preventDefault();
+      // 执行中输入的是要发给命令的内容：不弹补全（补全的是"下一条命令"的词，不是 stdin 内容）
+      if (busy) return;
       void runCompletion();
       return;
     }
@@ -681,7 +739,8 @@ export function TerminalModal(props: {
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (!history.length) return;
+      // 执行中在给命令输入内容：不翻命令历史，免得把要发送的内容冲掉
+      if (busy || !history.length) return;
       const i = Math.min(hIdx + 1, history.length - 1);
       setHIdx(i);
       setInput(history[i]!);
@@ -689,6 +748,7 @@ export function TerminalModal(props: {
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      if (busy) return;
       if (hIdx <= 0) {
         setHIdx(-1);
         setInput('');
@@ -735,8 +795,8 @@ export function TerminalModal(props: {
         foot={
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
             <span className="dim small">
-              {/* 只支持 git / svn · Enter 执行 · ↑↓ 历史 · Ctrl+C 中断 */}
-              {t('term.footHint')}
+              {/* 空闲：快捷操作；执行中：说明可发送一行输入（复杂交互仍要用系统终端） */}
+              {t(busy ? 'term.footHintBusy' : 'term.footHint')}
             </span>
             <span style={{ display: 'flex', gap: 8 }}>
               {entries.length > 0 && (
@@ -790,7 +850,9 @@ export function TerminalModal(props: {
               <div>{t('term.emptyGuard')}</div>
             </div>
           )}
-          {entries.map((e, i) => (
+          {entries.map((e, i) => {
+            const time = fmtElapsed(Math.round((e.elapsedMs ?? 0) / 1000));
+            return (
             <div key={i} style={{ marginBottom: 10 }}>
               {/* 前缀**始终显示**（仓库名 [相对路径]，与标题栏一致）——用户要求根目录也显出来，
                   否则记录里只有相对路径、看不出是哪个仓库的；
@@ -812,17 +874,33 @@ export function TerminalModal(props: {
                 </div>
               )}
               {e.stderr.trim() && <div style={{ color: 'var(--err)' }}>{renderAnsi(e.stderr.replace(/\n$/, ''))}</div>}
-              {e.note && <div style={{ color: e.rejected ? 'var(--dim)' : 'var(--warn)' }}>■ {e.note}</div>}
-              {/* 成功但没输出的命令（如 git branch -m）也要给个回执，否则用户不知道成没成。
+              {/* 执行期间用户发给命令 stdin 的内容（管道没有回显，这里补上「→ 内容」） */}
+              {e.inputs?.map((x, k) => (
+                <div key={k} style={{ color: 'var(--accent)' }}>→ {x}</div>
+              ))}
+              {e.note && (
+                <div style={{ color: e.rejected ? 'var(--dim)' : 'var(--warn)' }}>
+                  ■ {e.note}
+                  {/* 原因后面带上总耗时（如「已中断 · 耗时 2:13」） */}
+                  {e.elapsedMs != null && <span style={{ color: 'var(--dim)' }}>{t('term.elapsedSuffix', { time })}</span>}
+                </div>
+              )}
+              {/* 完成回执：**无论有没有输出**都给一行「✓ 执行完成，耗时 m:ss」。
+                  原来有输出时什么都不显示——远程共享执行脚本后，用户要确认"跑完了、用了多久"（用户实报）。
                   运行中的记录不出回执（输出还会继续追加，末尾有"执行中"提示） */}
-              {!e.note && !e.running && !e.stdout.trim() && !e.stderr.trim() && (
+              {!e.note && !e.running && e.elapsedMs != null && (
                 <div style={{ color: e.ok ? 'var(--ok)' : 'var(--warn)' }}>
-                  {/* ✓ 完成（无输出） / ■ 命令没有输出 */}
-                  {e.ok ? t('term.doneNoOutput') : t('term.noOutput')}
+                  {!e.ok
+                    ? // 失败：统一给「执行失败」，不区分有没有输出（无输出时"命令没有输出"不够直接）
+                      t('term.failWithElapsed', { time })
+                    : e.stdout.trim() || e.stderr.trim()
+                      ? t('term.doneWithElapsed', { time })
+                      : t('term.doneNoOutput', { time })}
                 </div>
               )}
             </div>
-          ))}
+            );
+          })}
           {/* 执行中… 已用 {time}（Ctrl+C 可中断） */}
           {busy && <div className="dim">{t('term.running', { time: fmtElapsed(elapsed) })}</div>}
         </div>
@@ -856,8 +934,8 @@ export function TerminalModal(props: {
             type="text"
             className="mono"
             style={{ flex: 1 }}
-            placeholder={busy ? t('term.runningInput', { time: fmtElapsed(elapsed) }) : isSvn ? 'svn info' : 'git log --oneline -10'}
-            disabled={busy}
+            placeholder={busy ? t('term.runningInput', { time: fmtElapsed(elapsed) }) : t('term.inputPlaceholder')}
+            // 执行中**不禁用**：输入框用来把内容发给运行中的命令（Enter 发送，不是排队执行新命令）
             value={input}
             onChange={(e) => {
               setInput(e.target.value);
@@ -871,13 +949,18 @@ export function TerminalModal(props: {
               setComp(null); // 点浮层项已 preventDefault 阻止 blur，这里关掉是安全的
             }}
           />
-          <button className="primary" disabled={busy || !input.trim()} onClick={submit}>
-            {/* 执行 */}
-            {t('term.run')}
+          <button className="primary" disabled={!busy && !input.trim()} onClick={submit}>
+            {/* 执行 / 发送（执行中输入框内容发给运行中的命令） */}
+            {busy ? t('term.send') : t('term.run')}
           </button>
         </div>
+        {sendErr && (
+          <div className="small" style={{ color: 'var(--err)', marginTop: 6 }}>
+            {sendErr}
+          </div>
+        )}
         {/* 命令预览（教学/透明层，与工具栏确认框的 confirmCmd 同一思路）：让人看清"回车后会真正执行什么" */}
-        {cmdPreview && input.trim() && (
+        {cmdPreview && !busy && input.trim() && (
           <div className="dim small mono" style={{ marginTop: 6 }}>
             {/* 将执行： */}
             {t('term.preview')}

@@ -60,6 +60,12 @@ export interface RunOptions {
   cwd?: string;
   /** 写入 stdin 的数据（如密码），写后关闭 */
   stdinData?: string;
+  /** 保持 stdin 打开：执行期间可通过 onStdinReady 拿到的写入函数继续发送内容
+   *  （终端面板的交互式输入：脚本问 y/n、read 一行等）。默认 false——写完/无数据立即关闭，
+   *  免得等输入的命令一直挂到超时。 */
+  openStdin?: boolean;
+  /** openStdin 时在子进程就绪后回调写入函数；进程已退出/管道关闭时写入被忽略 */
+  onStdinReady?: (write: (data: string) => void) => void;
   timeoutMs?: number;
   /** 输出上限，默认 64MB */
   maxBuffer?: number;
@@ -239,8 +245,23 @@ export function runStream(cmd: string, args: string[], opts: StreamRunOptions): 
       });
       child.stdin.write(opts.stdinData);
       child.stdin.end();
-    } else {
+    } else if (!opts.openStdin) {
       child.stdin.end();
+    }
+    if (opts.openStdin && opts.onStdinReady) {
+      // 进程提前退出/管道关闭时写入会报 EPIPE：吞掉，由 close 事件收尾
+      child.stdin.on('error', () => {
+        /* 子进程已退出：忽略 */
+      });
+      opts.onStdinReady((data) => {
+        if (child.stdin.writable) {
+          try {
+            child.stdin.write(data);
+          } catch {
+            /* 已关闭：忽略 */
+          }
+        }
+      });
     }
   });
 }
@@ -362,8 +383,23 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
       });
       child.stdin.write(opts.stdinData);
       child.stdin.end();
-    } else {
+    } else if (!opts.openStdin) {
       child.stdin.end();
+    }
+    if (opts.openStdin && opts.onStdinReady) {
+      // 进程提前退出/管道关闭时写入会报 EPIPE：吞掉，由 close 事件收尾
+      child.stdin.on('error', () => {
+        /* 子进程已退出：忽略 */
+      });
+      opts.onStdinReady((data) => {
+        if (child.stdin.writable) {
+          try {
+            child.stdin.write(data);
+          } catch {
+            /* 已关闭：忽略 */
+          }
+        }
+      });
     }
   });
 }

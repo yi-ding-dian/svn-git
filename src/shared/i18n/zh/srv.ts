@@ -195,6 +195,7 @@ export const srv = {
 
   // ---- 终端（terminal.ts）----
   'srv.emptyCommand': '命令为空',
+  'srv.terminalInputGone': '命令已经结束，输入没有发送',
   'srv.invalidCwd': '执行目录无效（不存在或超出仓库范围）',
 
   // ---- 上传 / 复制（upload.ts）----

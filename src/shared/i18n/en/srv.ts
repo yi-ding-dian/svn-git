@@ -181,6 +181,7 @@ export const srv = {
 
   // ---- 终端（terminal.ts）----
   'srv.emptyCommand': 'Command is empty',
+  'srv.terminalInputGone': 'The command has already finished; input was not sent',
   'srv.invalidCwd': 'Invalid working directory (does not exist or is outside the repository)',
 
   // ---- 上传 / 复制（upload.ts）----

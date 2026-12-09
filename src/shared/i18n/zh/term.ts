@@ -9,7 +9,10 @@ export const term = {
   'term.title': '终端',
   'term.backToRoot': '回根目录',
   'term.backToRootTitle': '把执行目录切回仓库根（已经跑过的记录保留，只影响后面的命令）',
-  'term.footHint': '支持任意命令 · Enter 执行 · ↑↓ 历史 · Tab 补全 · Ctrl+C 中断',
+  'term.footHint': 'Enter 执行 · ↑↓ 历史 · Tab 补全 · Ctrl+C 中断',
+  // 执行中：只支持按行读取的脚本（y/n、read 一行）；方向键/全屏程序仍要用系统终端
+  'term.footHintBusy': '可发送一行输入（如 y/n，空行=回车）· Ctrl+C 中断',
+  'term.inputPlaceholder': '输入命令…',
   // 补全候选里的目录标记
   'term.dirLabel': '目录',
   // 终端 cd：面板自己维护工作目录（服务端每条命令是独立子进程）
@@ -35,7 +38,7 @@ export const term = {
 
   // ---- 空态说明（本次会话还没跑过命令时）----
   'term.emptyIntro': '输入要执行的命令，例如：',
-  'term.emptyGuard': '支持管道 / 重定向 / 串联；需要交互的命令（如 git rebase -i）请用系统终端。',
+  'term.emptyGuard': '支持管道 / 重定向 / 串联；执行中可在输入框发送 y/n 等内容给命令；需要完整交互的程序（如 git rebase -i、vim）请用系统终端。',
   // 空态示例列表：左列命令（原样显示，不翻）、右列说明。「git 重命名分支」那条的命令含中文占位
   // 「旧名 新名」（用户要照着换成自己的分支名），整条按文案处理，故单独成 key
   'term.ex.svnInfo': '看工作副本信息',
@@ -47,10 +50,16 @@ export const term = {
   'term.ex.gitRename': '重命名分支',
 
   // ---- 执行状态 / 回执 ----
-  'term.running': '执行中… 已用 {time}（Ctrl+C 可中断）',
-  'term.runningInput': '执行中…（已用 {time}）',
-  'term.doneNoOutput': '✓ 完成（无输出）',
-  'term.noOutput': '■ 命令没有输出',
+  'term.running': '执行中… 已用 {time}（Ctrl+C 中断）',
+  'term.runningInput': '输入要发送给命令的内容，Enter 发送',
+  'term.send': '发送',
+  'term.inputFailed': '输入发送失败：{msg}',
+  'term.doneNoOutput': '✓ 完成（无输出），耗时 {time}',
+  'term.noOutput': '■ 命令没有输出，耗时 {time}',
+  // 有输出时的完成回执（远程共享执行脚本后，用户要确认"跑完了、用了多久"）
+  'term.doneWithElapsed': '✓ 执行完成，耗时 {time}',
+  'term.failWithElapsed': '■ 执行失败，耗时 {time}',
+  'term.elapsedSuffix': ' · 耗时 {time}',
   // 被护栏拒绝（已中断 / 超时）时记在命令下方的补充说明
   'term.noteAborted': '已中断',
   'term.noteTimeout': '超过 10 分钟，已终止（长任务可用系统终端，或在确认不会卡住时重试）',
