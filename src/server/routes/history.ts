@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { isBinaryFile, inRepoRoot, realpathSafe } from '../path-safety.js';
 import { sendJson, type Ctx } from '../http/response.js';
-import { getStatusCached, currentScopes, vcsOf, repoInfo, START_DIR, INSTANCE_ID, fullStatusValid, setFullStatus, setFullIgnored } from '../repo-context.js';
+import { getStatusCached, vcsOf, repoInfo, START_DIR, INSTANCE_ID, fullStatusValid, setFullStatus, setFullIgnored } from '../repo-context.js';
+import { currentScope } from '../viewer-context.js';
 import { run } from '../../vcs/exec.js';
 import type { RepoInfo } from '../../vcs/types.js';
 import { detectVcsOverlap } from '../../vcs/detect.js';
@@ -51,7 +52,7 @@ async function statusOfDir(
  *  前端据此显示「完整扫描当前范围」横幅。 */
 function statusIncompleteOf(repo: RepoInfo, vcs: { isHugeWc?: () => boolean }): boolean {
   return (
-    (currentScopes.get(repo.root) ?? '') === '' && (vcs.isHugeWc?.() ?? false) && !fullStatusValid(repo)
+    (currentScope(repo.root) === '') && (vcs.isHugeWc?.() ?? false) && !fullStatusValid(repo)
   );
 }
 
@@ -170,7 +171,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           revOrBranch: rev,
           startDir: START_DIR,
           // 当前操作范围(相对仓库根,大仓库子项目场景):浏览起点 + 状态扫描范围
-          startRel: currentScopes.get(repo.root) ?? '',
+          startRel: currentScope(repo.root),
           home: os.homedir(),
           version,
           buildDate,
@@ -209,7 +210,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         // 同步执行（确认框已写明期间界面可能短暂无响应）；结果缓存 5 分钟，
         // 期间列目录/轮询/提交列表都优先用它，不会被浅扫描重新冲掉。
         const { vcs, repo } = vcsOf();
-        const scope = currentScopes.get(repo.root) ?? '';
+        const scope = currentScope(repo.root);
         const key = `${repo.root}::${scope}`;
         const t0 = Date.now();
         let task = fullScanInflight.get(key);

@@ -1,6 +1,7 @@
 /** 仓库上下文与状态：当前仓库检测、Vcs 实例单例、状态缓存、写操作统一收口。
  *
- *  **单例唯一性**：vcsInstances / statusCache / currentScopes 都只在本模块存在一份，
+ *  **单例唯一性**：vcsInstances / statusCache / fullStatusCache 都只在本模块存在一份，
+ *  （「当前项目 + 操作范围」已按浏览器会话隔离，见 viewer-context.ts）
  *  所有调用方必须从本模块导入，否则 preflight/remote/status 缓存会分裂成多份。
  */
 import { detectRepoOrDir } from '../vcs/detect.js';
@@ -11,12 +12,15 @@ import type { Ctx } from './http/response.js';
 import { sendJson } from './http/response.js';
 import { MSG_UNSUPPORTED_OP, authErrorOf } from './errors.js';
 import { t } from '../shared/i18n/index.js';
+import { currentScope, currentViewerId, viewerRepo } from './viewer-context.js';
 
 /** 启动目录（Electron 传入） */
 export const  START_DIR = process.env.SVNGIT_DIR ?? process.cwd();
 
 export function  repoInfo(): RepoInfo | null {
-  const dir = process.env.SVNGIT_REPO_DIR ?? START_DIR;
+  // 当前浏览器会话选中的项目（团队共享时各人独立）；没选过 / 非请求上下文回退启动默认
+  const sessionRoot = viewerRepo(currentViewerId())?.root;
+  const dir = sessionRoot ?? process.env.SVNGIT_REPO_DIR ?? START_DIR;
   // 版本库优先；普通目录也允许作为「文件夹项目」打开（type='dir'，没有版本控制）
   const first = detectRepoOrDir(dir);
   if (first) return first;
@@ -53,8 +57,8 @@ export const  statusCache = new Map<string, { time: number; items: unknown[] }>(
 
 export const  STATUS_TTL = 30_000;
 
-// 当前操作范围：大仓库中打开的子项目(相对仓库根路径)。状态扫描限定在该范围内,避免全仓库扫描卡顿
-export const  currentScopes = new Map<string, string>();
+// 当前操作范围已迁移到按浏览器会话保存（见 viewer-context.ts 的 currentScope）：
+// 团队共享时各人打开的“当前项目/子项目”互不影响。
 
 /** 「完整扫描」结果（用户主动触发，按 root::scope）：超大工作副本平时走浅扫描，
  *  角标不含子目录内部变更；用户点「完整扫描」后，完整结果在 TTL 内**优先**返回
@@ -64,7 +68,7 @@ export const FULL_STATUS_TTL = 300_000;
 export const fullStatusCache = new Map<string, { time: number; items: unknown[] }>();
 
 function fullStatusKey(repo: RepoInfo): string {
-  return `${repo.root}::${currentScopes.get(repo.root) ?? ''}`;
+  return `${repo.root}::${currentScope(repo.root)}`;
 }
 
 /** 有效（未过期）的完整扫描结果；null = 没有/已过期 */
@@ -127,7 +131,7 @@ export async function getStatusCached(repo: RepoInfo, force = false, rel?: strin
   // 不能在缓存有效期内又被 huge 浅扫描（或 30s 状态缓存）覆盖回去。
   const full = fullStatusItems(repo);
   if (full) return full;
-  const scope = currentScopes.get(repo.root) ?? '';
+  const scope = currentScope(repo.root);
   const { vcs } = vcsOf();
   // 已降级的大仓库：按「当前浏览目录」查（svn status -N 只列直接子项，毫秒级）。
   // 小仓库不这么做——原来返回整个操作范围的状态，/api/fs 要用它判断"祖先是否未版本化"，

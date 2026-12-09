@@ -5,7 +5,8 @@ import path from 'node:path';
 import { run } from '../../vcs/exec.js';
 import { platform } from '../../platform/index.js';
 import { sendJson, readBody } from '../http/response.js';
-import { vcsOf, runVcs, currentScopes } from '../repo-context.js';
+import { vcsOf, runVcs } from '../repo-context.js';
+import { currentScope } from '../viewer-context.js';
 import { inRepoRoot, isBinaryFile } from '../path-safety.js';
 import { readTextFile, writeTextKeepEncoding } from '../text-file.js';
 import { MSG_PATH_OUT_OF_BOUNDS, MSG_OUT_OF_SCOPE } from '../errors.js';
@@ -141,7 +142,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         // 提交/推送前检查：服务器版本对比 + 行级冲突检测 + 锁定
         const { vcs, repo } = vcsOf();
         // 打开的是子项目时只检查该范围（大工作副本避免全仓库 status -u）
-        const r = await vcs.preflight(currentScopes.get(repo.root) || undefined);
+        const r = await vcs.preflight(currentScope(repo.root) || undefined);
         // 行级冲突：对每个风险文件对比 对方改动行 ∩ 我的改动行
         const clash: { path: string; lines: number[] }[] = [];
         const branch = repo.type === 'git' ? await vcs.branch?.() : '';

@@ -7,7 +7,8 @@ import { compareName } from '../../../shared/types.js';
 import { run } from '../../../vcs/exec.js';
 import { inRepoRoot, realpathSafe } from '../../path-safety.js';
 import { sendJson, type Ctx } from '../../http/response.js';
-import { currentScopes, fullIgnoredSet, fullStatusItems, fullStatusValid, getStatusCached, vcsOf } from '../../repo-context.js';
+import { fullIgnoredSet, fullStatusItems, fullStatusValid, getStatusCached, vcsOf } from '../../repo-context.js';
+import { currentScope } from '../../viewer-context.js';
 import { MSG_OUT_OF_SCOPE } from '../../errors.js';
 import { CODES_ORDER, CODE_RANK } from '../../../vcs/status-codes.js';
 import { t } from '../../../shared/i18n/index.js';
@@ -376,7 +377,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       ...(dirSelf ? { dirSelf } : {}),
       // 超大工作副本且没有完整扫描：角标可能不含子目录内部变更（前端显示「完整扫描」横幅）。
       // 只在打开仓库根（scope 为空）时提示——子项目/子目录的 status 已按路径全量，角标是完整的。
-      ...((currentScopes.get(repo.root) ?? '') === '' && (vcs.isHugeWc?.() ?? false) && !fullStatusValid(repo)
+      ...((currentScope(repo.root) === '') && (vcs.isHugeWc?.() ?? false) && !fullStatusValid(repo)
         ? { statusIncomplete: true }
         : {}),
     });
@@ -565,7 +566,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           // 限定到**当前操作范围**（打开子项目时的 scope）：整仓 `--no-ignore` 在大工作副本上
           // 要把全库扫一遍（实测同事的 CWBS-SCA：目录加载 7 秒，主因就是这条），而忽略集合只需要
           // 覆盖当前浏览目录及其子目录/祖先链。浏览目录在范围外（理论上不会）时退回全量，不误标。
-          const scope = currentScopes.get(repo.root) ?? '';
+          const scope = currentScope(repo.root);
           const args = ['status', '--no-ignore'];
           if (scope && (rel === scope || rel.startsWith(scope + '/'))) args.push(scope);
           const r = await run('svn', args, { cwd: repo.root, timeoutMs: 120_000 });
@@ -827,7 +828,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       treeConflicts,
       // 超大工作副本且没有完整扫描：角标/忽略标记可能不完整（前端显示「完整扫描」横幅）。
       // 只在打开仓库根（scope 为空）时提示——子项目/子目录的 status 已按路径全量，角标是完整的。
-      ...((currentScopes.get(repo.root) ?? '') === '' && (vcs.isHugeWc?.() ?? false) && !fullStatusValid(repo)
+      ...((currentScope(repo.root) === '') && (vcs.isHugeWc?.() ?? false) && !fullStatusValid(repo)
         ? { statusIncomplete: true }
         : {}),
     });

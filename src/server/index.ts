@@ -15,6 +15,7 @@ import { enforceApiAccess } from './http/security.js';
 import { serveStatic } from './http/static.js';
 import { dispatch } from './router.js';
 import { listenServer, type ServerHandle } from './boot.js';
+import { runWithViewer, viewerIdForRequest } from './viewer-context.js';
 
 // 系统目录选择器（Electron dialog 注入；纯 node 为 null）：
 // 宿主实现随 /api/pick-dir 端点迁至 routes/host.ts，此处 re-export 保持 server.js 导出语义
@@ -32,22 +33,30 @@ export function startServer(): Promise<ServerHandle> {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const p = url.pathname;
 
-    try {
-      // ---------- API 前置门禁（CSRF / 共享访问） ----------
-      if (!enforceApiAccess(req, res, p)) return;
+    const handle = async () => {
+      try {
+        // ---------- API 前置门禁（CSRF / 共享访问） ----------
+        if (!enforceApiAccess(req, res, p)) return;
 
-      // ---------- API 分发 ----------
-      if (await dispatch({ req, res, url, p })) return;
+        // ---------- API 分发 ----------
+        if (await dispatch({ req, res, url, p })) return;
 
-      // ---------- 静态文件 ----------
-      serveStatic(res, p);
-    } catch (err) {
-      const e = err as Error;
-      // 500 必须留痕：响应体只回 message，服务端不记日志的话线上问题无从排查
-      console.error(`[500] ${req.method} ${p} -> ${e.message}`, e.stack ?? '');
-      const auth = isAuthError(e);
-      sendJson(res, 500, { error: e.message, authError: auth });
-    }
+        // ---------- 静态文件 ----------
+        serveStatic(res, p);
+      } catch (err) {
+        const e = err as Error;
+        // 500 必须留痕：响应体只回 message，服务端不记日志的话线上问题无从排查
+        console.error(`[500] ${req.method} ${p} -> ${e.message}`, e.stack ?? '');
+        const auth = isAuthError(e);
+        sendJson(res, 500, { error: e.message, authError: auth });
+      }
+    };
+
+    // 团队共享：把「当前项目」按浏览器会话隔离——整个异步处理链都绑定到该会话，
+    // repoInfo()/vcsOf() 等无参调用自动取本会话的项目（详见 viewer-context.ts）
+    const viewerId = viewerIdForRequest(req);
+    if (viewerId) await runWithViewer(viewerId, handle);
+    else await handle();
   });
 
   return listenServer(server);

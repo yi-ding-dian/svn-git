@@ -6,7 +6,7 @@ import path from 'node:path';
 import { detectRepoOrDir, detectVcsOverlap } from '../../vcs/detect.js';
 import { probeProjectCached } from '../../vcs/probe.js';
 import { sendJson, readBody, type Ctx } from '../http/response.js';
-import { currentScopes } from '../repo-context.js';
+import { currentScope, currentViewerId, LOCAL_VIEWER, setViewerRepo } from '../viewer-context.js';
 import {
   addHistory,
   loadHistory,
@@ -38,10 +38,11 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           sendJson(res, 400, { error: t('srv.notWc', { dir }) });
           return true;
         }
-        process.env.SVNGIT_REPO_DIR = r.root;
         // 记录操作范围：打开的目录相对仓库根(子项目);打开根目录则为空(全仓库)
         const scope = dir === r.root ? '' : path.relative(r.root, dir);
-        currentScopes.set(r.root, scope);
+        // **只切换当前浏览器会话的项目**：团队共享时，其它在线用户的当前项目不受影响。
+        // 不再改 process.env.SVNGIT_REPO_DIR —— 那是进程全局的，会被所有新会话继承。
+        setViewerRepo(currentViewerId() ?? LOCAL_VIEWER, r.root, scope);
         // 最近项目同时记住操作范围：下次从侧栏点开直接回到子项目，不用重新逐级选择
         addHistory({ path: r.root, type: r.type, scope: scope || undefined });
         // .git / .svn 并存（同目录或嵌套）：让前端打开后弹窗提醒核实（每次打开都提示）
@@ -55,7 +56,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           const rawType = String(body.type ?? '');
           // 保留真实类型（dir = 文件夹项目），未知值按 svn 兜底
           const ht = rawType === 'git' || rawType === 'dir' ? rawType : 'svn';
-          if (hp) addHistory({ path: hp, type: ht, scope: currentScopes.get(hp) || undefined });
+          if (hp) addHistory({ path: hp, type: ht, scope: currentScope(hp) || undefined });
           sendJson(res, 200, { ok: true });
           return true;
         }
