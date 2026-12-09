@@ -88,6 +88,8 @@ export const shell = {
   'shell.tool.refreshTitle': 'Rescan local status (offline)',
   'shell.tool.exit': 'Exit',
   'shell.tool.exitTitle': 'Stop the service and quit the app (asks for confirmation)',
+  'shell.tool.leaveShared': 'Leave',
+  'shell.tool.leaveSharedTitle': 'End this shared session and free the slot',
   'shell.tool.open': 'Open Project',
   'shell.tool.create': 'New Repository',
   'shell.tool.get': 'Get Repository',
@@ -457,4 +459,17 @@ export const shell = {
   'shell.commit.confirmStaged': '{n} of them will commit only the selected partial changes',
   'shell.commit.confirmBtn': 'Commit',
   'shell.commit.backBtn': 'Back to Edit',
+
+  // ---- Remote access: resource usage of the app's environment (header) ----
+  'shell.sysStats.cpu': 'CPU {p}%',
+  'shell.sysStats.mem': 'Memory {p}%',
+  'shell.sysStats.memWithSize': 'Memory {p}% ({used} / {total})',
+  'shell.sysStats.tipCpu': 'CPU {cores} cores',
+  'shell.sysStats.tipModel': 'Model {model}',
+  'shell.sysStats.tipLoad': 'Load {a} / {b} / {c}',
+  'shell.sysStats.tipMem': 'Memory {used} / {total}',
+  'shell.sysStats.noteWsl': 'WSL VM (limits set by .wslconfig)',
+  'shell.sysStats.noteHost': 'Resource limits are assigned by the system',
+  // ---- CPU high-load notice (every online viewer) ----
+  'shell.sysLoad.banner': '⚠ CPU usage is at {p}% (high load); builds and terminal commands may be slow',
 };

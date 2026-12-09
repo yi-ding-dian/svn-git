@@ -52,6 +52,7 @@ export type {
 } from './api/release.js';
 
 import { getShare } from './api/share.js';
+import { getSystem } from './api/system.js';
 import { getFilesystem } from './api/filesystem.js';
 import { getHistory } from './api/history.js';
 import { getOps } from './api/ops.js';
@@ -66,6 +67,7 @@ import { postRelease } from './api/release.js';
 
 export const get = {
   ...getShare,
+  ...getSystem,
   ...getFilesystem,
   ...getHistory,
   ...getOps,

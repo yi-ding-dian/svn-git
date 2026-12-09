@@ -48,4 +48,9 @@ export const share = {
   'share.allowRemoteTerminalHint': '高风险：终端可执行任意命令（含管道/重定向）。开启后，白名单内的访问者能在本机执行命令，等于掌握本机控制权；仅在同一局域网可信环境使用。',
   'share.allowRemoteTerminalWarn': '⚠ 已允许远程执行任意命令：请确认所有可访问的电脑都可信。',
   'share.remoteTerminalDenied': '远程终端未开启（需要在共享设置中开启「允许远程执行终端命令」，且共享模式为可写）',
+  // ---- 远程访问者主动离开 ----
+  'share.leftTitle': '已退出共享访问',
+  'share.leftMsg': '在线名额已释放，可以关闭此标签页。',
+  'share.leftHint': '刷新页面或点击下方按钮可重新进入',
+  'share.leftReenter': '重新进入',
 };

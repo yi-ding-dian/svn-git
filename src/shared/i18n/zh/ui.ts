@@ -27,6 +27,7 @@ export const ui = {
 
   // ---- 通用弹窗（InfoModal / ConfirmModal）----
   'ui.modal.gotIt': '知道了',
+  'ui.close': '关闭',
   'ui.modal.confirm': '确认',
 
   // ---- 命令预览（CommandPreview）----

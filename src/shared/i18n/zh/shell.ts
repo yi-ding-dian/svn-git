@@ -90,6 +90,8 @@ export const shell = {
   'shell.tool.refreshTitle': '重新扫描本地状态（不联网）',
   'shell.tool.exit': '退出',
   'shell.tool.exitTitle': '关闭服务并退出应用（点击后需确认）',
+  'shell.tool.leaveShared': '离开',
+  'shell.tool.leaveSharedTitle': '结束共享访问并释放在线名额',
   'shell.tool.open': '打开项目',
   'shell.tool.create': '新建仓库',
   'shell.tool.get': '获取仓库',
@@ -466,4 +468,17 @@ export const shell = {
   'shell.commit.confirmStaged': '其中 {n} 个只提交选中的部分改动',
   'shell.commit.confirmBtn': '确认提交',
   'shell.commit.backBtn': '返回修改',
+
+  // ---- 远程访问：应用所在环境的资源状态（顶栏）----
+  'shell.sysStats.cpu': 'CPU {p}%',
+  'shell.sysStats.mem': '内存 {p}%',
+  'shell.sysStats.memWithSize': '内存 {p}%（{used} / {total}）',
+  'shell.sysStats.tipCpu': 'CPU {cores} 核',
+  'shell.sysStats.tipModel': '型号 {model}',
+  'shell.sysStats.tipLoad': '负载 {a} / {b} / {c}',
+  'shell.sysStats.tipMem': '内存 {used} / {total}',
+  'shell.sysStats.noteWsl': 'WSL 虚拟机（上限由 .wslconfig 配置）',
+  'shell.sysStats.noteHost': '资源上限由系统分配',
+  // ---- CPU 高负载提醒（所有在线人员）----
+  'shell.sysLoad.banner': '⚠ 当前 CPU 占用 {p}%，处于高负载状态；构建、终端等操作可能变慢',
 } as const;

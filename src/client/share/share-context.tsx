@@ -1,4 +1,7 @@
-/** 共享访问状态（远程只读/在线人数）：由 ShareGuard 注入，顶栏等组件读取。 */
+/** 共享访问状态（远程只读/在线人数）：由 ShareGuard 注入，顶栏等组件读取。
+ *
+ *  另有 ShareSessionContext：把「主动离开」动作传给深层组件（顶栏的离开按钮），
+ *  与只读状态分开，避免把函数混进 ShareAccess 这种纯数据结构。 */
 import React, { createContext, useContext } from 'react';
 import type { ShareAccess } from '../../shared/share.js';
 
@@ -11,4 +14,20 @@ export function ShareProvider(props: { value: ShareAccess; children: React.React
 /** 当前访问状态；未经过共享门禁（理论上不会）时返回 null */
 export function useShareStatus(): ShareAccess | null {
   return useContext(ShareContext);
+}
+
+/** 共享会话动作：远程主动离开（释放名额、停止心跳、进入「已退出」页） */
+export interface ShareSession {
+  leave: () => void;
+}
+
+const SessionContext = createContext<ShareSession | null>(null);
+
+export function ShareSessionProvider(props: { value: ShareSession; children: React.ReactNode }) {
+  return <SessionContext.Provider value={props.value}>{props.children}</SessionContext.Provider>;
+}
+
+/** 共享会话动作；本机/未加入时返回 null */
+export function useShareSession(): ShareSession | null {
+  return useContext(SessionContext);
 }

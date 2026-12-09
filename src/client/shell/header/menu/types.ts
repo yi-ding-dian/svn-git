@@ -46,6 +46,8 @@ export type ToolCtx = {
   onPush: () => void;
   onUpdate: () => void;
   onExit: () => void;
+  /** 远程访问者主动离开共享（释放名额；本机不调用） */
+  onLeaveShared?: () => void;
 };
 
 /** 可定制按钮/菜单项定义 */

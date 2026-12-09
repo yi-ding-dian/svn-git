@@ -29,6 +29,7 @@ import { useToast } from './use-toast.js';
 import { useAppShortcuts } from './use-app-shortcuts.js';
 import { useTaskNotifications } from './use-task-notifications.js';
 import { useShareWatch } from './use-share-watch.js';
+import { SystemLoadBanner } from './system-load-banner.js';
 import { useEnvCheck } from './use-env-check.js';
 import { useRepoActions } from './use-repo-actions.js';
 import { useLang } from '../shared/use-lang.js';
@@ -313,6 +314,9 @@ export function App() {
         stashCount={stashCount}
         canStash={canStash ?? true}
       />
+
+      {/* CPU 高负载：所有在线人员（本机 + 远程）都会看到；可持续显示，直到回落或手动关闭 */}
+      <SystemLoadBanner hidden={Boolean(modal)} />
 
       {/* 新建仓库成功后的引导条（一次性，可关闭） */}
       {onboard && (

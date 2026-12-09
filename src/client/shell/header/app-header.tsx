@@ -18,6 +18,7 @@ import { t } from '../../../shared/i18n/index.js';
 import { IconServer, IconGitHub, IconHourglassRun, IconBell, IconOk, IconErr } from '../../ui/icons.js';
 import { GithubIdentityBadge } from './github-identity-badge.js';
 import { NetLight } from './net-light.js';
+import { SystemStats } from './system-stats.js';
 import { TaskPopover } from './task-popover.js';
 import { NoticePopover } from './notice-popover.js';
 import { ToolBtn } from './tool-button.js';
@@ -33,7 +34,7 @@ import { resetLayoutEntry } from './menu/application/reset-layout.js';
 import { languageEntry } from './menu/application/language.js';
 import { aboutEntry } from './menu/application/about.js';
 import { useToolbarLayout } from './use-toolbar-layout.js';
-import { useShareStatus } from '../../share/share-context.js';
+import { useShareStatus, useShareSession } from '../../share/share-context.js';
 
 /** 文件夹项目（无版本控制）下保留的顶栏项：刷新/打开项目/终端/代码统计/字体/退出。
  *  key 是布局持久化的标识（见 menu/types.ts），改名会丢用户布局。 */
@@ -78,6 +79,7 @@ export function AppHeader(props: {
   const [updateVersion, setUpdateVersion] = useState<string | null>(null);
   /** 共享访问状态：远程只读/可写标记；本机才请求系统菜单等本机专属能力 */
   const share = useShareStatus();
+  const shareSession = useShareSession();
   const shareLocal = share?.local ?? true;
   // 关于弹窗（版本 + 构建日期 + 构建提交；打开时拉取 /api/info）
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -288,6 +290,11 @@ export function AppHeader(props: {
     onPush: props.onPush,
     onUpdate: props.onUpdate,
     onExit: () => void exitConfirm(),
+    // 远程「离开」：先同步尝试关闭标签页（浏览器多会拒绝），失败则由会话状态切到「已退出」页
+    onLeaveShared: () => {
+      window.close();
+      shareSession?.leave();
+    },
   };
   const defs = TOOLS.filter((d) => {
     // 文件夹项目（无版本控制）：只留与版本无关的入口（刷新/打开项目/终端/代码统计/字体/退出）。
@@ -394,6 +401,8 @@ export function AppHeader(props: {
         </Tooltip>
       )}
       <span className="spacer" />
+      {/* 远程访问：应用所在环境的 CPU / 内存实时状态（本机不显示） */}
+      <SystemStats />
       {/* 远程访问标记：局域网访问一律只读 */}
       {share && !share.local && (
         <span

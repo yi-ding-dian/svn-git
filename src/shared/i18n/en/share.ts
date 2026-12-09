@@ -52,4 +52,9 @@ export const share: Record<ShareKey, string> = {
   'share.allowRemoteTerminalHint': 'High risk: the terminal runs arbitrary commands (including pipes/redirects). Once enabled, allowlisted visitors can run commands on this machine — effectively taking control of it. Only use on a trusted LAN.',
   'share.allowRemoteTerminalWarn': '⚠ Remote command execution is allowed: make sure every computer that can access this share is trusted.',
   'share.remoteTerminalDenied': 'Remote terminal is not enabled (turn on "Allow remote terminal commands" in sharing settings, and set sharing to read-write)',
+  // ---- Remote visitor leaves voluntarily ----
+  'share.leftTitle': 'Left the shared session',
+  'share.leftMsg': 'Your slot has been freed. You can close this tab.',
+  'share.leftHint': 'Refresh the page or click the button below to re-enter',
+  'share.leftReenter': 'Re-enter',
 };

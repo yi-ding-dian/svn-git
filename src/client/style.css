@@ -2142,6 +2142,14 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
   white-space: nowrap;
 }
 
+/* 远程顶栏：应用所在环境的 CPU / 内存实时状态（仅远程访问时渲染） */
+.sys-stats {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11px; color: var(--dim); white-space: nowrap;
+  padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel2);
+}
+.sys-stats-sep { color: var(--border); }
+
 /* ---------- 侧栏折叠：拖到阈值以下吸附隐藏，左侧留窄边 + 展开把手 ---------- */
 .sidebar.collapsed { padding: 0; cursor: default; }
 .sidebar-expand {

@@ -1,13 +1,14 @@
 /** 共享访问会话：页面启动时加入会话，成功后每 10 秒心跳；满员时自动重试。
  *
- *  为什么按 IP 计数：同一台设备刷新/多开标签复用同一会话，不重复占名额。
+ *  为什么按会话 Cookie 计数：同一浏览器刷新/多标签复用同一会话，不重复占名额；
+ *  不同设备即使经 NAT / 端口转发（如 WSL portproxy）折叠成同一 IP，也能各自占位。
  *  关闭页面用 sendBeacon 通知服务端立即释放；强杀/断网由服务端 30 秒超时兜底。
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { post } from '../shared/api.js';
 import type { ShareAccess } from '../../shared/share.js';
 
-export type ViewerState = 'checking' | 'ok' | 'full' | 'denied';
+export type ViewerState = 'checking' | 'ok' | 'full' | 'denied' | 'left';
 
 /** 满员时的重试间隔：有人退出后自动进入，无需手动刷新 */
 const RETRY_FULL_MS = 10_000;
@@ -16,22 +17,36 @@ const RETRY_DENIED_MS = 5_000;
 /** 心跳间隔（服务端 30 秒超时，留足容错） */
 const HEARTBEAT_MS = 10_000;
 
-export function useViewerSession(): { state: ViewerState; info: ShareAccess | null } {
+export function useViewerSession(): {
+  state: ViewerState;
+  info: ShareAccess | null;
+  /** 主动离开：释放名额、停止心跳，由 ShareGuard 切到「已退出」页 */
+  leave: () => void;
+} {
   const [state, setState] = useState<ViewerState>('checking');
   const [info, setInfo] = useState<ShareAccess | null>(null);
   const aliveRef = useRef(true);
   const timerRef = useRef<number | null>(null);
   const hbRef = useRef<number | null>(null);
 
+  const clearTimers = useCallback(() => {
+    if (timerRef.current != null) window.clearTimeout(timerRef.current);
+    if (hbRef.current != null) window.clearInterval(hbRef.current);
+    timerRef.current = null;
+    hbRef.current = null;
+  }, []);
+
+  /** 主动离开：停止心跳后立即释放名额。**不在心跳里重新加入**——否则离开按钮等于没点。
+   *  关闭标签页交给调用方尝试（浏览器只允许脚本关闭自己打开的窗口，关不掉就停在「已退出」页）。 */
+  const leave = useCallback(() => {
+    aliveRef.current = false;
+    clearTimers();
+    setState('left');
+    navigator.sendBeacon('/api/share/leave');
+  }, [clearTimers]);
+
   useEffect(() => {
     aliveRef.current = true;
-
-    const clearTimers = () => {
-      if (timerRef.current != null) window.clearTimeout(timerRef.current);
-      if (hbRef.current != null) window.clearInterval(hbRef.current);
-      timerRef.current = null;
-      hbRef.current = null;
-    };
 
     /** 加入成功后开始心跳；心跳返回满员说明会话被挤出（理论上不会），回到等待页 */
     const startHeartbeat = () => {
@@ -85,18 +100,18 @@ export function useViewerSession(): { state: ViewerState; info: ShareAccess | nu
     };
 
     // 关闭页面立即释放名额（sendBeacon 在页面卸载时仍能发出）
-    const leave = () => {
+    const beaconLeave = () => {
       navigator.sendBeacon('/api/share/leave');
     };
-    window.addEventListener('pagehide', leave);
+    window.addEventListener('pagehide', beaconLeave);
     void join();
 
     return () => {
       aliveRef.current = false;
       clearTimers();
-      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pagehide', beaconLeave);
     };
-  }, []);
+  }, [clearTimers]);
 
-  return { state, info };
+  return { state, info, leave };
 }
