@@ -140,6 +140,7 @@ export function TaskProgress(props: { p: TaskProgressInfo; /** 任务已完成�
     resolving: 'shell.tasks.phaseResolving',
     checkout: 'shell.tasks.phaseCheckout',
     switch: 'shell.tasks.phaseSwitch',
+    archive: 'shell.tasks.phaseArchive',
   }[p.phase] as I18nKey;
   /** 上传类阶段说"已上传"，其余说"已下载"（同一串字节，方向不同） */
   const verb = p.phase === 'uploading' || p.phase === 'waiting' ? 'shell.tasks.uploaded' : 'shell.tasks.downloaded';

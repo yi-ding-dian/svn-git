@@ -42,6 +42,7 @@ export const shell = {
   'shell.tasks.phaseResolving': '正在解包…',
   'shell.tasks.phaseCheckout': '正在检出文件…',
   'shell.tasks.phaseSwitch': '正在切换分支…',
+  'shell.tasks.phaseArchive': '正在压缩 / 解压…',
   'shell.tasks.progressOf': '{done} / {total}',
   // 拉取没有总字节（git 不报），总量是估算，标「约」
   'shell.tasks.progressOfEst': '{done} / 约 {total}',

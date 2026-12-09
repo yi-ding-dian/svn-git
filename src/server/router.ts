@@ -24,6 +24,7 @@ import { handle as handlePackaging } from './routes/packaging.js';
 import { handle as handleModuleIndex } from './routes/module-index.js';
 import { handle as handleUpload } from './routes/upload.js';
 import { handle as handleWc } from './routes/wc.js';
+import { handle as handleArchive } from './routes/archive.js';
 import { handle as handleTerminal } from './routes/terminal.js';
 import { handle as handleShare } from './routes/share.js';
 import { handle as handleRepoCreate } from './routes/repo-create.js';
@@ -52,6 +53,7 @@ const HANDLERS: ReadonlyArray<(ctx: Ctx) => Promise<boolean>> = [
   handleModuleIndex,
   handleUpload,
   handleWc,
+  handleArchive,
   handleTerminal,
   handleShare,
 ];

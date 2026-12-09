@@ -196,6 +196,19 @@ export const srv = {
   // ---- 终端（terminal.ts）----
   'srv.emptyCommand': '命令为空',
   'srv.terminalInputGone': '命令已经结束，输入没有发送',
+  // ---- 压缩 / 解压 ----
+  'srv.archiveBadName': '压缩文件名不合法',
+  'srv.archiveExists': '同名压缩包已存在：{name}',
+  'srv.archiveEmpty': '没有可压缩的文件',
+  'srv.archiveTooMany': '文件数太多，请用系统工具处理',
+  'srv.archiveTooLarge': '内容太大，请用系统工具处理',
+  'srv.archiveUnsupported': '不支持的压缩格式（支持 zip / tar / tar.gz / tgz）',
+  'srv.archiveConflict': '目标已存在 {n} 个同名条目，已取消解压',
+  'srv.archiveUnsafe': '压缩包包含不安全的路径，已拒绝',
+  'srv.archiveNoDest': '解压目标目录不存在',
+  'srv.archiveFailed': '压缩失败：{msg}',
+  'srv.archiveExtractFailed': '解压失败：{msg}',
+  'srv.archiveCanceled': '已取消',
   'srv.invalidCwd': '执行目录无效（不存在或超出仓库范围）',
 
   // ---- 上传 / 复制（upload.ts）----

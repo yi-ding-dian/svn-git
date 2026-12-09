@@ -40,6 +40,7 @@ export const shell = {
   'shell.tasks.phaseResolving': 'Resolving deltas…',
   'shell.tasks.phaseCheckout': 'Checking out files…',
   'shell.tasks.phaseSwitch': 'Switching branch…',
+  'shell.tasks.phaseArchive': 'Archiving / extracting…',
   'shell.tasks.progressOf': '{done} / {total}',
   // Pulls have no total byte count (git does not report it): the total is an estimate, hence "~"
   'shell.tasks.progressOfEst': '{done} / ~{total}',

@@ -228,6 +228,24 @@ export function IconFolder({ size = 16 }: IconProps) {
   );
 }
 
+/** 压缩包（压缩/解压菜单用）：纸箱色 + 中间拉链条 */
+export function IconArchive({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" style={{ verticalAlign: 'middle', flexShrink: 0 }}>
+      <defs>
+        <linearGradient id="ic-archive" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#c9a86a" />
+          <stop offset="1" stopColor="#9a7736" />
+        </linearGradient>
+      </defs>
+      <rect x="3" y="4" width="18" height="16" rx="1.5" fill="url(#ic-archive)" />
+      <rect x="9.5" y="4" width="5" height="9" fill="#f5efe0" opacity="0.9" />
+      <rect x="10.5" y="5.5" width="3" height="2" rx="0.5" fill="#9a7736" />
+      <rect x="10.5" y="9" width="3" height="2" rx="0.5" fill="#9a7736" />
+    </svg>
+  );
+}
+
 /** 调色盘（「自定义配色」入口）：原来用的是 emoji 🎨——没装彩色 emoji 字体的桌面上会渲染成
  *  灰扑扑的单色（用户实报"能不能改成彩色的"）。自绘 SVG：木色盘身 + 四个彩色颜料点，
  *  与 folder/plus 那几个图标同一路子，也不依赖系统字体 */

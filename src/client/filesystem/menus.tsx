@@ -5,7 +5,7 @@ import { t } from '../../shared/i18n/index.js';
 import { get, post } from '../shared/api.js';
 import { absPath } from '../shared/utils.js';
 import { cmdOfRepo } from '../shared/cmd-preview.js';
-import { IconDownload, IconUpload, IconHistory, IconCopy, IconCut, IconPaste, IconFolder, IconPlus, IconRevert, IconClean, IconTrash, IconDiff, IconFile, IconIgnore, IconEyeClosed, IconExternal, IconLock, IconUnlock, IconTerminal, IconErr, IconLater } from '../ui/icons.js';
+import { IconDownload, IconUpload, IconHistory, IconCopy, IconCut, IconPaste, IconFolder, IconPlus, IconRevert, IconClean, IconTrash, IconDiff, IconFile, IconIgnore, IconEyeClosed, IconExternal, IconLock, IconUnlock, IconTerminal, IconErr, IconLater, IconArchive } from '../ui/icons.js';
 import type { CtxMenuItem } from '../ui/context-menu.js';
 import { AppIcon } from '../ui/ui.js';
 import { addSession, loadListPos } from '../shared/file-sessions.js';
@@ -13,6 +13,26 @@ import { flyToSessionPill, findRowEl } from '../animations/index.js';
 import type { Clip, ClipItem } from './use-file-transfer.js';
 import { multiRevertName, removableFromRepo, renameableCode, renameItem, joinPaths, revertName, type Mode } from './utils.js';
 import { copyText } from '../shared/clipboard.js';
+
+/** 压缩包扩展名（与后端 archiveKindOf 对齐；首版只支持这几种） */
+const ARCHIVE_RE = /\.(zip|tar|tar\.gz|tgz)$/i;
+
+/** 压缩/解压入口：单选一个压缩包 → 「解压到…」；其余 → 「压缩…」 */
+function archiveItems(
+  list: { rel: string; name: string; isDir: boolean }[],
+  s: MenuServices,
+): CtxMenuItem[] {
+  if (!s.onArchive || list.length === 0) return [];
+  const onArchive = s.onArchive;
+  if (list.length === 1 && !list[0]!.isDir && ARCHIVE_RE.test(list[0]!.name)) {
+    return [
+      { icon: <IconArchive />, label: t('fs.menu.extract'), action: () => onArchive('extract', list) },
+    ];
+  }
+  return [
+    { icon: <IconArchive />, label: t('fs.menu.compress'), action: () => onArchive('compress', list) },
+  ];
+}
 
 /** 菜单需要的组件侧服务（index.tsx 组装传入；菜单项动作绕过 UI 状态直接回组件回调） */
 export interface MenuServices {
@@ -58,6 +78,8 @@ export interface MenuServices {
   /** 放进剪贴板（不立刻动磁盘，粘贴时才执行） */
   copyItems: (items: ClipItem[]) => void;
   cutItems: (items: ClipItem[]) => void;
+  /** 压缩 / 解压入口（弹窗由 index.tsx 渲染；items 是选中的条目，rel 相对仓库根） */
+  onArchive?: (kind: 'compress' | 'extract', items: { rel: string; name: string; isDir: boolean }[]) => void;
   /** 粘贴到指定目录（缺省 = 当前浏览目录） */
   pasteInto: (destDir?: string) => void;
   /** 清空剪贴板（不粘贴任何内容）：菜单里的「取消复制 / 取消剪切」 */
@@ -284,6 +306,7 @@ export function buildMultiItems(
     items.push({ sep: true });
     items.push(...clipItems(tArr, s));
     items.push(copyPathsItem(tArr, s));
+    items.push(...archiveItems(tArr.map((x) => ({ rel: x.rel, name: x.name, isDir: x.isDir })), s));
     return items;
   }
   const items: CtxMenuItem[] = [];
@@ -369,6 +392,13 @@ export function buildMultiItems(
   if (tNew.length || tMiss.length || tMod.length || tVer.length || tFsDel.length) items.push({ sep: true });
   items.push(...clipItems(tArr, s));
   items.push(copyPathsItem(tArr, s));
+  // 压缩/解压：磁盘上存在的条目才有意义（缺失 '!' 与树冲突项不参与）
+  items.push(
+    ...archiveItems(
+      tArr.filter((x) => x.code !== '!' && !x.treeConflicted).map((x) => ({ rel: x.rel, name: x.name, isDir: x.isDir })),
+      s,
+    ),
+  );
   return items;
 }
 
@@ -781,6 +811,10 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
         );
       },
     });
+  }
+  // 压缩/解压：磁盘上存在且非树冲突的条目才给（缺失 '!' 磁盘上没文件）
+  if (row.code !== '!' && !row.treeConflicted) {
+    items.push(...archiveItems([{ rel: row.rel, name: row.name, isDir: row.isDir }], s));
   }
   return items;
 }

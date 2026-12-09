@@ -182,6 +182,19 @@ export const srv = {
   // ---- 终端（terminal.ts）----
   'srv.emptyCommand': 'Command is empty',
   'srv.terminalInputGone': 'The command has already finished; input was not sent',
+  // ---- compress / extract ----
+  'srv.archiveBadName': 'Invalid archive name',
+  'srv.archiveExists': 'An archive with the same name already exists: {name}',
+  'srv.archiveEmpty': 'Nothing to compress',
+  'srv.archiveTooMany': 'Too many files; please use a system tool',
+  'srv.archiveTooLarge': 'Content too large; please use a system tool',
+  'srv.archiveUnsupported': 'Unsupported archive format (zip / tar / tar.gz / tgz)',
+  'srv.archiveConflict': 'Target already contains {n} conflicting entries; extraction canceled',
+  'srv.archiveUnsafe': 'The archive contains unsafe paths; rejected',
+  'srv.archiveNoDest': 'Extraction target directory does not exist',
+  'srv.archiveFailed': 'Compression failed: {msg}',
+  'srv.archiveExtractFailed': 'Extraction failed: {msg}',
+  'srv.archiveCanceled': 'Canceled',
   'srv.invalidCwd': 'Invalid working directory (does not exist or is outside the repository)',
 
   // ---- 上传 / 复制（upload.ts）----

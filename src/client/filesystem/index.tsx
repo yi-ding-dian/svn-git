@@ -31,6 +31,8 @@ import { useCopyPaste } from './use-file-transfer.js';
 import { UploadConflictModal } from './upload-conflict.js';
 import { ModuleIndexDialog } from './module-index.js';
 import { StatusIncompleteBanner } from './status-incomplete-banner.js';
+import { ArchiveCompressModal, ArchiveExtractModal } from './archive-dialog.js';
+import { startTask, pollTransferProgress } from '../shared/tasks.js';
 
 /** 磁盘存在且可改名（renameItem 内部按状态分流：?/I 走磁盘改名，其余走 svn/git move）：
  *  干净 / M / A / C / ? / I（D 已删调度、R/~/U 调度中或磁盘不在 → 均不可改名） */
@@ -278,6 +280,13 @@ export function FsView(props: Props) {
 
   // 树模式状态：展开集合
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
+  /** 压缩 / 解压弹窗（右键菜单回调设置） */
+  const [archiveAsk, setArchiveAsk] = useState<
+    | { kind: 'compress'; items: { rel: string; name: string; isDir: boolean }[] }
+    | { kind: 'extract'; file: { rel: string; name: string; isDir: boolean } }
+    | null
+  >(null);
 
   // ---------- 常用文件夹：指定 + 后台递归预加载缓存（大仓库秒开） ----------
   // 预加载引擎（BFS + 并发 6 + 代际停止）抽到 useDirPreload；拉到的目录写进树缓存 nodeData。
@@ -877,6 +886,67 @@ export function FsView(props: Props) {
   };
 
   // 右键菜单服务：菜单项动作所需数据/回调（menus.tsx 纯构建 items,不直接碰组件状态）
+  /** 压缩/解压的后台任务：进度走 transfer-progress（任务面板显示），失败/取消由任务统一收口；
+   *  成功后失效目录缓存并刷新当前列表（压缩包/解压出的文件要出现）。 */
+  const runArchiveTask = (
+    title: string,
+    chan: string,
+    fn: (signal: AbortSignal) => Promise<{ ok?: boolean; error?: string; path?: string; dir?: string; files?: number; canceled?: boolean }>,
+    okMsg: (r: { path?: string; dir?: string; files?: number }) => string,
+  ) => {
+    let stop: (() => void) | null = null;
+    let taskId = 0;
+    taskId = startTask({
+      kind: 'archive',
+      title,
+      chan,
+      run: async (signal) => {
+        try {
+          const r = await fn(signal);
+          if (r.ok === false) return { ok: false, message: r.error ?? '' };
+          invalidateCache();
+          await load(dirRef.current, true, true);
+          return { ok: true, message: okMsg(r) };
+        } finally {
+          stop?.();
+        }
+      },
+    });
+    stop = pollTransferProgress(taskId, chan);
+  };
+  /** 绝对路径拼接：分隔符跟随仓库根（Windows 反斜杠 / POSIX 斜杠），与后端 path.join 的进度通道对齐 */
+  const joinAbs = (root: string, rel: string): string => {
+    const sep = root.includes('\\') ? '\\' : '/';
+    const r = root.replace(/[\\/]+$/, '');
+    return rel ? `${r}${sep}${rel.replace(/\//g, sep)}` : r;
+  };
+  const startArchiveCompress = (
+    items: { rel: string; name: string; isDir: boolean }[],
+    format: 'zip' | 'tar.gz',
+    name: string,
+  ) => {
+    const root = data?.root ?? props.repoRoot ?? '';
+    const ext = format === 'zip' ? '.zip' : '.tar.gz';
+    const fileName = name.toLowerCase().endsWith(ext) ? name : name + ext;
+    const chan = `archive:${joinAbs(root, dir ? `${dir}/${fileName}` : fileName)}`;
+    runArchiveTask(
+      t('fs.archive.taskCompress', { name: fileName }),
+      chan,
+      (signal) => post.archiveCompress(dir, items.map((i) => i.rel), format, name, signal),
+      (r) => t('fs.archive.doneCompress', { path: r.path ?? fileName }),
+    );
+  };
+  const startArchiveExtract = (fileRel: string, name: string, destDir: string) => {
+    const root = data?.root ?? props.repoRoot ?? '';
+    const chan = `archive:${joinAbs(root, destDir)}`;
+    runArchiveTask(
+      t('fs.archive.taskExtract', { name }),
+      chan,
+      (signal) => post.archiveExtract(fileRel, destDir, signal),
+      (r) => t('fs.archive.doneExtract', { n: r.files ?? 0, dir: r.dir ?? destDir }),
+    );
+  };
+
   const menuSvc = (): MenuServices => ({
     repoType: props.repoType,
     // 远程访问：隐藏在本机启动外部程序的项，换浏览器新标签打开
@@ -907,6 +977,10 @@ export function FsView(props: Props) {
     repoRoot: data?.root ?? '',
     copyItems: (items) => clipFlow.take('copy', items),
     cutItems: (items) => clipFlow.take('cut', items),
+    onArchive: (kind, list) => {
+      if (kind === 'compress') setArchiveAsk({ kind: 'compress', items: list });
+      else if (list[0]) setArchiveAsk({ kind: 'extract', file: list[0] });
+    },
     pasteInto: (dest) => void clipFlow.paste(dest),
     clearClip: () => clipFlow.clear(),
     mode,
@@ -1594,7 +1668,36 @@ export function FsView(props: Props) {
                 },
               )}
             </span>
+            {/* 取消上传：中断当前文件并停止后续，已传完的保留（与"单个失败不中断整批"同一语义） */}
+            <button className="mini" style={{ flexShrink: 0 }} onClick={drop.cancel}>
+              {t('common.cancel')}
+            </button>
           </div>
+        )}
+        {archiveAsk?.kind === 'compress' && (
+          <ArchiveCompressModal
+            dir={dir}
+            items={archiveAsk.items}
+            onClose={() => setArchiveAsk(null)}
+            onConfirm={(format, name) => {
+              const items = archiveAsk.items;
+              setArchiveAsk(null);
+              startArchiveCompress(items, format, name);
+            }}
+          />
+        )}
+        {archiveAsk?.kind === 'extract' && (
+          <ArchiveExtractModal
+            dir={dir}
+            file={archiveAsk.file}
+            root={data?.root ?? props.repoRoot ?? ''}
+            onClose={() => setArchiveAsk(null)}
+            onConfirm={(destDir) => {
+              const f = archiveAsk.file;
+              setArchiveAsk(null);
+              startArchiveExtract(f.rel, f.name, destDir);
+            }}
+          />
         )}
         {conflictAsk && (
           <UploadConflictModal
