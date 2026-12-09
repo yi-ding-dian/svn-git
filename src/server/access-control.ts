@@ -13,7 +13,7 @@ import type http from 'node:http';
 import { loadConfig } from '../config.js';
 import type { ShareConfig } from '../shared/share.js';
 import { t } from '../shared/i18n/index.js';
-import { isLocalIp, ipAllowed, normalizeIp, touchViewer } from './share/session.js';
+import { isLocalIp, ipAllowed, normalizeIp, touchViewer, viewerIdFrom } from './share/session.js';
 
 /** 握手接口：未加入会话也可访问（否则远程页面无法显示满员/等待页） */
 const HANDSHAKE_PATHS = new Set(['/api/share/join', '/api/share/heartbeat', '/api/share/leave', '/api/share/access']);
@@ -95,7 +95,7 @@ export function checkAccess(req: http.IncomingMessage, p: string): AccessResult 
   // 切换项目：属于浏览行为（不写仓库），只读模式下也允许；仍需已加入会话。
   // **没有单独开关**：远程能切哪个项目由「最近项目 + 打开项目」自身决定（用户要求取消该限制）
   if (p === '/api/open' && req.method === 'POST') {
-    if (!touchViewer(ip)) {
+    if (!touchViewer(viewerIdFrom(req))) {
       return { ok: false, status: 401, error: t('share.joinRequired'), local, ip, readOnly: cfg.readOnly };
     }
     return { ok: true, local, ip, readOnly: cfg.readOnly };
@@ -106,7 +106,7 @@ export function checkAccess(req: http.IncomingMessage, p: string): AccessResult 
   if (HANDSHAKE_PATHS.has(p)) return { ok: true, local, ip, readOnly };
 
   // 其余 API：必须已加入会话（顺带续期，页面有活动就不算超时）
-  if (!touchViewer(ip)) {
+  if (!touchViewer(viewerIdFrom(req))) {
     return { ok: false, status: 401, error: t('share.joinRequired'), local, ip, readOnly };
   }
   // 远程只读：除 GET/HEAD 外一律拒绝

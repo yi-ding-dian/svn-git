@@ -17,12 +17,15 @@ import {
   isValidIpRule,
   joinViewer,
   leaveViewer,
+  newViewerId,
   normalizeIp,
   notifyJoin,
   notifyLeave,
+  setViewerCookie,
   shareEventsSince,
   touchViewer,
   viewerCount,
+  viewerIdFrom,
 } from '../share/session.js';
 import { readBody, sendJson, type Ctx } from '../http/response.js';
 
@@ -161,8 +164,14 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       sendJson(res, 403, { error: t('share.notAllowed') });
       return true;
     }
-    const r = joinViewer(ip, cfg);
-    // 新会话才通知本机（同 IP 刷新/重连不重复弹）
+    // 会话标识放在 Cookie 里：同一浏览器刷新/多标签复用，经 NAT/端口转发也能区分设备
+    let viewerId = viewerIdFrom(req);
+    if (!viewerId) {
+      viewerId = newViewerId();
+      setViewerCookie(res, viewerId);
+    }
+    const r = joinViewer(viewerId, ip, cfg);
+    // 新会话才通知本机（同浏览器刷新/重连不重复弹）
     if (r.joined) notifyJoin(ip, cfg);
     sendJson(res, 200, { ok: r.ok, full: r.full, ...access, viewers: viewerCount() });
     return true;
@@ -173,15 +182,23 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       sendJson(res, 200, { ok: true, ...access });
       return true;
     }
-    // 会话已因超时被剔除：尝试重新加入（可能已满）
-    const alive = touchViewer(ip);
-    const r = alive ? { ok: true, full: false } : joinViewer(ip, cfg);
+    // 会话已因超时被剔除：尝试重新加入（可能已满）；缺失 Cookie（清过缓存）时补发
+    let viewerId = viewerIdFrom(req);
+    if (!viewerId) {
+      viewerId = newViewerId();
+      setViewerCookie(res, viewerId);
+    }
+    const alive = touchViewer(viewerId);
+    const r = alive ? { ok: true, full: false } : joinViewer(viewerId, ip, cfg);
     sendJson(res, 200, { ok: r.ok, full: r.full, ...access, viewers: viewerCount() });
     return true;
   }
 
   if (p === '/api/share/leave' && req.method === 'POST') {
-    if (!local && leaveViewer(ip)) notifyLeave(ip, cfg);
+    if (!local) {
+      const leftIp = leaveViewer(viewerIdFrom(req));
+      if (leftIp) notifyLeave(leftIp, cfg);
+    }
     sendJson(res, 200, { ok: true });
     return true;
   }

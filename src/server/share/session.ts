@@ -1,18 +1,34 @@
 /** 共享访问的会话与 IP 判定（共享域内部，无 HTTP 依赖）。
  *
- *  远程访问按 **IP** 计数：同一 IP 刷新/多标签复用同一个会话，不重复占名额；
+ *  远程访问按 **浏览器会话 Cookie** 计数：同一浏览器刷新/多标签复用同一个会话，不重复占名额；
  *  页面每 10 秒心跳一次，30 秒无心跳自动剔除（强杀/断网也能释放名额）。
- *  本机（127.0.0.1 / ::1）永远放行且不占名额。
+ *  不按 IP 计数的原因：局域网共享常经 NAT / WSL portproxy 转发，服务端看到的来源 IP 会全部
+ *  变成转发地址，多台设备被误判成同一个人（人数上限失效）。本机（127.0.0.1 / ::1）永远
+ *  放行且不占名额。
  */
+import type http from 'node:http';
+import crypto from 'node:crypto';
 import type { ShareConfig, ShareEvent } from '../../shared/share.js';
+
+/** 会话 Cookie：一个浏览器共享一个 ID（刷新、多标签不重复占名额） */
+export const VIEWER_COOKIE = 'svngit_viewer';
+/** Cookie 有效期 30 天；会话本身仍以心跳续期为准，cookie 只是设备/浏览器标识 */
+const VIEWER_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 
 /** 会话超时：超过这个时间没有心跳就视为已离开 */
 const VIEWER_TTL_MS = 30_000;
 /** 清理周期 */
 const PRUNE_INTERVAL_MS = 10_000;
 
-/** ip -> 最后心跳时间 */
-const viewers = new Map<string, number>();
+interface Viewer {
+  /** 最后心跳时间 */
+  lastSeen: number;
+  /** 最后一次请求的来源 IP（通知展示用；经代理时可能不准确） */
+  ip: string;
+}
+
+/** 会话 ID -> 会话 */
+const viewers = new Map<string, Viewer>();
 
 /** IPv4-mapped IPv6（::ffff:192.168.1.2）统一成 IPv4，便于白名单/网段比较 */
 export function normalizeIp(ip: string | undefined): string {
@@ -70,9 +86,34 @@ export function ipAllowed(ip: string, cfg: ShareConfig): boolean {
   return false;
 }
 
+/** 从请求 Cookie 里取会话 ID；格式不符按没有处理（防止任意构造值撑大 Map） */
+export function viewerIdFrom(req: http.IncomingMessage): string | null {
+  const raw = req.headers.cookie ?? '';
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx < 0) continue;
+    if (part.slice(0, idx).trim() !== VIEWER_COOKIE) continue;
+    const value = part.slice(idx + 1).trim();
+    return /^[a-f0-9]{32}$/.test(value) ? value : null;
+  }
+  return null;
+}
+
+export function newViewerId(): string {
+  return crypto.randomBytes(16).toString('hex');
+}
+
+/** 下发会话 Cookie。HttpOnly：前端不需要读取；局域网是 HTTP，不能加 Secure */
+export function setViewerCookie(res: http.ServerResponse, id: string): void {
+  res.setHeader(
+    'Set-Cookie',
+    `${VIEWER_COOKIE}=${id}; Path=/; Max-Age=${VIEWER_COOKIE_MAX_AGE}; HttpOnly; SameSite=Lax`,
+  );
+}
+
 function prune(): void {
   const now = Date.now();
-  for (const [ip, at] of viewers) if (now - at > VIEWER_TTL_MS) viewers.delete(ip);
+  for (const [id, v] of viewers) if (now - v.lastSeen > VIEWER_TTL_MS) viewers.delete(id);
 }
 
 // 定时清理：unref 让它不阻止进程退出
@@ -83,34 +124,47 @@ export function viewerCount(): number {
   return viewers.size;
 }
 
-/** 加入（或复用同一 IP 的会话）。满员返回 full；joined 表示这次是**新**会话（用于通知本机） */
-export function joinViewer(ip: string, cfg: ShareConfig): { ok: boolean; full: boolean; joined: boolean } {
+/** 加入（或复用同一浏览器的会话）。满员返回 full；joined 表示这次是**新**会话（用于通知本机） */
+export function joinViewer(
+  viewerId: string,
+  ip: string,
+  cfg: ShareConfig,
+): { ok: boolean; full: boolean; joined: boolean } {
   prune();
-  if (viewers.has(ip)) {
-    viewers.set(ip, Date.now());
+  const existing = viewers.get(viewerId);
+  if (existing) {
+    existing.lastSeen = Date.now();
+    existing.ip = ip;
     return { ok: true, full: false, joined: false };
   }
   if (cfg.maxViewers > 0 && viewers.size >= cfg.maxViewers) return { ok: false, full: true, joined: false };
-  viewers.set(ip, Date.now());
+  viewers.set(viewerId, { lastSeen: Date.now(), ip });
   return { ok: true, full: false, joined: true };
 }
 
 /** 心跳：会话已因超时被剔除时返回 false，前端据此重新 join */
-export function touchViewer(ip: string): boolean {
-  if (!viewers.has(ip)) return false;
-  viewers.set(ip, Date.now());
+export function touchViewer(viewerId: string | null): boolean {
+  if (!viewerId) return false;
+  const v = viewers.get(viewerId);
+  if (!v) return false;
+  v.lastSeen = Date.now();
   return true;
 }
 
-export function leaveViewer(ip: string): boolean {
-  return viewers.delete(ip);
+/** 主动离开：返回该会话最后记录的 IP（没有会话返回 null） */
+export function leaveViewer(viewerId: string | null): string | null {
+  if (!viewerId) return null;
+  const v = viewers.get(viewerId);
+  if (!v) return null;
+  viewers.delete(viewerId);
+  return v.ip;
 }
 
 /** 本机通知事件队列：远程有人加入时记录，本机前端轮询后写入「铃铛」通知 */
 const events: ShareEvent[] = [];
 let seq = 0;
 
-/** 远程新会话加入：记一条事件（同 IP 刷新/心跳重连不重复通知） */
+/** 远程新会话加入：记一条事件（同浏览器刷新/心跳重连不重复通知） */
 export function notifyJoin(ip: string, cfg: ShareConfig): void {
   events.push({ id: ++seq, type: 'join', ip, viewers: viewerCount(), max: cfg.maxViewers, at: Date.now() });
   if (events.length > 50) events.shift();
