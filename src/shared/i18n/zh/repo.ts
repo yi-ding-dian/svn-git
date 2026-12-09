@@ -16,6 +16,8 @@ export const repo = {
   // ---- SVN 仓库浏览（不 checkout 直接看远程）----
   'repo.browse.title': '仓库浏览',
   'repo.browse.empty': '这个目录是空的',
+  'repo.browse.authHint': '系统凭据缓存中有账号，但密码可能保存在 gpg-agent / 系统密钥环里，后台应用读不到。请重新输入密码并保存到本工具后重试。',
+  'repo.browse.relogin': '重新登录',
   'repo.browse.clickDir': '单击展开 / 收起',
   'repo.browse.clickFile': '单击预览',
   'repo.browse.pickFile': '单击左侧文件预览内容',
@@ -482,6 +484,7 @@ export const repo = {
   'repo.login.currentAccount': '当前 SVN 身份',
   'repo.login.srcConfig': '（本工具配置）',
   'repo.login.srcCache': '（svn 官方凭据缓存）',
+  'repo.login.cachePwdNote': '密码由 svn 系统凭据缓存/密钥环保存，应用可能无法读取；仓库浏览提示认证失败时，请点「切换账号」在本工具内重新保存账号密码。',
   'repo.login.cacheBackup': '系统缓存中还有 {user}（该账号认证失败时会回落到它）',
   'repo.login.switch': '🔄 切换账号',
   'repo.login.logout': '退出登录',

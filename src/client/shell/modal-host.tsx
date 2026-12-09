@@ -410,6 +410,8 @@ export function ModalHost(props: ModalHostProps) {
           wcRel={modal.wcRel}
           onClose={() => setModal(null)}
           onToast={showToast}
+          // 认证失败（系统密钥环里的密码读不到）时引导用户在本工具内重新登录
+          onSvnLogin={() => setModal({ type: 'svn-info' })}
           // 检出完成收录最近项目后刷新侧栏列表（不切换当前项目）
           onHistoryAdded={(dir) => {
             // 检出完成收录最近项目后刷新侧栏；列表渲染完（下一帧）播"降落"动画：

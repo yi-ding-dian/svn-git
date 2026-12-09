@@ -33,9 +33,32 @@ interface RepoEntry {
   date?: string;
 }
 
+/** 仓库浏览的认证失败：原始 stderr 里 E215004/E170001 等。系统凭据缓存里有用户名
+ *  不代表密码可用（可能保存在 gpg-agent / gnome-keyring 里，后台进程取不到），
+ *  所以这里补一条可操作提示，而不是只甩 svn 报错。 */
+function isAuthError(msg: string): boolean {
+  return /E215004|E170001|Authentication failed|authorization failed/i.test(msg);
+}
+
+/** 认证失败时的补充提示：引导用户在本工具内重新保存账号密码（不依赖系统密钥环） */
+function AuthHint(props: { onLogin?: () => void }) {
+  return (
+    <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', color: 'var(--warn)' }}>
+      <span>{t('repo.browse.authHint')}</span>
+      {props.onLogin && (
+        <button className="mini" onClick={props.onLogin}>
+          {t('repo.browse.relogin')}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function RepoBrowseModal(props: {
   url: string;
   wcRel?: string;
+  /** 认证失败时打开「SVN 信息 / 切换账号」弹窗（宿主传入；缺省不显示按钮） */
+  onSvnLogin?: () => void;
   onClose: () => void;
   /** 右键检出的工作副本「打开项目」（modal-host 接 openHistoryItem，先关本弹窗） */
   onOpenProject?: (dir: string) => void;
@@ -632,24 +655,31 @@ export function RepoBrowseModal(props: {
               >
                 {rootLoading && <div className="dim" style={{ padding: '10px 6px' }}>{t('ops.loading')}</div>}
                 {rootErr && (
-                  <div className="error small" style={{ padding: '10px 6px', wordBreak: 'break-all', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span style={{ flex: 1, minWidth: 0 }}>{rootErr}</span>
-                    {/* ×：关掉这条提示 */}
-                    <button
-                      className="mini"
-                      style={{ flexShrink: 0 }}
-                      title={t('common.close')}
-                      onClick={() =>
-                        setErrs((e) => {
-                          const n = { ...e };
-                          delete n[root];
-                          return n;
-                        })
-                      }
-                    >
-                      ×
-                    </button>
-                  </div>
+                  <>
+                    <div className="error small" style={{ padding: '10px 6px', wordBreak: 'break-all', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ flex: 1, minWidth: 0 }}>{rootErr}</span>
+                      {/* ×：关掉这条提示 */}
+                      <button
+                        className="mini"
+                        style={{ flexShrink: 0 }}
+                        title={t('common.close')}
+                        onClick={() =>
+                          setErrs((e) => {
+                            const n = { ...e };
+                            delete n[root];
+                            return n;
+                          })
+                        }
+                      >
+                        ×
+                      </button>
+                    </div>
+                    {isAuthError(rootErr) && (
+                      <div style={{ padding: '0 6px 8px' }}>
+                        <AuthHint onLogin={props.onSvnLogin} />
+                      </div>
+                    )}
+                  </>
                 )}
                 {/* 这个目录是空的 */}
                 {Array.isArray(kids[root]) && kids[root].length === 0 && (
@@ -714,23 +744,30 @@ export function RepoBrowseModal(props: {
                       </div>
                       {/* 展开失败：该目录下就地报错（如无权限）；× 关掉这条提示 */}
                       {subErr && (
-                        <div className="error small" style={{ padding: `2px 6px 4px ${20 + depth * 14}px`, wordBreak: 'break-all', display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span style={{ flex: 1, minWidth: 0 }}>{subErr}</span>
-                          <button
-                            className="mini"
-                            style={{ flexShrink: 0 }}
-                            title={t('common.close')}
-                            onClick={() =>
-                              setErrs((e) => {
-                                const n = { ...e };
-                                delete n[url];
-                                return n;
-                              })
-                            }
-                          >
-                            ×
-                          </button>
-                        </div>
+                        <>
+                          <div className="error small" style={{ padding: `2px 6px 4px ${20 + depth * 14}px`, wordBreak: 'break-all', display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span style={{ flex: 1, minWidth: 0 }}>{subErr}</span>
+                            <button
+                              className="mini"
+                              style={{ flexShrink: 0 }}
+                              title={t('common.close')}
+                              onClick={() =>
+                                setErrs((e) => {
+                                  const n = { ...e };
+                                  delete n[url];
+                                  return n;
+                                })
+                              }
+                            >
+                              ×
+                            </button>
+                          </div>
+                          {isAuthError(subErr) && (
+                            <div style={{ padding: `0 6px 6px ${20 + depth * 14}px` }}>
+                              <AuthHint onLogin={props.onSvnLogin} />
+                            </div>
+                          )}
+                        </>
                       )}
                     </React.Fragment>
                   );
@@ -780,13 +817,20 @@ export function RepoBrowseModal(props: {
                     // 不支持浏览，请下载后再浏览
                     <div className="small" style={{ padding: '10px 6px', color: 'var(--warn)' }}>⚠ {t('repo.browse.binary')}</div>
                   ) : fileErr ? (
-                    <div className="error small" style={{ padding: '2px 6px', wordBreak: 'break-all', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ flex: 1, minWidth: 0 }}>{fileErr}</span>
-                      {/* ×：关掉这条提示 */}
-                      <button className="mini" style={{ flexShrink: 0 }} title={t('common.close')} onClick={() => setFileErr('')}>
-                        ×
-                      </button>
-                    </div>
+                    <>
+                      <div className="error small" style={{ padding: '2px 6px', wordBreak: 'break-all', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span style={{ flex: 1, minWidth: 0 }}>{fileErr}</span>
+                        {/* ×：关掉这条提示 */}
+                        <button className="mini" style={{ flexShrink: 0 }} title={t('common.close')} onClick={() => setFileErr('')}>
+                          ×
+                        </button>
+                      </div>
+                      {isAuthError(fileErr) && (
+                        <div style={{ padding: '0 6px 6px' }}>
+                          <AuthHint onLogin={props.onSvnLogin} />
+                        </div>
+                      )}
+                    </>
                   ) : text === null ? (
                     <div className="dim" style={{ padding: '10px 6px' }}>{t('ops.loading')}</div>
                   ) : mdPreview && isMd ? (

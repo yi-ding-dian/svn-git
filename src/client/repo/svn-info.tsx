@@ -247,6 +247,12 @@ export function SvnInfoModal(props: {
                   {t('repo.login.cacheBackup', { user: cacheUser })}
                 </div>
               )}
+              {/* 只有系统缓存身份：说明密码可能取不到（用户实报"显示有账号但仓库浏览认证失败"） */}
+              {!username && cacheUser && (
+                <div className="dim small" style={{ marginTop: 4 }}>
+                  {t('repo.login.cachePwdNote')}
+                </div>
+              )}
             </div>
           ) : (
             <>
