@@ -401,10 +401,21 @@ export function TerminalModal(props: {
   // 打开时读记录（含"服务是否重启过"的校验）—— modal 每次打开都是重新挂载，跑一次就够
   useEffect(() => {
     void loadEntries().then((list) => {
-      setEntries(list);
+      // 加载期间用户可能已经跑了命令：runCmd 先插入了"运行中"记录并开始收输出。
+      // 这里不能整体覆盖 —— 否则会把新记录和已收到的输出一起冲掉（用户实报：刷新后
+      // 第一次打开终端只看到不完整的输出，关掉再打开才正常）。
+      // 去重：loadEntries 在 await 之后才读 sessionStorage，期间已结束并落盘的命令可能已在 list 里。
+      setEntries((prev) => {
+        if (!prev.length) return list;
+        const keyOf = (e: Entry) => `${e.cmd}\u0000${e.elapsedMs ?? ''}\u0000${e.running ? 1 : 0}`;
+        const seen = new Set(list.map(keyOf));
+        return [...list, ...prev.filter((e) => !seen.has(keyOf(e)))];
+      });
       setEntriesReady(true);
     });
   }, []);
+  /** 历史记录加载完成前提交的命令：等加载完再执行（避免被 loadEntries 的 setEntries 覆盖） */
+  const pendingCmd = useRef<string | null>(null);
   const [input, setInput] = useState('');
   /** Tab 补全浮层：候选 + 高亮下标 + 替换边界（命令/子命令/路径共用） */
   const [comp, setComp] = useState<{
@@ -508,17 +519,28 @@ export function TerminalModal(props: {
       if (segs.length > 400) segs = clipSegments(segs); // 防极端碎片化（每行一个事件）撑大数组
     };
     let lastFlush = 0;
-    /** 实时刷新最后一条记录（节流：大输出不每行 setState，100ms 一次） */
+    let lastPersist = 0;
+    /** 实时刷新最后一条记录（节流：大输出不每行 setState，100ms 一次）。
+     *  落盘再节流到 1 秒一次：刷新/重开面板后能看到最后进度，而不是停在旧快照。 */
     const flush = (force = false) => {
       const now = Date.now();
       if (!force && now - lastFlush < 100) return;
       lastFlush = now;
+      const persist = force || now - lastPersist >= 1000;
+      if (persist) lastPersist = now;
       setEntries((prev) => {
         if (!prev.length) return prev;
         const last = prev[prev.length - 1]!;
         if (!last.running) return prev;
         const next = [...prev];
         next[next.length - 1] = { ...last, stdout: clip(out), stderr: clip(errText), segments: clipSegments(segs) };
+        if (persist) {
+          try {
+            sessionStorage.setItem(ENTRIES_KEY, JSON.stringify(next.slice(-ENTRIES_MAX)));
+          } catch {
+            /* 配额满等：不致命 */
+          }
+        }
         return next;
       });
     };
@@ -659,6 +681,15 @@ export function TerminalModal(props: {
     saveHistory(cmd);
     void runCmd(cmd);
     // 命令是"打开参数"：只在打开时执行一次；entriesReady 只等首次加载
+  }, [entriesReady]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** 历史加载完成：执行加载期间排队的手动命令（见 submit 里的 pendingCmd） */
+  useEffect(() => {
+    if (!entriesReady) return;
+    const c = pendingCmd.current;
+    if (!c) return;
+    pendingCmd.current = null;
+    void runCmd(c);
   }, [entriesReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** 执行中计时（秒）：输入框与底部提示显示"执行中… 已用 mm:ss" */
@@ -815,6 +846,12 @@ export function TerminalModal(props: {
     saveHistory(cmd);
     setInput('');
     setHIdx(-1);
+    // 历史记录还没加载完：先排队，等 loadEntries 完成后执行。
+    // 否则加载结果会把 runCmd 刚插入的记录/已收到的输出冲掉（用户实报：刷新后第一次输出不完整）
+    if (!entriesReady) {
+      pendingCmd.current = cmd;
+      return;
+    }
     // cd 由面板自己处理：服务端每条命令都是新子进程，交给它执行不会改变后续命令的目录
     const cdArg = parseCd(cmd);
     if (cdArg !== null) {
