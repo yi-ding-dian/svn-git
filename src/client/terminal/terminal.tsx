@@ -20,6 +20,7 @@ import { launchMagicFlight } from '../animations/index.js';
 import { ModalShell } from '../ui/modal-shell.js';
 import { ConfirmModal } from '../ui/prompt.js';
 import { Tooltip } from '../ui/tooltip.js';
+import { IconMinimize } from '../ui/icons.js';
 import { wordAt, commandCandidates, subcommandCandidates, commonPrefix } from './complete.js';
 
 /** 状态码配色：与文件列表里的状态徽标同一套色（M 橙 / A 绿 / D 红 / ? 灰 …） */
@@ -1003,11 +1004,11 @@ export function TerminalModal(props: {
             <button
               ref={minBtnRef}
               className="terminal-min"
-              title={t('term.minimize')}
               aria-label={t('term.minimize')}
               onClick={minimizeToBack}
             >
-              −
+              {/* 一条 SVG 横线：不同系统字体/伪元素的粗细长度不可控，统一放到 ui/icons */}
+              <IconMinimize size={24} />
             </button>
           </Tooltip>
         }

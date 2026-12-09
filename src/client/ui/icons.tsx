@@ -412,6 +412,15 @@ export function IconCommit({ size = 14 }: IconProps) {
 }
 
 /** 终端：深色方框 + 绿色提示符（⋯ 菜单「终端」入口） */
+/** 最小化：一条粗横线（终端标题栏「−」；颜色跟随按钮 currentColor） */
+export function IconMinimize({ size = 24 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" style={{ verticalAlign: 'middle', flexShrink: 0 }}>
+      <path d="M6.5 12h11" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+    </svg>
+  );
+}
+
 export function IconTerminal({ size = 14 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" style={{ verticalAlign: 'middle', flexShrink: 0 }}>

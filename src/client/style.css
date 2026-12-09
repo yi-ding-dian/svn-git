@@ -756,12 +756,13 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 
 /* 终端标题栏「−」最小化（在 × 左侧）：点击后窗口隐藏、命令继续，顶栏任务指示器出现 */
 .terminal-min {
-  position: absolute; top: 50%; right: 48px; transform: translateY(-50%);
-  width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
+  position: absolute; top: 50%; right: 14px; transform: translateY(-50%);
+  width: 28px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center;
   border: none; background: transparent; color: var(--dim); font-size: 17px; line-height: 1;
   cursor: pointer; border-radius: 4px;
 }
 .terminal-min:hover { background: var(--panel2); color: var(--text); }
+.terminal-min svg { display: block; }
 
 /* ---------- 浏览模式（文件管理器图标网格，整体放大 20%） ---------- */
 .grid-view {
