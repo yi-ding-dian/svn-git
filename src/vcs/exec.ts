@@ -2,10 +2,53 @@
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { decodeMixedText } from '../shared/text.js';
 
+/** 优雅中断宽限期：先 SIGINT，超时后再 SIGKILL */
+const GRACE_MS = 1200;
+
 /** 杀掉子进程及其派生进程：Unix 杀整个进程组（负 pid）；
  *  Windows 没有进程组语义，用 `taskkill /T /F` 杀进程树——否则打包脚本里的
- *  cmd → npm → electron-builder 链会留下孤儿继续跑。 */
-function killProcessTree(child: ChildProcess): void {
+ *  cmd → npm → electron-builder 链会留下孤儿继续跑。
+ *
+ *  **graceful**（用户中断/断开连接）：先发 SIGINT（等同 Ctrl+C）——
+ *  普通命令正常退出；`docker exec` 会把 SIGINT 转发进容器，
+ *  容器内的 make/g++ 也能收到信号。宽限期后再 SIGKILL 宿主机进程组兜底。
+ *  超时 / 早停 / 应用退出仍直接 SIGKILL（不需要优雅）。 */
+function killProcessTree(child: ChildProcess, graceful = false): void {
+  const pid = child.pid;
+  if (graceful && pid && process.platform !== 'win32') {
+    try {
+      process.kill(-pid, 'SIGINT');
+    } catch {
+      /* ESRCH（进程已退出）等：忽略 */
+    }
+    const timer = setTimeout(() => {
+      try {
+        process.kill(-pid, 0); // 组里还有进程才杀，避免误伤复用的进程组 ID
+        process.kill(-pid, 'SIGKILL');
+      } catch {
+        /* 组已空 */
+      }
+    }, GRACE_MS);
+    timer.unref();
+    return;
+  }
+  if (graceful && pid) {
+    // Windows：先请求正常结束（不带 /F），宽限期后再强制杀进程树
+    try {
+      execFileSync('taskkill', ['/PID', String(pid), '/T'], { stdio: 'ignore', windowsHide: true, timeout: 2000 });
+    } catch {
+      /* 已退出 */
+    }
+    const timer = setTimeout(() => {
+      try {
+        execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 5000 });
+      } catch {
+        /* 已退出 */
+      }
+    }, GRACE_MS);
+    timer.unref();
+    return;
+  }
   try {
     if (process.platform === 'win32') {
       if (child.pid) {
@@ -135,7 +178,7 @@ export function runStream(cmd: string, args: string[], opts: StreamRunOptions): 
     const child = opts.shell ? spawn(cmd, { ...spawnOpts, shell: true }) : spawn(cmd, args, spawnOpts);
     trackChild(child);
 
-    const killTree = () => killProcessTree(child);
+    const killTree = (graceful = false) => killProcessTree(child, graceful);
 
     const stderr: Buffer[] = [];
     let stderrLen = 0;
@@ -166,7 +209,7 @@ export function runStream(cmd: string, args: string[], opts: StreamRunOptions): 
 
     const onAbort = () => {
       if (!done) {
-        killTree();
+        killTree(true); // 优雅中断：SIGINT 让 docker exec 把信号转进容器，宽限后再 SIGKILL
         resolve(finish(-1, { aborted: true }));
       }
     };
@@ -286,7 +329,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
     trackChild(child);
 
     /** 杀整个进程组（detached 起的子进程是组长，负 pid = 组）；已退出/无 pid 时静默 */
-    const killTree = () => killProcessTree(child);
+    const killTree = (graceful = false) => killProcessTree(child, graceful);
 
     // 输出解码：默认 utf8（与改动前一致）；'auto' 走探测（UTF-8 → GB18030），只给内容型调用点用
     const dec = (b: Buffer) => (opts.decode === 'auto' ? decodeMixedText(b) : b.toString('utf8'));
@@ -315,7 +358,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
     // 取消信号：请求断开（如用户取消更新/推送）→ 杀掉子进程（整组，含孙进程）
     const onAbort = () => {
       if (!done) {
-        killTree();
+        killTree(true); // 优雅中断：SIGINT 让 docker exec 把信号转进容器，宽限后再 SIGKILL
         resolve(finish(-1, { aborted: true }));
       }
     };
