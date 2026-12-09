@@ -630,6 +630,14 @@ export function TerminalModal(props: {
           } else if (ev.type === 'start') {
             // 命令已就绪：记下输入会话 id（执行中 Enter 用它把内容写进命令 stdin）
             sessionRef.current = String(ev.sessionId ?? '');
+          } else if (ev.type === 'tail') {
+            // 推送超过上限后，服务端定时发来的最新尾部：覆盖显示，运行中也能看到最新进度
+            const text = String(ev.text ?? '');
+            if (text) {
+              out = text;
+              segs = [{ t: 'out', text }];
+              flush(true);
+            }
           } else if (ev.type === 'end') {
             end = ev as EndEvent;
             // 推送被截断：服务端补发了真正的最后一段输出，用它覆盖（保证看到最新结果）。

@@ -203,10 +203,16 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     res.on('close', () => {
       if (!res.writableEnded) ac.abort();
     });
-    /** 推送上限：终端只是人看的，超过后不再推送（结尾标 clipped），进程照常跑完/被杀 */
+    /** 推送上限：终端只是人看的，超过后不再逐行推送（结尾标 clipped），进程照常跑完/被杀 */
     const MAX_STREAM = 512 * 1024;
     let total = 0;
     let clipped = false;
+    /** 超过推送上限后，运行中每隔 TAIL_PUSH_MS 推送一次**最新尾部**（覆盖显示）：
+     *  否则界面停在 512KB 处，用户看不到后面还在跑什么，只能等命令结束。
+     *  只发最后 TAIL_SEND 字节，带宽约 10KB/s。 */
+    const TAIL_PUSH_MS = 1500;
+    const TAIL_SEND = 16 * 1024;
+    let lastTailAt = 0;
     /** 最近输出窗口（滑动保留）：累计超过推送上限后不再实时推送，但结束时把真正的
      *  最后一段补发出去——否则 10 万行的命令，前端看到的是第 8 万行附近的"假尾部"。
      *  只保留最后 64KB，内存有界。 */
@@ -260,10 +266,19 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       }
       for (const ln of text.split('\n')) if (ln.trim()) remember(ln);
       tailBuf = (tailBuf + text).slice(-TAIL_KEEP);
-      if (clipped) return;
-      total += text.length;
-      if (total > MAX_STREAM) {
-        clipped = true;
+      if (!clipped) {
+        total += text.length;
+        if (total > MAX_STREAM) clipped = true;
+      }
+      if (clipped) {
+        // 运行中定时把最新尾部推给界面（覆盖显示），让用户始终能看到最新进度
+        const now = Date.now();
+        if (now - lastTailAt < TAIL_PUSH_MS) return;
+        lastTailAt = now;
+        let tailText = tailBuf.slice(-TAIL_SEND);
+        const nl = tailText.indexOf('\n');
+        if (nl >= 0) tailText = tailText.slice(nl + 1); // 从整行开始，避免半行/多字节字符被切断
+        send({ type: 'tail', text: tailText });
         return;
       }
       send({ type, text });
