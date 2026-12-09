@@ -112,17 +112,140 @@ function fmtElapsed(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-/** 逐行渲染输出（尾部优先）：行数超限只渲染最后 OUT_MAX_LINES 行，并标注前面省略的行数 */
+/** 逐行渲染输出（尾部优先）：行数超限只渲染最后 OUT_MAX_LINES 行，并标注前面省略的行数；
+ *  连续重复块折叠（见 collapseRepeats），避免 Qt 之类的大段重复警告淹没尾部。 */
 function renderOutputLines(text: string): React.ReactNode[] {
   const lines = text.replace(/\n$/, '').split('\n');
-  const omitted = Math.max(0, lines.length - OUT_MAX_LINES);
-  const shown = omitted ? lines.slice(omitted) : lines;
+  const collapsed = collapseRepeats(lines);
+  const omitted = Math.max(0, collapsed.length - OUT_MAX_LINES);
+  const shown = omitted ? collapsed.slice(omitted) : collapsed;
   return [
     ...(omitted ? [<div key="omitted" className="dim">{t('term.outputLinesOmitted', { n: omitted })}</div>] : []),
-    ...shown.map((line, li) => (
-      <div key={`l${li}`} style={line ? undefined : { minHeight: '1.65em' }}>{renderLine(line)}</div>
+    ...shown.map((x, li) => (
+      <div key={`l${li}`} style={x.text ? undefined : { minHeight: '1.65em' }}>
+        {renderLine(x.text)}
+        {x.count && x.count > 1 && <span className="dim small"> {t('term.repeatN', { n: x.count })}</span>}
+      </div>
     )),
   ];
+}
+
+/** 连续重复块折叠：检测周期 1~3 的重复（Qt 警告常是两句交替重复），连续 ≥3 次折成一次 + ×N */
+function collapseRepeats(lines: string[]): { text: string; count?: number }[] {
+  const out: { text: string; count?: number }[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    let bestP = 0;
+    let bestTimes = 1;
+    for (let p = 1; p <= 3 && i + p * 3 <= lines.length; p++) {
+      let times = 1;
+      while (i + p * (times + 1) <= lines.length) {
+        let same = true;
+        for (let k = 0; k < p; k++) {
+          if (lines[i + k] !== lines[i + p * times + k]) {
+            same = false;
+            break;
+          }
+        }
+        if (!same) break;
+        times++;
+      }
+      if (times >= 3 && p * times > bestP * bestTimes) {
+        bestP = p;
+        bestTimes = times;
+      }
+    }
+    if (bestP > 0) {
+      for (let k = 0; k < bestP; k++) out.push({ text: lines[i + k]!, count: bestTimes });
+      i += bestP * bestTimes;
+    } else {
+      out.push({ text: lines[i]! });
+      i++;
+    }
+  }
+  return out;
+}
+
+/** 输出片段（按到达顺序）；dim = 省略提示这类辅助行 */
+type Seg = { t: 'out' | 'err'; text: string; dim?: boolean };
+
+/** 保留前 n 字符（跨段，丢弃之后的内容） */
+function truncateSegsEnd(segs: Seg[], n: number): Seg[] {
+  const out: Seg[] = [];
+  let left = n;
+  for (const s of segs) {
+    if (left <= 0) break;
+    if (s.text.length <= left) {
+      out.push(s);
+      left -= s.text.length;
+    } else {
+      out.push({ ...s, text: s.text.slice(0, left) });
+      left = 0;
+    }
+  }
+  return out.filter((s) => s.text);
+}
+
+/** 丢弃前 n 字符（跨段，从剩下的部分开始） */
+function truncateSegsStart(segs: Seg[], n: number): Seg[] {
+  const out: Seg[] = [];
+  let left = n;
+  for (const s of segs) {
+    if (left >= s.text.length) {
+      left -= s.text.length;
+      continue;
+    }
+    if (left > 0) {
+      out.push({ ...s, text: s.text.slice(left) });
+      left = 0;
+    } else {
+      out.push(s);
+    }
+  }
+  return out.filter((s) => s.text);
+}
+
+/** 片段级头尾裁剪：超过 OUT_HEAD+OUT_TAIL 时保留头/尾，中间插一条省略标记（不改变顺序）。
+ *  头尾都**对齐到换行**：宁愿多省一点，也不要把一行切成两半（旧 clip() 同规则）。 */
+function clipSegments(segs: Seg[]): Seg[] {
+  const total = segs.reduce((n, s) => n + s.text.length, 0);
+  const max = OUT_HEAD + OUT_TAIL;
+  if (total <= max) return segs.map((s) => ({ ...s }));
+  let head: Seg[] = [];
+  let headLeft = OUT_HEAD;
+  for (const s of segs) {
+    if (headLeft <= 0) break;
+    if (s.text.length <= headLeft) {
+      head.push({ ...s });
+      headLeft -= s.text.length;
+    } else {
+      head.push({ t: s.t, text: s.text.slice(0, headLeft) });
+      headLeft = 0;
+    }
+  }
+  // 头部截到最近的换行之后（没有换行就保持原样，避免把整段都丢掉）
+  const hnl = head.map((s) => s.text).join('').lastIndexOf('\n');
+  if (hnl >= 0) head = truncateSegsEnd(head, hnl + 1);
+
+  let tail: Seg[] = [];
+  let tailLeft = OUT_TAIL;
+  for (let i = segs.length - 1; i >= 0 && tailLeft > 0; i--) {
+    const s = segs[i]!;
+    if (s.text.length <= tailLeft) {
+      tail.unshift({ ...s });
+      tailLeft -= s.text.length;
+    } else {
+      tail.unshift({ t: s.t, text: s.text.slice(-tailLeft) });
+      tailLeft = 0;
+    }
+  }
+  // 尾部从最近的换行之后开始（丢掉开头那半行）
+  const tnl = tail.map((s) => s.text).join('').indexOf('\n');
+  if (tnl >= 0) tail = truncateSegsStart(tail, tnl + 1);
+
+  const kept =
+    head.reduce((n, s) => n + s.text.length, 0) + tail.reduce((n, s) => n + s.text.length, 0);
+  return [...head, { t: 'out', text: `\n${t('term.outputOmitted', { n: total - kept })}\n`, dim: true }, ...tail];
 }
 
 /** 一条执行记录（命令 + 它的输出） */
@@ -143,6 +266,12 @@ interface Entry {
   elapsedMs?: number;
   /** 执行期间用户发送给命令 stdin 的内容（管道没有 TTY 回显，这里补一条 `→ 内容`） */
   inputs?: string[];
+  /** 按到达顺序的输出片段（stdout/stderr 交错）；旧记录没有，回退到 stdout/stderr */
+  segments?: Seg[];
+  /** 执行摘要（服务端在推送上限之外单独保留）：关键行 + 最后 30 行 */
+  summary?: { key: string[]; tail: string[] };
+  /** 完整日志文件名（/api/terminal/log?name=...） */
+  logName?: string;
 }
 
 const HIST_KEY = 'svngit-term-history';
@@ -356,6 +485,14 @@ export function TerminalModal(props: {
     setEntries((prev) => [...prev, { cmd, dir: cwd, stdout: '', stderr: '', ok: false, running: true }]);
     let out = '';
     let errText = '';
+    /** 按到达顺序的输出片段（stdout/stderr 交错）：界面按真实顺序渲染，不再"stdout 全在前、stderr 全在后" */
+    let segs: Seg[] = [];
+    const appendSeg = (t: 'out' | 'err', text: string) => {
+      const last = segs[segs.length - 1];
+      if (last && last.t === t) last.text += text;
+      else segs.push({ t, text });
+      if (segs.length > 400) segs = clipSegments(segs); // 防极端碎片化（每行一个事件）撑大数组
+    };
     let lastFlush = 0;
     /** 实时刷新最后一条记录（节流：大输出不每行 setState，100ms 一次） */
     const flush = (force = false) => {
@@ -367,7 +504,7 @@ export function TerminalModal(props: {
         const last = prev[prev.length - 1]!;
         if (!last.running) return prev;
         const next = [...prev];
-        next[next.length - 1] = { ...last, stdout: clip(out), stderr: clip(errText) };
+        next[next.length - 1] = { ...last, stdout: clip(out), stderr: clip(errText), segments: clipSegments(segs) };
         return next;
       });
     };
@@ -378,7 +515,7 @@ export function TerminalModal(props: {
         const last = prev[prev.length - 1]!;
         if (!last.running) return prev;
         const next = [...prev];
-        next[next.length - 1] = { ...last, ...patch, elapsedMs: Date.now() - startedAt, running: false, stdout: clip(out), stderr: clip(errText) };
+        next[next.length - 1] = { ...last, ...patch, elapsedMs: Date.now() - startedAt, running: false, stdout: clip(out), stderr: clip(errText), segments: clipSegments(segs) };
         try {
           sessionStorage.setItem(ENTRIES_KEY, JSON.stringify(next.slice(-ENTRIES_MAX)));
         } catch {
@@ -407,7 +544,17 @@ export function TerminalModal(props: {
       }
       const dec = new TextDecoder();
       let buf = '';
-      type EndEvent = { ok?: boolean; aborted?: boolean; timedOut?: boolean; clipped?: boolean; tail?: string };
+      type EndEvent = {
+        ok?: boolean;
+        aborted?: boolean;
+        timedOut?: boolean;
+        clipped?: boolean;
+        tail?: string;
+        /** 服务端在推送上限之外单独保留的关键行/最后行 */
+        summary?: { key: string[]; tail: string[] };
+        /** 完整日志文件名（下载用） */
+        logName?: string;
+      };
       let end: EndEvent | null = null;
       for (;;) {
         const { done, value } = await reader.read();
@@ -426,18 +573,26 @@ export function TerminalModal(props: {
             continue; // 残行：忽略
           }
           if (ev.type === 'out') {
-            out += String(ev.text ?? '');
+            const text = String(ev.text ?? '');
+            out += text;
+            appendSeg('out', text);
             flush();
           } else if (ev.type === 'err') {
-            errText += String(ev.text ?? '');
+            const text = String(ev.text ?? '');
+            errText += text;
+            appendSeg('err', text);
             flush();
           } else if (ev.type === 'start') {
             // 命令已就绪：记下输入会话 id（执行中 Enter 用它把内容写进命令 stdin）
             sessionRef.current = String(ev.sessionId ?? '');
           } else if (ev.type === 'end') {
             end = ev as EndEvent;
-            // 推送被截断：服务端补发了真正的最后一段输出，用它覆盖（保证看到最新结果）
-            if (typeof ev.tail === 'string' && ev.tail) out = ev.tail;
+            // 推送被截断：服务端补发了真正的最后一段输出，用它覆盖（保证看到最新结果）。
+            // 按真实顺序渲染后无法区分这段里的 out/err，统一按普通输出显示。
+            if (typeof ev.tail === 'string' && ev.tail) {
+              out = ev.tail;
+              segs = [{ t: 'out', text: ev.tail }];
+            }
           }
         }
       }
@@ -452,6 +607,8 @@ export function TerminalModal(props: {
             : end?.clipped
               ? t('term.streamClipped')
               : undefined,
+        summary: end?.summary,
+        logName: end?.logName,
       });
       props.onChanged?.(); // 失败也算跑过：命令可能已经改了工作区/index（如 add 成功、commit 失败）
     } catch (e) {
@@ -865,15 +1022,58 @@ export function TerminalModal(props: {
                 </span>{' '}
                 $ {e.cmd}
               </div>
+              {/* 执行摘要：服务端在推送上限之外单独保留的关键行/最后行——
+                  编译脚本的成败、产物路径都在这里，不会被中间的警告/截断冲掉 */}
+              {e.summary && (e.summary.key.length > 0 || e.summary.tail.length > 0) && (
+                <details
+                  open
+                  style={{ margin: '6px 0', border: '1px solid var(--border)', borderRadius: 6, padding: '4px 8px', background: 'rgba(224,178,92,.08)' }}
+                >
+                  <summary style={{ cursor: 'pointer', color: 'var(--warn)', fontSize: 12 }}>{t('term.summary')}</summary>
+                  <div className="mono small" style={{ marginTop: 4, maxHeight: 220, overflow: 'auto' }}>
+                    {(e.summary.key.length > 0 ? e.summary.key.slice(-20) : e.summary.tail.slice(-12)).map((ln, k) => (
+                      <div
+                        key={k}
+                        style={{ color: /error|fatal|failed|failure|denied|错误|失败|异常/i.test(ln) ? 'var(--err)' : undefined }}
+                      >
+                        {renderLine(ln)}
+                      </div>
+                    ))}
+                  </div>
+                  {e.summary.key.length > 0 && e.summary.tail.length > 0 && (
+                    <details style={{ marginTop: 4 }}>
+                      <summary className="dim small" style={{ cursor: 'pointer' }}>{t('term.summaryTail')}</summary>
+                      <div className="mono small" style={{ marginTop: 4, maxHeight: 220, overflow: 'auto' }}>
+                        {e.summary.tail.slice(-30).map((ln, k) => (
+                          <div key={k}>{renderLine(ln)}</div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </details>
+              )}
               {/* 用 trim 判"有没有内容"：有些命令成功时只吐一个空行（如根目录下的 git rev-parse --show-prefix），
                   按非空字符串判会渲染出一个空白 div、用户看不到任何反馈 */}
-              {/* 逐行渲染：状态码/diff 的着色是按行首判断的（见 renderLine） */}
-              {e.stdout.trim() && (
-                <div style={{ color: 'var(--text)' }}>
-                  {renderOutputLines(e.stdout)}
+              {/* 逐行渲染：状态码/diff 的着色是按行首判断的（见 renderLine）。
+                  新记录按 segments **真实顺序**渲染 stdout/stderr；旧记录没有 segments，回退到分开渲染 */}
+              {e.segments && e.segments.length > 0 ? (
+                <div>
+                  {e.segments.map((seg, k) => (
+                    <div key={k} style={{ color: seg.dim ? 'var(--dim)' : seg.t === 'err' ? 'var(--err)' : 'var(--text)' }}>
+                      {renderOutputLines(seg.text)}
+                    </div>
+                  ))}
                 </div>
+              ) : (
+                <>
+                  {e.stdout.trim() && (
+                    <div style={{ color: 'var(--text)' }}>
+                      {renderOutputLines(e.stdout)}
+                    </div>
+                  )}
+                  {e.stderr.trim() && <div style={{ color: 'var(--err)' }}>{renderAnsi(e.stderr.replace(/\n$/, ''))}</div>}
+                </>
               )}
-              {e.stderr.trim() && <div style={{ color: 'var(--err)' }}>{renderAnsi(e.stderr.replace(/\n$/, ''))}</div>}
               {/* 执行期间用户发给命令 stdin 的内容（管道没有回显，这里补上「→ 内容」） */}
               {e.inputs?.map((x, k) => (
                 <div key={k} style={{ color: 'var(--accent)' }}>→ {x}</div>
@@ -896,6 +1096,14 @@ export function TerminalModal(props: {
                     : e.stdout.trim() || e.stderr.trim()
                       ? t('term.doneWithElapsed', { time })
                       : t('term.doneNoOutput', { time })}
+                </div>
+              )}
+              {/* 完整日志（服务端落盘，保留最近 10 次）：界面只显示头尾，需要全量时下载 */}
+              {!e.running && e.logName && (
+                <div style={{ marginTop: 4 }}>
+                  <a className="small" href={`/api/terminal/log?name=${encodeURIComponent(e.logName)}`} download>
+                    {t('term.downloadLog')}
+                  </a>
                 </div>
               )}
             </div>

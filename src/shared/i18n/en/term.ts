@@ -44,6 +44,11 @@ export const term = {
 
   // ---- Run status / receipt ----
   'term.running': 'Running… {time} elapsed (Ctrl+C to interrupt)',
+  'term.summary': 'Execution summary',
+  'term.summaryTail': 'Last section of output',
+  'term.downloadLog': 'Download full log',
+  'term.outputOmitted': '… ({n} characters omitted in the middle) …',
+  'term.repeatN': ' (×{n})',
   'term.runningInput': 'Type input for the running command, Enter to send',
   'term.send': 'Send',
   'term.inputFailed': 'Failed to send input: {msg}',

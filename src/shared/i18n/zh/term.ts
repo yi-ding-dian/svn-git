@@ -51,6 +51,11 @@ export const term = {
 
   // ---- 执行状态 / 回执 ----
   'term.running': '执行中… 已用 {time}（Ctrl+C 中断）',
+  'term.summary': '执行摘要',
+  'term.summaryTail': '最后一段输出',
+  'term.downloadLog': '下载完整日志',
+  'term.outputOmitted': '…（中间省略 {n} 字符）…',
+  'term.repeatN': '（×{n}）',
   'term.runningInput': '输入要发送给命令的内容，Enter 发送',
   'term.send': '发送',
   'term.inputFailed': '输入发送失败：{msg}',

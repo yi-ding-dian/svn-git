@@ -182,6 +182,7 @@ export const srv = {
   // ---- 终端（terminal.ts）----
   'srv.emptyCommand': 'Command is empty',
   'srv.terminalInputGone': 'The command has already finished; input was not sent',
+  'srv.terminalLogGone': 'Log file not found or already cleaned up',
   // ---- compress / extract ----
   'srv.archiveBadName': 'Invalid archive name',
   'srv.archiveExists': 'An archive with the same name already exists: {name}',

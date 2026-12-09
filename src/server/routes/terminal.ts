@@ -27,9 +27,41 @@ import { sendJson, readBody, type Ctx } from '../http/response.js';
 import { vcsOf, invalidateStatusCache } from '../repo-context.js';
 import { inRepoRoot } from '../path-safety.js';
 import { t } from '../../shared/i18n/index.js';
+import { CONFIG_DIR } from '../../config.js';
 
 /** 命令超时：10 分钟（原 30 秒，构建/测试脚本常超过；超时只是兜底，长命令随时可 Ctrl+C 中断） */
 const TIMEOUT_MS = 10 * 60_000;
+
+/** 终端完整日志：界面只显示尾部，全量落盘供「下载完整日志」；保留最近 10 次。 */
+const LOG_DIR = path.join(CONFIG_DIR, 'terminal-logs');
+const LOG_KEEP = 10;
+
+/** 新建日志前清理旧文件（保留最近 LOG_KEEP-1 个，加上本次正好 LOG_KEEP） */
+function pruneTerminalLogs(): void {
+  try {
+    const files = fs
+      .readdirSync(LOG_DIR)
+      .filter((f) => /^term-[\w.-]+\.log$/.test(f))
+      .map((f) => {
+        try {
+          return { f, t: fs.statSync(path.join(LOG_DIR, f)).mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is { f: string; t: number } => !!x)
+      .sort((a, b) => b.t - a.t);
+    for (const x of files.slice(LOG_KEEP - 1)) {
+      try {
+        fs.unlinkSync(path.join(LOG_DIR, x.f));
+      } catch {
+        /* 删不掉（权限/占用）：忽略 */
+      }
+    }
+  } catch {
+    /* 目录不存在等：忽略 */
+  }
+}
 
 /** 交互式输入会话：sessionId → 写入运行中子进程 stdin 的函数。
  *  只在流式执行期间存在（命令结束/断开即删）；id 随机，不知道就无法写入。
@@ -98,6 +130,27 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     return true;
   }
 
+  // 完整日志下载（本机/远程都可用）：只允许日志目录内的文件名，防路径穿越
+  if (p === '/api/terminal/log' && req.method === 'GET') {
+    const name = String(url.searchParams.get('name') ?? '');
+    if (!/^term-[\w.-]+\.log$/.test(name)) {
+      sendJson(res, 400, { error: t('srv.terminalLogGone') });
+      return true;
+    }
+    const abs = path.join(LOG_DIR, name);
+    if (!abs.startsWith(LOG_DIR + path.sep) || !fs.existsSync(abs)) {
+      sendJson(res, 404, { error: t('srv.terminalLogGone') });
+      return true;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${name}"`,
+      'Cache-Control': 'no-store',
+    });
+    fs.createReadStream(abs).pipe(res);
+    return true;
+  }
+
   // 交互式输入：把一行内容写入正在运行的命令 stdin（流式执行期间由 start 事件下发 sessionId）
   if (p === '/api/terminal/input' && req.method === 'POST') {
     const body = await readBody(req);
@@ -157,6 +210,35 @@ export async function handle(ctx: Ctx): Promise<boolean> {
      *  只保留最后 64KB，内存有界。 */
     const TAIL_KEEP = 64 * 1024;
     let tailBuf = '';
+    // 完整日志落盘（含超出推送上限之后的部分）：前端只显示尾部，全量给「下载完整日志」。
+    let logStream: fs.WriteStream | null = null;
+    let logName: string | null = null;
+    try {
+      fs.mkdirSync(LOG_DIR, { recursive: true });
+      pruneTerminalLogs();
+      logName = `term-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}.log`;
+      logStream = fs.createWriteStream(path.join(LOG_DIR, logName));
+      logStream.on('error', () => {
+        logStream = null; // 日志写失败不影响命令本身
+      });
+    } catch {
+      logStream = null;
+    }
+    /** 执行摘要：不受 512KB 推送上限影响——最后 200 行 + 关键行（错误/结果/产物/步骤）。
+     *  编译脚本的最后几行（成功/失败、产物路径）是用户最关心的，截断不能把它们弄丢。 */
+    const tailLines: string[] = [];
+    const keyLines: string[] = [];
+    const KEY_RE =
+      /(?:error|fatal|failed|failure|denied|not found|错误|失败|异常|警告|\[RESULT\]|\[PRODUCT\]|=====|产物|tar\.gz|成功|完成)/i; // i18n-ignore: 解析日志关键词
+    const remember = (line: string) => {
+      if (!line) return;
+      if (tailLines[tailLines.length - 1] !== line) tailLines.push(line);
+      if (tailLines.length > 200) tailLines.splice(0, tailLines.length - 200);
+      if (KEY_RE.test(line) && keyLines[keyLines.length - 1] !== line) {
+        keyLines.push(line);
+        if (keyLines.length > 80) keyLines.splice(0, keyLines.length - 80);
+      }
+    };
     const send = (ev: unknown) => {
       if (res.writableEnded) return;
       try {
@@ -166,6 +248,15 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       }
     };
     const push = (type: 'out' | 'err', text: string) => {
+      // 完整日志与摘要都按到达顺序记录（不受推送上限影响）
+      if (logStream) {
+        try {
+          logStream.write(text);
+        } catch {
+          /* 写日志失败：忽略 */
+        }
+      }
+      for (const ln of text.split('\n')) if (ln.trim()) remember(ln);
       tailBuf = (tailBuf + text).slice(-TAIL_KEEP);
       if (clipped) return;
       total += text.length;
@@ -175,6 +266,20 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       }
       send({ type, text });
     };
+    /** 关闭日志流并等落盘（下载按钮在 end 之后才可用，避免读到半截文件） */
+    const closeLog = () =>
+      new Promise<void>((resolve) => {
+        if (!logStream) {
+          resolve();
+          return;
+        }
+        try {
+          logStream.end(() => resolve());
+        } catch {
+          resolve();
+        }
+      });
+    const summaryOf = () => ({ key: keyLines.slice(-40), tail: tailLines.slice(-30) });
     let r: Awaited<ReturnType<typeof runStream>>;
     try {
       r = await runStream(cmdline, [], {
@@ -206,7 +311,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       terminalInputs.delete(sessionId);
       // 子进程起不来等：响应头已发送，不能再走 sendJson（会 ERR_HTTP_HEADERS_SENT 把进程带崩）
       send({ type: 'err', text: `${(e as Error).message}\n` });
-      send({ type: 'end', ok: false, code: -1 });
+      await closeLog();
+      send({ type: 'end', ok: false, code: -1, summary: summaryOf(), logName: logName ?? undefined });
       res.end();
       return true;
     }
@@ -215,6 +321,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     // 命令可能改了工作区/索引 —— 失效状态缓存（同非流式分支）
     invalidateStatusCache(repo.root);
     // clipped 时补发最终尾部：前端用它覆盖显示，保证"最新结果"可见
+    // summary 是**不受上限影响**的关键行/最后行（编译脚本的成败与产物路径在这里）
+    await closeLog();
     send({
       type: 'end',
       ok: r.code === 0,
@@ -223,6 +331,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       timedOut: r.timedOut === true,
       clipped,
       tail: clipped ? tailBuf : undefined,
+      summary: summaryOf(),
+      logName: logName ?? undefined,
     });
     res.end();
     return true;

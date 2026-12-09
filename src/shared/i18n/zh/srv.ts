@@ -196,6 +196,7 @@ export const srv = {
   // ---- 终端（terminal.ts）----
   'srv.emptyCommand': '命令为空',
   'srv.terminalInputGone': '命令已经结束，输入没有发送',
+  'srv.terminalLogGone': '日志文件不存在或已被清理',
   // ---- 压缩 / 解压 ----
   'srv.archiveBadName': '压缩文件名不合法',
   'srv.archiveExists': '同名压缩包已存在：{name}',
