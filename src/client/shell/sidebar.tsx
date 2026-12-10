@@ -10,6 +10,7 @@ import { get, post, type HistoryItem, type ProjectProbe } from '../shared/api.js
 import { baseName } from '../shared/utils.js';
 import { historyEntryKey, historyOpenPath } from '../repo/recent.js';
 import { startTask, useTasks, pollTransferProgress } from '../shared/tasks.js';
+import { isStatusScanBusy } from '../shared/status-scan-busy.js';
 import { launchMagicFlight } from '../animations/index.js';
 import { ResizeCursor, useResizeCursor } from '../ui/use-resize-cursor.js';
 import { t } from '../../shared/i18n/index.js';
@@ -236,6 +237,11 @@ export function Sidebar(props: {
     const queue = props.history.filter((h) => h.type !== 'wsl' && h.type !== 'dir');
     const worker = async (): Promise<void> => {
       while (alive) {
+        // 完整扫描期间暂停自动远程探测：svn status -u 会抢同一工作副本的锁/磁盘 IO
+        if (isStatusScanBusy()) {
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
         const h = queue.shift();
         if (!h) return;
         try {

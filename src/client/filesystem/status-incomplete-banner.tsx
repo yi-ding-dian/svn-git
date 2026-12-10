@@ -1,10 +1,15 @@
 /** 「完整扫描」横幅：超大工作副本走浅扫描时，目录角标不含子目录内部变更，
- *  忽略标记也可能被跳过。本机用户可以主动触发一次完整扫描（范围=当前操作范围）：
- *  同步执行（确认框已提示可能短暂无响应），服务端缓存 5 分钟，写操作后自动失效。
+ *  忽略标记也可能被跳过。本机用户可以主动触发一次完整扫描（范围=当前操作范围）。
+ *
+ *  扫描作为**后台任务**运行（顶栏任务面板可看进度/取消）：不再让页面同步等待，
+ *  期间可以继续操作；完成/失败走统一的任务通知。服务端缓存 5 分钟，写操作后自动失效。
  *  共享只读访客只看到提示，不提供按钮——后端对远程非 GET 同样拒绝。 */
 import React, { useEffect, useRef, useState } from 'react';
 import { t } from '../../shared/i18n/index.js';
 import { post } from '../shared/api.js';
+import { startTask, hasRunningTask } from '../shared/tasks.js';
+import { setStatusScanBusy } from '../shared/status-scan-busy.js';
+import { launchMagicFlight } from '../animations/index.js';
 import { ConfirmModal } from '../ui/prompt.js';
 
 export function StatusIncompleteBanner(props: {
@@ -14,42 +19,60 @@ export function StatusIncompleteBanner(props: {
   readOnly: boolean;
   /** 扫描完成后刷新当前目录（强制重新加载，命中服务端完整缓存） */
   onDone: () => void;
+  /** 打开「打开项目」弹窗并定位到当前浏览目录（把子项目单独打开，状态更完整、扫描更快） */
+  onPickSubproject?: () => void;
   onToast: (msg: string, err?: boolean) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
-  const [scanning, setScanning] = useState(false);
-  const [sec, setSec] = useState(0);
   /** 本次进入项目内不再提示（刷新/切目录仍显示；用户主动关掉才收起） */
   const [dismissed, setDismissed] = useState(false);
-  const timerRef = useRef<number | null>(null);
-
+  /** 任务完成时组件可能已经卸载（切了项目）：只在还挂着时刷新目录 */
+  const aliveRef = useRef(true);
+  /** 「完整扫描」按钮：飞行线从这里飞向顶栏沙漏 */
+  const scanBtnRef = useRef<HTMLButtonElement | null>(null);
   useEffect(
     () => () => {
-      if (timerRef.current) window.clearInterval(timerRef.current);
+      aliveRef.current = false;
     },
     [],
   );
 
   if (dismissed) return null;
 
-  const start = async () => {
+  const start = () => {
     setConfirming(false);
-    setScanning(true);
-    setSec(0);
-    timerRef.current = window.setInterval(() => setSec((s) => s + 1), 1000);
-    try {
-      const r = await post.statusFull();
-      props.onToast(t('fs.incomplete.done', { n: r.count, sec: Math.max(1, Math.round(r.elapsedMs / 1000)) }));
-      props.onDone();
-    } catch (e) {
-      props.onToast(t('fs.incomplete.failed', { msg: (e as Error).message }), true);
-    } finally {
-      setScanning(false);
-      if (timerRef.current) {
-        window.clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
+    if (hasRunningTask('status-full')) {
+      props.onToast(t('fs.incomplete.running'), true);
+      return;
     }
+    const scopeLabel = props.scope || t('fs.repoRootDir');
+    // 先取按钮位置（收起横幅后 DOM 就没了），飞行线从按钮飞向顶栏沙漏
+    const r = scanBtnRef.current?.getBoundingClientRect();
+    setDismissed(true);
+    // 扫描期间暂停其他自动轮询（远程探测等），减少同一工作副本的锁竞争
+    setStatusScanBusy(true);
+    startTask({
+      kind: 'status-full',
+      title: t('fs.incomplete.taskTitle', { scope: scopeLabel }),
+      run: async (signal) => {
+        try {
+          const r = await post.statusFull(signal);
+          if (aliveRef.current) props.onDone();
+          return {
+            ok: true,
+            message: t('fs.incomplete.done', {
+              n: r.count,
+              sec: Math.max(1, Math.round(r.elapsedMs / 1000)),
+            }),
+            data: r,
+          };
+        } finally {
+          setStatusScanBusy(false);
+        }
+      },
+    });
+    if (r) launchMagicFlight({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    props.onToast(t('fs.incomplete.background'));
   };
 
   return (
@@ -69,15 +92,16 @@ export function StatusIncompleteBanner(props: {
         }}
       >
         <span style={{ flex: 1, minWidth: 0 }}>
-          {props.readOnly
-            ? t('fs.incomplete.remote')
-            : scanning
-              ? t('fs.incomplete.scanning', { sec })
-              : t('fs.incomplete.hint')}
+          {props.readOnly ? t('fs.incomplete.remote') : t('fs.incomplete.hint')}
         </span>
-        {!props.readOnly && !scanning && (
+        {!props.readOnly && (
           <>
-            <button className="mini" onClick={() => setConfirming(true)}>
+            {props.onPickSubproject && (
+              <button className="mini btn-accent" onClick={props.onPickSubproject}>
+                {t('fs.incomplete.pickSubproject')}
+              </button>
+            )}
+            <button ref={scanBtnRef} className="mini" onClick={() => setConfirming(true)}>
               {t('fs.incomplete.scan')}
             </button>
             <button className="mini" onClick={() => setDismissed(true)} title={t('fs.incomplete.dismiss')}>
@@ -91,7 +115,7 @@ export function StatusIncompleteBanner(props: {
           title={t('fs.incomplete.confirmTitle')}
           message={t('fs.incomplete.confirmBody', { scope: props.scope || t('fs.repoRootDir') })}
           confirmLabel={t('fs.incomplete.confirmGo')}
-          onConfirm={() => void start()}
+          onConfirm={start}
           onCancel={() => setConfirming(false)}
         />
       )}

@@ -18,7 +18,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
 
   if (p === '/api/locate') {
     // 定位：目录（含子目录）下 code 匹配的文件，按 mtime 降序（点击文件夹角标跳"最近一个"）
-    const { repo } = vcsOf();
+    const { vcs, repo } = vcsOf();
     const dir = String(url.searchParams.get('dir') ?? '').replace(/\/$/, '');
     const code = String(url.searchParams.get('code') ?? '');
     if (!code || !inRepoRoot(repo.root, path.join(repo.root, dir))) {
@@ -26,21 +26,50 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       sendJson(res, 400, { error: t('srv.invalidParams') });
       return true;
     }
-    const items = (await getStatusCached(repo, false)) as { path: string; code: string }[];
     const prefix = dir ? dir + '/' : '';
-    let list = items.filter((i) => i.path.startsWith(prefix) && i.path !== dir && i.code === code);
+    /** 命中条件：目录自身（整目录 A/D 等状态）**或**目录内部同状态的文件 */
+    const matchCode = (i: { path: string; code: string }) =>
+      i.code === code && (i.path === dir || (i.path.startsWith(prefix) && i.path !== dir));
+    let items = (await getStatusCached(repo, false)) as { path: string; code: string }[];
+    let list = items.filter(matchCode);
+    // 超大工作副本会降级为浅扫描：全局状态里没有子目录内部的条目，直接过滤会得到空列表
+    //（点击目录角标没反应）。这里对**目标子目录**补一次深扫描，只扫这一块，不扫整仓。
+    if (!list.length && dir) {
+      const ac = new AbortController();
+      res.on('close', () => {
+        if (!res.writableEnded) ac.abort();
+      });
+      const timer = setTimeout(() => ac.abort(), 15_000); // 大目录兜底：超时按空结果处理
+      try {
+        const scoped = vcs.statusAt
+          ? await vcs.statusAt(repo.root, dir, false, ac.signal)
+          : await vcs.status(dir);
+        items = scoped as { path: string; code: string }[];
+        list = items.filter(matchCode);
+      } catch {
+        /* 深扫描失败/超时：按空结果处理，前端会提示 */
+      } finally {
+        clearTimeout(timer);
+      }
+    }
     if (list.length > 1000) list = list.slice(0, 1000); // 超大目录保护：最多统计前 1000
-    const out = list
-      .map((i) => {
+    // mtime 用异步 stat（限并发），避免 1000 次同步 stat 卡住服务端主线程（大项目/慢盘）
+    const out: { path: string; mtime: number }[] = [];
+    let cursor = 0;
+    const worker = async (): Promise<void> => {
+      while (cursor < list.length) {
+        const i = list[cursor++]!;
         let mtime = 0;
         try {
-          mtime = fs.statSync(path.join(repo.root, i.path)).mtimeMs;
+          mtime = (await fs.promises.stat(path.join(repo.root, i.path))).mtimeMs;
         } catch {
           /* 已删除磁盘文件：mtime 0 排最后 */
         }
-        return { path: i.path, mtime };
-      })
-      .sort((a, b) => b.mtime - a.mtime);
+        out.push({ path: i.path, mtime });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(32, list.length) }, worker));
+    out.sort((a, b) => b.mtime - a.mtime);
     sendJson(res, 200, { files: out });
     return true;
   }

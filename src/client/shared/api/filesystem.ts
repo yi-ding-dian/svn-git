@@ -347,7 +347,8 @@ export const postFilesystem = {
     ),
   /** 用户主动触发的完整扫描（范围=当前操作范围）：超大工作副本浅扫描看不到子目录内部变更时使用。
    *  同步执行（界面可能短暂无响应），结果在服务端缓存 5 分钟；写操作后自动失效。仅本机可调用。 */
-  statusFull: () => api<{ ok: boolean; count: number; elapsedMs: number }>('/api/status/full', json({})),
+  statusFull: (signal?: AbortSignal) =>
+    api<{ ok: boolean; count: number; elapsedMs: number }>('/api/status/full', json({}, signal)),
   /** 模块索引注入/更新（included：勾选保留的 path 清单，null/缺省=全保留）；clear=清除作用目录注入 */
   moduleIndexSet: (dir: string, md: string, included: string[] | null) =>
     api<{ ok: boolean; count: number }>('/api/module-index', json({ dir, md, included })),

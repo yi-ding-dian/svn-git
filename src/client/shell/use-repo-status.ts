@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, type LogEntry } from '../shared/api.js';
+import { isStatusScanBusy } from '../shared/status-scan-busy.js';
 
 export interface RemoteHint {
   behind: number;
@@ -115,8 +116,13 @@ export function useRepoStatus(opts: { repoType?: string | null; repoRoot?: strin
 
   useEffect(() => {
     // 首次延迟 6s 再检查远程：网络不通时 fetch 慢，立即并发会占住浏览器连接槽、阻塞目录加载
-    const first = setTimeout(checkRemote, 6_000);
-    const t = setInterval(checkRemote, 120_000);
+    // 完整扫描期间跳过：svn status -u 会和全量扫描抢同一工作副本的锁/磁盘 IO
+    const first = setTimeout(() => {
+      if (!isStatusScanBusy()) checkRemote();
+    }, 6_000);
+    const t = setInterval(() => {
+      if (!isStatusScanBusy()) checkRemote();
+    }, 120_000);
     return () => {
       clearTimeout(first);
       clearInterval(t);

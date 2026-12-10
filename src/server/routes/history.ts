@@ -64,11 +64,11 @@ const FULL_IGNORE_MAX_BYTES = 8 * 1024 * 1024;
 
 /** 完整扫描时顺带跑一次 `svn status --no-ignore`（限定范围），结果缓存 5 分钟：
  *  超大工作副本平时会跳过忽略检测（条目标 ? 而非 I），完整扫描后用户应看到准确标记。 */
-async function collectFullIgnored(repo: RepoInfo, scope: string): Promise<void> {
+async function collectFullIgnored(repo: RepoInfo, scope: string, signal?: AbortSignal): Promise<void> {
   try {
     const args = ['status', '--no-ignore'];
     if (scope) args.push(scope);
-    const r = await run('svn', args, { cwd: repo.root, timeoutMs: 120_000 });
+    const r = await run('svn', args, { cwd: repo.root, timeoutMs: 120_000, signal });
     if (r.code !== 0 || r.stdout.length > FULL_IGNORE_MAX_BYTES) return;
     const paths = new Set<string>();
     for (const line of r.stdout.split('\n')) {
@@ -207,12 +207,16 @@ export async function handle(ctx: Ctx): Promise<boolean> {
 
       if (p === '/api/status/full' && ctx.req.method === 'POST') {
         // 用户主动触发的**完整扫描**：范围 = 当前操作范围（打开的子项目；打开根则整仓）。
-        // 同步执行（确认框已写明期间界面可能短暂无响应）；结果缓存 5 分钟，
-        // 期间列目录/轮询/提交列表都优先用它，不会被浅扫描重新冲掉。
+        // 前端把它当后台任务跑（顶栏任务面板可取消）；请求断开/取消时终止 svn 子进程。
+        // 结果缓存 5 分钟，期间列目录/轮询/提交列表都优先用它，不会被浅扫描重新冲掉。
         const { vcs, repo } = vcsOf();
         const scope = currentScope(repo.root);
         const key = `${repo.root}::${scope}`;
         const t0 = Date.now();
+        const ac = new AbortController();
+        ctx.res.on('close', () => {
+          if (!ctx.res.writableEnded) ac.abort();
+        });
         let task = fullScanInflight.get(key);
         if (!task) {
           // statusAt 走 execAt，不做 huge 降级判断 —— 这正是"强制全量"的入口。
@@ -220,9 +224,9 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           task = (async () => {
             const [st] = await Promise.all([
               repo.type === 'svn' && vcs.statusAt
-                ? vcs.statusAt(repo.root, scope || undefined)
+                ? vcs.statusAt(repo.root, scope || undefined, false, ac.signal)
                 : vcs.status(scope || undefined),
-              repo.type === 'svn' ? collectFullIgnored(repo, scope) : Promise.resolve(),
+              repo.type === 'svn' ? collectFullIgnored(repo, scope, ac.signal) : Promise.resolve(),
             ]);
             return st;
           })();

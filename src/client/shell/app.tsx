@@ -567,6 +567,7 @@ export function App() {
                   onCommitSelect={openCommitSelect}
                   onUpdateDir={doUpdateDir}
                   onToast={showToast}
+                  onOpenProject={(startDir) => setModal({ type: 'open', startDir })}
                   // 从对比视图进入的全屏退出时：回到对比视图（DiffView 常驻，位置保留）
                   onReturnToDiff={() => setView('diff')}
                 />

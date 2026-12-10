@@ -91,6 +91,8 @@ interface Props {
   onDirChange?: (dir: string) => void;
   /** 从对比视图进入的全屏退出时：回到对比视图 */
   onReturnToDiff?: () => void;
+  /** 打开「打开项目」弹窗（可带起始目录）：大项目建议把子项目单独打开 */
+  onOpenProject?: (startDir?: string) => void;
 }
 
 
@@ -726,6 +728,7 @@ export function FsView(props: Props) {
     setSelected,
     setDir,
     relOf,
+    onToast: props.onToast,
   });
   clearPendingLocateRef.current = () => setPendingLocate(null);
 
@@ -1756,6 +1759,15 @@ export function FsView(props: Props) {
             scope={props.startRel ?? ''}
             readOnly={!!(props.remote || props.shareReadOnly)}
             onDone={() => void load(dir, true)}
+            onPickSubproject={
+              props.onOpenProject
+                ? () => {
+                    const root = (props.repoRoot ?? '').replace(/[\\/]+$/, '');
+                    const sep = root.includes('\\') ? '\\' : '/';
+                    props.onOpenProject?.(dir ? `${root}${sep}${dir.split('/').join(sep)}` : root);
+                  }
+                : undefined
+            }
             onToast={props.onToast}
           />
         )}

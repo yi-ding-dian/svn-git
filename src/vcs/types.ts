@@ -270,7 +270,7 @@ export interface Vcs {
   wcRootOf?(absPath: string): Promise<string | null>;
   /** 在指定工作副本根下查状态（嵌套工作副本用；父 WC 的 status 不会进入别人的工作副本）。
    *  返回的 path 相对 rootAbs；shallow=true 只列直接子项。 */
-  statusAt?(rootAbs: string, pathRel?: string, shallow?: boolean): Promise<FileStatus[]>;
+  statusAt?(rootAbs: string, pathRel?: string, shallow?: boolean, signal?: AbortSignal): Promise<FileStatus[]>;
   /** 是否已判定为超大工作副本（svn 专有：降级为浅扫描后为 true，调用方据此按目录查询、隐藏聚合角标） */
   isHugeWc?(): boolean;
   /** 分页拉取：offset=跳过前 N 条（git --skip）；afterRev=从该版本之后继续拉（svn -r rev-1:1，0=从头）。limit<=0=全量 */

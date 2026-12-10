@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import { XMLParser } from 'fast-xml-parser';
 import { run, runStream, type RunResult } from './exec.js';
 import { classifySvnError } from './auth-errors.js';
-import { SVN_ITEM_MAP } from './status-codes.js';
+import { parseStatusXml as parseStatusXmlFile } from './status-parse.js';
+import { parseStatusInWorker } from './parse-in-worker.js';
 import { invalidateSvnIgnoreMap } from './ignore.js';
 import { t } from '../shared/i18n/index.js';
 import { progressDone, progressReport, progressStart, progressStepsStart, progressStepsAdvance } from '../transfer-progress.js';
@@ -413,72 +414,22 @@ export class SvnVcs {
 
   /** 在指定工作副本根下查状态（嵌套工作副本用：父 WC 的 status 不会进入别人的工作副本）。
    *  返回的 path 相对 rootAbs；shallow=true 时只列直接子项（轮询用）。 */
-  async statusAt(rootAbs: string, pathRel?: string, shallow = false): Promise<FileStatus[]> {
+  async statusAt(rootAbs: string, pathRel?: string, shallow = false, signal?: AbortSignal): Promise<FileStatus[]> {
     const args = ['status', '--xml', ...(shallow ? ['-N'] : [])];
     if (pathRel) args.push(pathRel);
-    const res = await this.execAt(rootAbs, args, { timeoutMs: 120_000 });
+    const res = await this.execAt(rootAbs, args, { timeoutMs: 120_000, signal });
     if (res.code !== 0) {
       const auth = this.authError(res);
       if (auth) throw new Error(auth);
       // svn status 失败: {err}
       throw new Error(t('vcs.svnStatusFailed', { err: res.stderr.trim() }));
     }
-    return this.parseStatusXml(res.stdout);
+    return shallow ? this.parseStatusXml(res.stdout) : await parseStatusInWorker(res.stdout, this.repo.root);
   }
 
-  /** svn status --xml 输出 → FileStatus[]（解析逻辑与是否浅扫描无关） */
+  /** svn status --xml 输出 → FileStatus[]（普通/浅扫描同步解析；完整扫描在 worker 线程解析） */
   private parseStatusXml(stdout: string): FileStatus[] {
-    const doc = this.xml.parse(stdout);
-    const targets = doc?.status?.target ?? [];
-    const list: FileStatus[] = [];
-    const targetsArr = Array.isArray(targets) ? targets : [targets];
-    for (const target of targetsArr) {
-      const entries = target?.entry;
-      if (!entries) continue;
-      const arr = Array.isArray(entries) ? entries : [entries];
-      for (const e of arr) {
-        // 路径统一成 '/'：全应用（浏览目录按 relDir 匹配、前端取父目录）都用 '/'，
-        // 而 **Windows 上 svn status --xml 的 path 是反斜杠**（`src\main.c`）——不转就会全线对不上：
-        // 文件列表的状态角标全丢、目录角标统计为 0、下面那段"缺失目录带 self/ 前缀"的判定也失效。
-        // POSIX 上 path.sep 就是 '/'，这一步是恒等变换（同 browse.ts 的 path.relative 处理）
-        const relPath = String(e['@_path'] ?? '').split(path.sep).join('/');
-        const wc = e['wc-status'] ?? {};
-        const item = String(wc['@_item'] ?? 'none');
-        if (item === 'none' || item === 'normal') continue; // 无变化条目
-        const code = SVN_ITEM_MAP[item] ?? '?';
-        const isDir = String(wc['@_kind'] ?? e['@_kind'] ?? 'file') === 'dir';
-        list.push({
-          path: relPath,
-          code,
-          isDir,
-          absPath: path.join(this.repo.root, relPath),
-          // item=incomplete 表示"工作副本不完整"（上次操作被中断），被 SVN_ITEM_MAP 映射成 '!'，
-          // 但成因和"文件真的缺失"完全不同——修法是 svn cleanup 而非 checkout，故单独带出来
-          incomplete: item === 'incomplete',
-          locked: String(wc['@_wc-locked'] ?? 'false') === 'true',
-          // 树冲突：本地在添加/修改，服务器那边却把同路径删除/移动了。conflicted 在列上只占一个字母，
-          // 界面容易看漏（用户就遇到"A 标着但点进去是空的"），故单独带出来供上层提示
-          treeConflicted: String(wc['@_tree-conflicted'] ?? 'false') === 'true',
-          // 复制源：status --xml 的 <commit> 节点已带 r/作者/日期，不必另跑 svn log（零成本）
-          copyFrom: String(wc['@_tree-conflicted'] ?? 'false') === 'true'
-            ? {
-                rev: String(wc.commit?.['@_revision'] ?? ''),
-                author: String(wc.commit?.author ?? ''),
-                date: String(wc.commit?.date ?? '').slice(0, 10),
-              }
-            : undefined,
-        });
-      }
-    }
-    // 缺失条目（svn status --xml 的 item="missing" 不输出 kind 属性，默认 'file' 会误解）：
-    // 目录整体从磁盘删除时，其子项同样以 missing 列出——存在"self/ 前缀"条目即为目录。
-    // 否则缺失目录会被当文件：revert 不带 --depth infinity（目录恢复但子项残留 missing）
-    for (const f of list) {
-      if (f.code === '!' && !f.isDir && list.some((x) => x.path.startsWith(f.path + '/'))) {
-        f.isDir = true;
-      }
-    }
-    return list;
+    return parseStatusXmlFile(stdout, this.repo.root);
   }
 
   /** svn log -v --xml：历史记录（可限定路径） */

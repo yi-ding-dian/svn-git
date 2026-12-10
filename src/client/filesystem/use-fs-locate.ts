@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, type FsData, type FsEntry } from '../shared/api.js';
+import { t } from '../../shared/i18n/index.js';
 import { flashBreadcrumbs } from '../animations/index.js';
 import { conflictPaths } from './use-wc-conflicts.js';
 import type { Mode, VisibleRow } from './utils.js';
@@ -48,8 +49,10 @@ export function useFsLocate(opts: {
   setSelected: React.Dispatch<React.SetStateAction<Set<string>>>;
   setDir: React.Dispatch<React.SetStateAction<string>>;
   relOf: (e: FsEntry) => string;
+  /** 定位请求较慢（大项目要深扫描）时给出反馈；找不到/失败时提示 */
+  onToast?: (msg: string, err?: boolean) => void;
 }) {
-  const { mode, visibleRows, listEntries, data, rowRefs, loadNode, setExpanded, diag, viewDir, breadcrumbRef, setFocusIndex, setSelected, setDir, relOf } = opts;
+  const { mode, dir, visibleRows, listEntries, data, rowRefs, loadNode, setExpanded, diag, viewDir, breadcrumbRef, setFocusIndex, setSelected, setDir, relOf, onToast } = opts;
 
   const [pendingLocate, setPendingLocate] = useState<LocateTarget | null>(null);
   /** 正在脉冲闪烁的条目（渲染时挂 .file-pulse） */
@@ -73,15 +76,31 @@ export function useFsLocate(opts: {
           .filter((p) => p === dirRel || p.startsWith(dirRel + '/'))
           .map((path) => ({ path, mtime: 0 }));
       } else {
+        // 列表/网格的 dirRel 与树模式行 rel 一样，都是**相对仓库根**（data-dir-rel 也是完整路径），
+        // 直接传给 /api/locate；服务端在浅扫描结果为空时会限定该目录补一次深扫描。
+        // 大项目可能触发服务端深扫描：超过 400ms 才提示，避免小项目闪一下
+        let slowTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+          if (token === locateTokenRef.current) onToast?.(t('fs.locate.searching'));
+        }, 400);
         try {
           const r = await get.locate(dirRel, code);
           files = r.files;
         } catch {
-          // 定位失败即忽略（接口异常/目录不存在时不打扰用户，角标下次点击可重试）
+          onToast?.(t('fs.locate.failed'), true);
           return;
+        } finally {
+          if (slowTimer) {
+            clearTimeout(slowTimer);
+            slowTimer = null;
+          }
         }
       }
-      if (token !== locateTokenRef.current || files.length === 0) return;
+      if (token !== locateTokenRef.current) return;
+      if (files.length === 0) {
+        // 浅扫描下目标目录可能还没扫到内部文件；提示用户先完整扫描当前范围
+        onToast?.(t('fs.locate.notFound', { code }), true);
+        return;
+      }
       const key = `${dirRel}::${code}`;
       const idx = (locateIdxRef.current.get(key) ?? 0) % files.length;
       locateIdxRef.current.set(key, idx + 1);
@@ -100,7 +119,7 @@ export function useFsLocate(opts: {
       // 统一走 pendingLocate：树=展开父链+高亮；列表/网格=进目录+选中（数据就绪后的滚动/脉冲在下面的 effect 里）
       setPendingLocate({ rel: target, at: Date.now(), code: code === 'TC' ? undefined : code, tc: code === 'TC' });
     },
-    [diag, viewDir, breadcrumbRef],
+    [diag, viewDir, breadcrumbRef, onToast],
   );
 
   // 定位第一步（树）：展开目标的父链并逐级加载
