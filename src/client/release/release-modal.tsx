@@ -87,6 +87,8 @@ export const ReleaseFormPanel = forwardRef<
     const taskNote = note.trim();
     const taskKind = info?.kind ?? 'package';
     const taskGithub = info?.isGithub !== false;
+    /** 发起时的项目根：弹窗关闭、切换项目后，CI 轮询仍要查这个仓库 */
+    const taskRoot = info?.root ?? '';
     // 阶段：脚本执行 → 等待 CI 启动 → 构建中 → 完成
     const steps = [
       t('ops.release.stepPublish'),
@@ -121,7 +123,7 @@ export const ReleaseFormPanel = forwardRef<
           setStep(steps.length);
           return { ok: true, message: t('ops.release.taskDoneNoCi', { tag: taskTag }) };
         }
-        return watchTag(taskTag, taskKind, setStep, steps.length, signal);
+        return watchTag(taskTag, taskKind, setStep, steps.length, signal, taskRoot);
       },
     });
     // startTask 已返回 id；run 在第一个 await 之后才会用到它
@@ -129,6 +131,7 @@ export const ReleaseFormPanel = forwardRef<
   };
 
   /** 轮询该 tag 的 CI 状态，直到完成/失败/超时。
+   *  root = 发起发布时的项目根：期间切到别的项目，也仍然查原仓库的 Actions。
    *  失败/超时时把 Actions 页面地址放进 data（通知窗据此给「查看日志」链接）。 */
   const watchTag = async (
     taskTag: string,
@@ -136,6 +139,7 @@ export const ReleaseFormPanel = forwardRef<
     setStep: (n: number) => void,
     doneStep: number,
     signal: AbortSignal,
+    root: string,
   ): Promise<{ ok: boolean; message: string; data?: unknown }> => {
     setStep(1);
     let noRun = 0;
@@ -148,7 +152,7 @@ export const ReleaseFormPanel = forwardRef<
     for (let i = 0; i < 240; i++) {
       if (signal.aborted) return { ok: false, message: t('ops.release.taskCancelled') };
       try {
-        const s = await get.releaseStatus(taskTag);
+        const s = await get.releaseStatus(taskTag, root || undefined);
         if (s.ok) {
           if (s.htmlUrl) htmlUrl = s.htmlUrl;
           if (s.status === 'pending') {

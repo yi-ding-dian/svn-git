@@ -19,6 +19,7 @@ import {
 } from '../release-artifacts.js';
 import { dockerImageSize } from '../docker-registry.js';
 import { FETCH_TIMEOUT_MS, githubFetchRaw } from '../github/client.js';
+import { loadHistory } from '../recent/history-store.js';
 
 const LEVELS = new Set(['patch', 'minor', 'major']);
 
@@ -306,6 +307,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     const images = gh ? resolveDockerImages(artifacts.images, gh.owner, gh.repo) : artifacts.images;
     sendJson(res, 200, {
       ok: true,
+      // 发起发布时的项目根：后台任务轮询 CI 要固定用它，避免用户中途切项目后查错仓库
+      root: repo.root,
       // 是否已接入一键发版（本地有 deploy/release.mjs）；false 时前端显示引导页
       supported: hasScript,
       // origin 是否 GitHub：非 GitHub 也能发版，只是不轮询 Actions
@@ -364,7 +367,21 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       sendJson(res, 400, { error: t('srv.releaseBadTag') });
       return true;
     }
-    sendJson(res, 200, await releaseStatus(repo.root, tag));
+    // 发布后台任务会带上发起时的项目根：用户中途切项目后，轮询仍查原仓库的 CI。
+    // 只接受当前项目或最近项目列表里的路径（避免任意路径触发 git 命令）。
+    const rootParam = String(url.searchParams.get('root') ?? '').trim();
+    let statusRoot = repo.root;
+    if (rootParam) {
+      const abs = path.resolve(rootParam);
+      const known =
+        abs === path.resolve(repo.root) || loadHistory().some((h) => path.resolve(h.path) === abs);
+      if (!known) {
+        sendJson(res, 400, { error: t('srv.releaseBadRoot') });
+        return true;
+      }
+      statusRoot = abs;
+    }
+    sendJson(res, 200, await releaseStatus(statusRoot, tag));
     return true;
   }
 

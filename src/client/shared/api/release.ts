@@ -94,6 +94,8 @@ export interface ReleaseCleanupPreview {
 /** 一键发版预检（/api/release） */
 export interface ReleaseInfo {
   ok: boolean;
+  /** 发起发布时的项目根（后台任务轮询 CI 用，切项目后仍指向原仓库） */
+  root: string;
   version: string;
   branch: string;
   /** 已跟踪文件有未提交改动（脚本会拒绝发版） */
@@ -193,8 +195,9 @@ export const getRelease = {
     api<{ ok: boolean; text?: string; error?: string }>('/api/release-guide-prompt'),
   dockerImageSizes: (tag: string) =>
     api<DockerImageSizesResult>(`/api/docker-image-sizes?tag=${encodeURIComponent(tag)}`),
-  /** 查某个 tag 的 CI 运行状态（发布后台任务轮询） */
-  releaseStatus: (tag: string) =>
+  /** 查某个 tag 的 CI 运行状态（发布后台任务轮询）。
+   *  root = 发起发布时的项目根：中途切项目后仍查原仓库的 CI。 */
+  releaseStatus: (tag: string, root?: string) =>
     api<{
       ok: boolean;
       error?: string;
@@ -204,7 +207,9 @@ export const getRelease = {
       artifacts: { name: string; size: number }[];
       /** Release 上的产物数量（用户能下载的 assets）；缺省 = 还没查到/没有 Release */
       releaseAssets?: number;
-    }>(`/api/release-status?tag=${encodeURIComponent(tag)}`),
+    }>(
+      `/api/release-status?tag=${encodeURIComponent(tag)}${root ? `&root=${encodeURIComponent(root)}` : ''}`,
+    ),
   /** 本地打包：检测项目里的打包脚本；传 script 时校验用户手动指定的脚本 */
   localBuildDetect: (script?: string) =>
     api<LocalBuildDetect>(`/api/local-build/detect${script ? `?script=${encodeURIComponent(script)}` : ''}`),
