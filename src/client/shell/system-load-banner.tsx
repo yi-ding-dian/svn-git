@@ -51,9 +51,16 @@ export function SystemLoadBanner(props: { hidden?: boolean }) {
 
   if (props.hidden || !visible || dismissed || !stats) return null;
 
+  // 服务端在高负载时顺带采样最高占用进程：横幅直接点名元凶（没有则为普通提醒）
+  const top = stats.topProcess;
+
   return (
     <div className="env-banner">
-      <span>{t('shell.sysLoad.banner', { p: Math.round(stats.cpu) })}</span>
+      <span>
+        {top
+          ? t('shell.sysLoad.bannerWith', { p: Math.round(stats.cpu), name: top.name, pid: top.pid })
+          : t('shell.sysLoad.banner', { p: Math.round(stats.cpu) })}
+      </span>
       <span className="grow" />
       <button className="mini" aria-label={t('ui.close')} onClick={() => setDismissed(true)}>×</button>
     </div>

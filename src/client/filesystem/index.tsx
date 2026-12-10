@@ -31,7 +31,7 @@ import { useCopyPaste } from './use-file-transfer.js';
 import { UploadConflictModal } from './upload-conflict.js';
 import { ModuleIndexDialog } from './module-index.js';
 import { StatusIncompleteBanner } from './status-incomplete-banner.js';
-import { ArchiveCompressModal, ArchiveExtractModal } from './archive-dialog.js';
+import { ArchiveCompressModal, ArchiveExtractModal, type RenderPickDir } from './archive-dialog.js';
 import { startTask, pollTransferProgress } from '../shared/tasks.js';
 
 /** 磁盘存在且可改名（renameItem 内部按状态分流：?/I 走磁盘改名，其余走 svn/git move）：
@@ -95,6 +95,8 @@ interface Props {
   onReturnToDiff?: () => void;
   /** 打开「打开项目」弹窗（可带起始目录）：大项目建议把子项目单独打开 */
   onOpenProject?: (startDir?: string) => void;
+  /** 目录选择弹窗（由 shell 组合根注入；filesystem 域不直接引用 repo 域的弹窗） */
+  renderPickDir?: RenderPickDir;
 }
 
 
@@ -1697,6 +1699,7 @@ export function FsView(props: Props) {
             dir={dir}
             file={archiveAsk.file}
             root={data?.root ?? props.repoRoot ?? ''}
+            renderPickDir={props.renderPickDir}
             onClose={() => setArchiveAsk(null)}
             onConfirm={(destDir) => {
               const f = archiveAsk.file;

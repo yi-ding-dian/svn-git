@@ -4,8 +4,20 @@
  *  真正的执行在 index.tsx（后台任务 + transfer-progress），这里只收集参数并校验。 */
 import React, { useState } from 'react';
 import { ModalShell } from '../ui/modal-shell.js';
-import { PickDirModal } from '../repo/pick-dir.js';
 import { t } from '../../shared/i18n/index.js';
+
+/** 目录选择弹窗的参数：组件实例由 shell 组合根注入（filesystem 域不直接引用 repo 域的弹窗，
+ *  「目录选择」界面属于打开项目流程，跨域引用会破坏前端分层，见 check-boundaries）。 */
+export interface PickDirRequest {
+  title: string;
+  startDir: string;
+  restrictTo?: string;
+  allowFiles?: boolean;
+  onPick: (path: string) => void;
+  onClose: () => void;
+}
+
+export type RenderPickDir = (props: PickDirRequest) => React.ReactNode;
 
 /** 仓库根绝对路径 → 相对路径（'/' 分隔）；不在根内返回 '' */
 function relOfRoot(root: string, abs: string): string {
@@ -92,6 +104,8 @@ export function ArchiveExtractModal(props: {
   root: string;
   onConfirm: (destDir: string) => void;
   onClose: () => void;
+  /** 目录选择弹窗（由 shell 组合根注入；不传则不显示「选择目录」按钮） */
+  renderPickDir?: RenderPickDir;
 }) {
   const [mode, setMode] = useState<'here' | 'custom'>('here');
   const [custom, setCustom] = useState('');
@@ -133,22 +147,23 @@ export function ArchiveExtractModal(props: {
             >
               {custom ? `${custom}/` : '—'}
             </span>
-            <button onClick={() => setPicking(true)}>{t('fs.archive.pickDir')}</button>
+            <button onClick={() => setPicking(true)} disabled={!props.renderPickDir}>
+              {t('fs.archive.pickDir')}
+            </button>
           </div>
         )}
       </div>
-      {picking && (
-        <PickDirModal
-          title={t('fs.archive.pickDir')}
-          startDir={props.root}
-          restrictTo={props.root}
-          onPick={(abs) => {
+      {picking &&
+        props.renderPickDir?.({
+          title: t('fs.archive.pickDir'),
+          startDir: props.root,
+          restrictTo: props.root,
+          onPick: (abs) => {
             setCustom(relOfRoot(props.root, abs));
             setPicking(false);
-          }}
-          onClose={() => setPicking(false)}
-        />
-      )}
+          },
+          onClose: () => setPicking(false),
+        })}
     </ModalShell>
   );
 }

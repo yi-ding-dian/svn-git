@@ -5,6 +5,20 @@
  *  内存优先用 /proc/meminfo 的 MemAvailable（含可回收缓存），与 `free -h` 的 available 一致；
  *  其他平台回退 os.freemem()。
  */
+/** 网络速率（应用所在环境） */
+export interface NetworkStats {
+  /** 下载速率（接收，字节/秒） */
+  rx: number;
+  /** 上传速率（发送，字节/秒） */
+  tx: number;
+  /** 累计接收字节 */
+  rxTotal: number;
+  /** 累计发送字节 */
+  txTotal: number;
+  /** 各真实网卡的实时速率（悬停明细用） */
+  interfaces: { name: string; rx: number; tx: number }[];
+}
+
 export interface SystemStats {
   /** CPU 使用率（0-100，保留一位小数） */
   cpu: number;
@@ -22,4 +36,8 @@ export interface SystemStats {
   uptime: number;
   /** 是否运行在 WSL 里（顶栏提示口径用） */
   wsl: boolean;
+  /** CPU ≥ 80% 时 CPU 最高的进程（高负载横幅点名用）；正常水平或平台不支持时为 null */
+  topProcess: { pid: number; name: string } | null;
+  /** 网络速率；平台不支持（非 Linux）时为 null，前端不显示 */
+  network: NetworkStats | null;
 }

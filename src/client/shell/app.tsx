@@ -14,6 +14,7 @@ import { HistoryView } from '../history/history.js';
 import { DiffView, type DiffTarget } from '../history/diff/index.js';
 import { FsView } from '../filesystem/index.js';
 import { OpenView } from '../repo/open.js';
+import { PickDirModal } from '../repo/pick-dir.js';
 import { type Modal } from './modal-types.js';
 import { AppHeader } from './header/index.js';
 import { TitleStrip } from './title-strip.js';
@@ -570,6 +571,8 @@ export function App() {
                   onUpdateDir={doUpdateDir}
                   onToast={showToast}
                   onOpenProject={(startDir) => setModal({ type: 'open', startDir })}
+                  // 目录选择弹窗由组合根注入：filesystem 域不直接引用 repo 域组件（前端分层约束）
+                  renderPickDir={(p) => <PickDirModal {...p} />}
                   // 从对比视图进入的全屏退出时：回到对比视图（DiffView 常驻，位置保留）
                   onReturnToDiff={() => setView('diff')}
                 />

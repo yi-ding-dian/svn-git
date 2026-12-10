@@ -28,6 +28,7 @@ import { vcsOf, invalidateStatusCache } from '../repo-context.js';
 import { inRepoRoot } from '../path-safety.js';
 import { t } from '../../shared/i18n/index.js';
 import { CONFIG_DIR } from '../../config.js';
+import { markTerminalProcessGroup, unmarkTerminalProcessGroup } from '../processes/sampler.js';
 
 /** 终端命令**不设超时**（用户要求长时间构建/编译不被打断）：
  *  执行器的 `timeoutMs: 0` = 不启动超时定时器；挂住的命令由用户 Ctrl+C 或关闭面板中断
@@ -298,6 +299,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       });
     const summaryOf = () => ({ key: keyLines.slice(-40), tail: tailLines.slice(-30) });
     let r: Awaited<ReturnType<typeof runStream>>;
+    /** 本命令的进程组 id：登记后进程排行会把整棵进程树标为「本应用终端」 */
+    let terminalPgid: number | undefined;
     try {
       r = await runStream(cmdline, [], {
         shell: true, // 完整命令行：管道 / 重定向 / && 都能用
@@ -308,6 +311,12 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         // 保持 stdin 打开：用户可在面板里输入内容发给运行中的命令（y/n、read 一行等）。
         // 不是 PTY，isatty 类程序仍然跑不了；命令结束/断开后立刻摘除，写不进去。
         openStdin: true,
+        onSpawn: (pid) => {
+          if (pid) {
+            terminalPgid = pid;
+            markTerminalProcessGroup(pid);
+          }
+        },
         onStdinReady: (write) => {
           terminalInputs.set(sessionId, write);
           send({ type: 'start', sessionId });
@@ -326,6 +335,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       });
     } catch (e) {
       terminalInputs.delete(sessionId);
+      if (terminalPgid) unmarkTerminalProcessGroup(terminalPgid);
       // 子进程起不来等：响应头已发送，不能再走 sendJson（会 ERR_HTTP_HEADERS_SENT 把进程带崩）
       send({ type: 'err', text: `${(e as Error).message}\n` });
       await closeLog();
@@ -335,6 +345,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     }
     // 命令结束：输入会话作废（之后的写入一律拒绝，避免发到下一个偶然同 id 的会话）
     terminalInputs.delete(sessionId);
+    if (terminalPgid) unmarkTerminalProcessGroup(terminalPgid);
     // 命令可能改了工作区/索引 —— 失效状态缓存（同非流式分支）
     invalidateStatusCache(repo.root);
     // clipped 时补发最终尾部：前端用它覆盖显示，保证"最新结果"可见
@@ -386,18 +397,27 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     if (!res.writableEnded) ac.abort();
   });
 
+  /** 本命令的进程组 id：运行期间在进程排行里标「本应用终端」 */
+  let terminalPgid: number | undefined;
   const r = await run(cmdline, [], {
     shell: true, // 完整命令行：管道 / 重定向 / && 都能用
     cwd,
     decode: 'auto', // 内容型输出走编码探测（GBK 内容行不乱码）
     timeoutMs: TIMEOUT_MS,
     signal: ac.signal,
+    onSpawn: (pid) => {
+      if (pid) {
+        terminalPgid = pid;
+        markTerminalProcessGroup(pid);
+      }
+    },
     env: {
       GIT_TERMINAL_PROMPT: '0', // 要账号密码时直接失败，别卡到超时
       GIT_PAGER: 'cat', // 管道里跑分页器会挂住；cat 等价于 --no-pager
       GIT_CONFIG_PARAMETERS: "'color.ui=always'", // 强制上色（见文件头）
     },
   });
+  if (terminalPgid) unmarkTerminalProcessGroup(terminalPgid);
 
   // 命令可能改了工作区/索引（哪怕是失败的中间状态）—— 一律失效状态缓存，否则界面显示旧状态
   invalidateStatusCache(repo.root);

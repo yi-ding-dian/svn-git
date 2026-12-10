@@ -8,9 +8,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import type { SystemStats } from '../../shared/system.js';
 import { sendJson, type Ctx } from '../http/response.js';
+import { topProcessSummary } from '../processes/sampler.js';
 
 /** CPU 采样周期 */
 const SAMPLE_MS = 2000;
+
+/** CPU 达到这个水平才顺带采样进程排行，给高负载横幅点名（平时不跑遍历） */
+const TOP_PROCESS_PERCENT = 80;
 
 const CORES = os.cpus().length;
 const CPU_MODEL = os.cpus()[0]?.model ?? '';
@@ -30,12 +34,72 @@ function cpuTimes(): { idle: number; total: number } {
 let previous = cpuTimes();
 let cpuPercent = 0;
 
+/** 网络：/proc/net/dev 两次采样的字节差。虚拟网卡不算（docker/veth/回环等） */
+const VIRTUAL_IFACE_RE = /^(lo|docker|veth|br-|virbr|vmnet|tun|tap|vnet)/i;
+
+interface NetCounters {
+  name: string;
+  /** 累计接收字节 */
+  rx: number;
+  /** 累计发送字节 */
+  tx: number;
+}
+
+function readNetCounters(): NetCounters[] | null {
+  try {
+    const text = fs.readFileSync('/proc/net/dev', 'utf8');
+    const out: NetCounters[] = [];
+    for (const line of text.split('\n')) {
+      const colon = line.indexOf(':');
+      if (colon < 0) continue;
+      const name = line.slice(0, colon).trim();
+      if (!name || VIRTUAL_IFACE_RE.test(name)) continue;
+      // 冒号后：接收 bytes packets errs drop fifo frame compressed multicast | 发送 bytes packets …
+      const f = line.slice(colon + 1).trim().split(/\s+/);
+      out.push({ name, rx: Number(f[0]) || 0, tx: Number(f[8]) || 0 });
+    }
+    return out.length ? out : null;
+  } catch {
+    /* 非 Linux：不提供网络速率 */
+    return null;
+  }
+}
+
+let previousNet = readNetCounters();
+let previousNetAt = Date.now();
+/** 各网卡实时速率（字节/秒） */
+let netRates: { name: string; rx: number; tx: number }[] = [];
+/** 累计流量（按网卡计数求和） */
+let netTotals = { rx: 0, tx: 0 };
+
 setInterval(() => {
   const now = cpuTimes();
   const total = now.total - previous.total;
   const idle = now.idle - previous.idle;
   cpuPercent = total > 0 ? Math.min(100, Math.max(0, (1 - idle / total) * 100)) : 0;
   previous = now;
+
+  // 网络速率与 CPU 同一采样窗口
+  const nowNet = readNetCounters();
+  const nowMs = Date.now();
+  if (nowNet) {
+    const dt = (nowMs - previousNetAt) / 1000;
+    const prevByName = new Map((previousNet ?? []).map((n) => [n.name, n]));
+    netRates = nowNet.map((n) => {
+      const prev = prevByName.get(n.name);
+      return {
+        name: n.name,
+        rx: prev && dt > 0 ? Math.max(0, (n.rx - prev.rx) / dt) : 0,
+        tx: prev && dt > 0 ? Math.max(0, (n.tx - prev.tx) / dt) : 0,
+      };
+    });
+    netTotals = {
+      rx: nowNet.reduce((s, n) => s + n.rx, 0),
+      tx: nowNet.reduce((s, n) => s + n.tx, 0),
+    };
+    previousNet = nowNet;
+    previousNetAt = nowMs;
+  }
 }, SAMPLE_MS).unref();
 
 /** 是否 WSL：/proc/version 带 microsoft（WSL1/2 都有） */
@@ -84,6 +148,21 @@ function snapshot(): SystemStats {
     loadSupported: LOAD_SUPPORTED,
     uptime: os.uptime(),
     wsl: IS_WSL,
+    // 只在真正高负载时点名元凶：正常水平无需为遍历 /proc 付出任何开销
+    topProcess: cpuPercent >= TOP_PROCESS_PERCENT ? topProcessSummary() : null,
+    network: previousNet
+      ? {
+          rx: Math.round(netRates.reduce((s, n) => s + n.rx, 0)),
+          tx: Math.round(netRates.reduce((s, n) => s + n.tx, 0)),
+          rxTotal: netTotals.rx,
+          txTotal: netTotals.tx,
+          interfaces: netRates.map((n) => ({
+            name: n.name,
+            rx: Math.round(n.rx),
+            tx: Math.round(n.tx),
+          })),
+        }
+      : null,
   };
 }
 

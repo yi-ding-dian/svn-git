@@ -136,6 +136,9 @@ export interface RunOptions {
   decode?: 'utf8' | 'auto';
   /** 原样保留 stdout 字节（在结果里给 stdoutBuf）：二进制搬运专用（svn cat 写回工作区），不经字符串往返 */
   raw?: boolean;
+  /** 子进程创建后回调（终端面板据此登记进程组，供进程排行打「本应用终端」标签）。
+   *  Unix 下子进程是独立进程组组长（负 pid = 组），pid 即整个进程树的 pgrp。 */
+  onSpawn?: (pid: number | undefined) => void;
 }
 
 export interface RunResult {
@@ -177,6 +180,7 @@ export function runStream(cmd: string, args: string[], opts: StreamRunOptions): 
     };
     const child = opts.shell ? spawn(cmd, { ...spawnOpts, shell: true }) : spawn(cmd, args, spawnOpts);
     trackChild(child);
+    opts.onSpawn?.(child.pid);
 
     const killTree = (graceful = false) => killProcessTree(child, graceful);
 
@@ -327,6 +331,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
     // shell 模式见 RunOptions.shell：cmd 是完整命令行，args 忽略
     const child = opts.shell ? spawn(cmd, { ...spawnOpts, shell: true }) : spawn(cmd, args, spawnOpts);
     trackChild(child);
+    opts.onSpawn?.(child.pid);
 
     /** 杀整个进程组（detached 起的子进程是组长，负 pid = 组）；已退出/无 pid 时静默 */
     const killTree = (graceful = false) => killProcessTree(child, graceful);

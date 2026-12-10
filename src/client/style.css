@@ -2300,9 +2300,15 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 /* 远程顶栏：应用所在环境的 CPU / 内存实时状态（仅远程访问时渲染） */
 .sys-stats {
   flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px;
-  font-size: 11px; color: var(--dim); white-space: nowrap;
-  padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel2);
+  font-size: 10px; color: var(--dim); white-space: nowrap;
+  padding: 0 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel2);
+  /* 胶囊是 button（点击展开进程排行）：清掉浏览器默认字体/行高 */
+  font-family: inherit; line-height: 1.2;
 }
+/* 点击提示：悬停时边框亮起，表明胶囊可点 */
+.sys-stats-clickable { cursor: pointer; }
+.sys-stats-clickable:hover { border-color: var(--accent); color: var(--text); }
+/* 网络速率不再常显（悬浮胶囊查看）：见 shell/header/system-stats.tsx */
 .sys-stats-sep { color: var(--border); }
 
 /* ---------- 侧栏折叠：拖到阈值以下吸附隐藏，左侧留窄边 + 展开把手 ---------- */
