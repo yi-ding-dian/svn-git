@@ -36,6 +36,7 @@ import { aboutEntry } from './menu/application/about.js';
 import { useToolbarLayout } from './use-toolbar-layout.js';
 import { useShareStatus, useShareSession } from '../../share/share-context.js';
 import { openTerminal } from '../../terminal/terminal-session.js';
+import { openSshSession } from '../../ssh/ssh-session.js';
 
 /** 文件夹项目（无版本控制）下保留的顶栏项：刷新/打开项目/终端/代码统计/字体/退出。
  *  key 是布局持久化的标识（见 menu/types.ts），改名会丢用户布局。 */
@@ -598,6 +599,11 @@ export function AppHeader(props: {
               openTerminal();
               return;
             }
+            // SSH 终端任务：恢复后台 SSH 会话窗口；会话已断开则打开新的登录窗
+            if (tk?.kind === 'ssh') {
+              openSshSession();
+              return;
+            }
             setTaskDetailId(id);
           }}
           onRequestCancel={(id) => {
@@ -605,6 +611,11 @@ export function AppHeader(props: {
             const tk = bgTasks.find((x) => x.id === id);
             // 终端任务：取消 = 中断命令（等同 Ctrl+C），无需检出式的二次确认
             if (tk?.kind === 'terminal') {
+              cancelTask(id);
+              return;
+            }
+            // SSH 终端任务：取消 = 断开 SSH 并关闭窗口
+            if (tk?.kind === 'ssh') {
               cancelTask(id);
               return;
             }

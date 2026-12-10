@@ -764,6 +764,151 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .terminal-min:hover { background: var(--panel2); color: var(--text); }
 .terminal-min svg { display: block; }
 
+/* SSH 终端标题栏「−」最小化（在 × 左侧） */
+.ssh-min {
+  position: absolute; top: 50%; right: 48px; transform: translateY(-50%);
+  width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
+  border: none; background: transparent; color: #8b949e; cursor: pointer; border-radius: 4px;
+}
+.ssh-min:hover { background: #161b22; color: #e6edf3; }
+.modal:has(.ssh-term-wrap[data-ssh-theme="light"]) .ssh-min { color: #57606a; }
+.modal:has(.ssh-term-wrap[data-ssh-theme="light"]) .ssh-min:hover { background: #eaeef2; color: #24292f; }
+.modal:has(.ssh-term-wrap[data-ssh-theme="solarized"]) .ssh-min { color: #93a1a1; }
+.modal:has(.ssh-term-wrap[data-ssh-theme="solarized"]) .ssh-min:hover { background: #073642; color: #eee8d5; }
+.modal:has(.ssh-term-wrap[data-ssh-theme="app"]) .ssh-min { color: var(--dim); }
+.modal:has(.ssh-term-wrap[data-ssh-theme="app"]) .ssh-min:hover { background: var(--panel2); color: var(--text); }
+
+/* ---------- Web SSH 终端：深色终端风格 ---------- */
+.modal:has(.ssh-term-wrap) {
+  background: #0d1117; border-color: #30363d; overflow: hidden;
+}
+.modal:has(.ssh-term-wrap) h3 {
+  background: #0d1117; color: #e6edf3; border-bottom-color: #30363d;
+}
+.modal:has(.ssh-term-wrap) .modal-x { color: #8b949e; }
+.modal:has(.ssh-term-wrap) .modal-x:hover { background: #161b22; color: #e6edf3; }
+.ssh-term-wrap {
+  --ssh-ui-bg: #0d1117; --ssh-ui-panel: #161b22; --ssh-ui-border: #30363d;
+  --ssh-ui-text: #e6edf3; --ssh-ui-dim: #8b949e; --ssh-ui-err: #f85149;
+  position: absolute; inset: 0; display: flex; flex-direction: column; background: #0d1117;
+}
+/* 主题变量：登录卡片、输入框、状态条都从这里取色 */
+.ssh-term-wrap[data-ssh-theme="app"] {
+  --ssh-ui-bg: var(--bg); --ssh-ui-panel: var(--panel); --ssh-ui-border: var(--border);
+  --ssh-ui-text: var(--text); --ssh-ui-dim: var(--dim); --ssh-ui-err: var(--err);
+}
+.ssh-term-wrap[data-ssh-theme="light"] {
+  --ssh-ui-bg: #ffffff; --ssh-ui-panel: #f6f8fa; --ssh-ui-border: #d0d7de;
+  --ssh-ui-text: #24292f; --ssh-ui-dim: #57606a; --ssh-ui-err: #cf222e;
+}
+.ssh-term-wrap[data-ssh-theme="solarized"] {
+  --ssh-ui-bg: #002b36; --ssh-ui-panel: #073642; --ssh-ui-border: #0b4a5a;
+  --ssh-ui-text: #93a1a1; --ssh-ui-dim: #839496; --ssh-ui-err: #dc322f;
+}
+.ssh-term-host { flex: 1; min-height: 0; padding: 8px 10px 4px; }
+.ssh-term-host .xterm { height: 100%; }
+.ssh-status {
+  display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  padding: 5px 12px; background: #161b22; border-top: 1px solid #30363d;
+  color: #8b949e; font-size: 11px;
+}
+.ssh-dot { width: 8px; height: 8px; border-radius: 50%; background: #8b949e; flex-shrink: 0; }
+.ssh-dot.on { background: #3fb950; box-shadow: 0 0 6px rgba(63, 185, 80, .6); }
+.ssh-status button.mini { background: #21262d; border-color: #30363d; color: #c9d1d9; }
+.ssh-status button.mini:hover { background: #30363d; border-color: #8b949e; }
+.ssh-theme-select {
+  background: #21262d; border: 1px solid #30363d; color: #c9d1d9;
+  border-radius: 5px; font-size: 11px; padding: 2px 5px; outline: none; cursor: pointer;
+}
+.ssh-theme-select:focus { border-color: #58a6ff; }
+
+/* 跟随应用主题：直接用应用主题变量（与普通终端一致） */
+.modal:has(.ssh-term-wrap[data-ssh-theme="app"]) { background: var(--bg); border-color: var(--border); }
+.modal:has(.ssh-term-wrap[data-ssh-theme="app"]) h3 {
+  background: var(--panel); color: var(--text); border-bottom-color: var(--border);
+}
+.modal:has(.ssh-term-wrap[data-ssh-theme="app"]) .modal-x { color: var(--dim); }
+.modal:has(.ssh-term-wrap[data-ssh-theme="app"]) .modal-x:hover { background: var(--panel2); color: var(--text); }
+.ssh-term-wrap[data-ssh-theme="app"] { background: var(--bg); }
+.ssh-term-wrap[data-ssh-theme="app"] .ssh-status {
+  background: var(--panel2); border-top-color: var(--border); color: var(--dim);
+}
+.ssh-term-wrap[data-ssh-theme="app"] .ssh-dot { background: var(--dim); }
+.ssh-term-wrap[data-ssh-theme="app"] .ssh-dot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.ssh-term-wrap[data-ssh-theme="app"] .ssh-status button.mini {
+  background: var(--panel2); border-color: var(--border); color: var(--text);
+}
+.ssh-term-wrap[data-ssh-theme="app"] .ssh-status button.mini:hover {
+  background: var(--border); border-color: var(--dim);
+}
+.ssh-term-wrap[data-ssh-theme="app"] .ssh-theme-select {
+  background: var(--panel2); border-color: var(--border); color: var(--text);
+}
+
+/* 浅色主题：弹窗、标题栏、状态条一起切换 */
+.modal:has(.ssh-term-wrap[data-ssh-theme="light"]) { background: #fff; border-color: #d0d7de; }
+.modal:has(.ssh-term-wrap[data-ssh-theme="light"]) h3 {
+  background: #f6f8fa; color: #24292f; border-bottom-color: #d0d7de;
+}
+.modal:has(.ssh-term-wrap[data-ssh-theme="light"]) .modal-x { color: #57606a; }
+.modal:has(.ssh-term-wrap[data-ssh-theme="light"]) .modal-x:hover { background: #eaeef2; color: #24292f; }
+.ssh-term-wrap[data-ssh-theme="light"] { background: #fff; }
+.ssh-term-wrap[data-ssh-theme="light"] .ssh-status {
+  background: #f6f8fa; border-top-color: #d0d7de; color: #57606a;
+}
+.ssh-term-wrap[data-ssh-theme="light"] .ssh-dot { background: #8c959f; }
+.ssh-term-wrap[data-ssh-theme="light"] .ssh-dot.on { background: #1a7f37; box-shadow: 0 0 6px rgba(26, 127, 55, .45); }
+.ssh-term-wrap[data-ssh-theme="light"] .ssh-status button.mini {
+  background: #f6f8fa; border-color: #d0d7de; color: #24292f;
+}
+.ssh-term-wrap[data-ssh-theme="light"] .ssh-status button.mini:hover { background: #eaeef2; border-color: #8c959f; }
+.ssh-term-wrap[data-ssh-theme="light"] .ssh-theme-select {
+  background: #fff; border-color: #d0d7de; color: #24292f;
+}
+
+/* Solarized 深色 */
+.modal:has(.ssh-term-wrap[data-ssh-theme="solarized"]) { background: #002b36; border-color: #0b4a5a; }
+.modal:has(.ssh-term-wrap[data-ssh-theme="solarized"]) h3 {
+  background: #073642; color: #93a1a1; border-bottom-color: #0b4a5a;
+}
+.modal:has(.ssh-term-wrap[data-ssh-theme="solarized"]) .modal-x { color: #93a1a1; }
+.modal:has(.ssh-term-wrap[data-ssh-theme="solarized"]) .modal-x:hover { background: #0b4a5a; color: #eee8d5; }
+.ssh-term-wrap[data-ssh-theme="solarized"] { background: #002b36; }
+.ssh-term-wrap[data-ssh-theme="solarized"] .ssh-status {
+  background: #073642; border-top-color: #0b4a5a; color: #93a1a1;
+}
+.ssh-term-wrap[data-ssh-theme="solarized"] .ssh-theme-select {
+  background: #073642; border-color: #0b4a5a; color: #93a1a1;
+}
+.ssh-term-wrap[data-ssh-theme="solarized"] .ssh-status button.mini {
+  background: #073642; border-color: #0b4a5a; color: #93a1a1;
+}
+.ssh-form-overlay {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: var(--ssh-ui-bg); padding: 24px; z-index: 2;
+}
+.ssh-form-card {
+  width: 400px; max-width: 100%; display: flex; flex-direction: column; gap: 12px;
+  background: var(--ssh-ui-panel); border: 1px solid var(--ssh-ui-border); border-radius: 10px; padding: 20px;
+  color: var(--ssh-ui-text);
+}
+.ssh-form-hint { color: var(--ssh-ui-dim); font-size: 12px; line-height: 1.6; }
+.ssh-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--ssh-ui-text); }
+.ssh-input {
+  padding: 7px 10px; border-radius: 6px; border: 1px solid var(--ssh-ui-border);
+  background: var(--ssh-ui-bg); color: var(--ssh-ui-text); outline: none; font-size: 13px;
+}
+.ssh-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(88, 166, 255, .18); }
+/* 全局 input[type=password] 规则在本文件后面，用更高优先级把终端主题色盖回来 */
+.ssh-form-card input.ssh-input { background: var(--ssh-ui-bg); color: var(--ssh-ui-text); }
+.ssh-form-card input.ssh-input::placeholder { color: var(--ssh-ui-dim); }
+.ssh-form-card input.ssh-input:-webkit-autofill {
+  -webkit-text-fill-color: var(--ssh-ui-text);
+  box-shadow: 0 0 0 1000px var(--ssh-ui-bg) inset;
+}
+.ssh-error { color: var(--ssh-ui-err); font-size: 12px; }
+.ssh-auto-dir { color: var(--ssh-ui-dim); font-size: 11px; word-break: break-all; font-family: var(--code-font, monospace); }
+
 /* ---------- 浏览模式（文件管理器图标网格，整体放大 20%） ---------- */
 .grid-view {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));

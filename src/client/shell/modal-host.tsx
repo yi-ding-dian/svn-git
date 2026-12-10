@@ -49,6 +49,12 @@ import { ThemePopover } from '../appearance/theme-popover.js';
 import type { MyTheme } from '../shared/theme.js';
 import { FontModal } from '../appearance/font-modal.js';
 import { TerminalModal } from '../terminal/terminal.js';
+import { SshTerminalModal } from '../ssh/ssh-terminal.js';
+import {
+  useSshSession,
+  minimizeSshSession,
+  closeSshSession,
+} from '../ssh/ssh-session.js';
 import { useTerminalSession, minimizeTerminal, closeTerminal } from '../terminal/terminal-session.js';
 import { OpenModal } from '../repo/open.js';
 import { IconOk } from '../ui/icons.js';
@@ -158,6 +164,23 @@ function TerminalHost(props: { repoRoot: string; repoType: string; onChanged: ()
       onChanged={props.onChanged}
       onMinimize={minimizeTerminal}
       onClose={closeTerminal}
+    />
+  );
+}
+
+/** SSH 终端宿主：常驻挂载；最小化只隐藏（SSH 连接不断），关闭才卸载 */
+function SshTerminalHost(props: { repoRoot: string; defaultDir?: string }) {
+  const session = useSshSession();
+  if (!session.active) return null;
+  return (
+    <SshTerminalModal
+      key={session.instance}
+      visible={session.visible}
+      initialDir={session.dir ?? props.defaultDir}
+      initialCommand={session.command}
+      repoRoot={props.repoRoot}
+      onMinimize={minimizeSshSession}
+      onClose={closeSshSession}
     />
   );
 }
@@ -341,6 +364,10 @@ export function ModalHost(props: ModalHostProps) {
       )}
       {/* 终端常驻：最小化只隐藏窗口、命令继续；关闭（×）才卸载并中断 */}
       <TerminalHost repoRoot={repo?.root ?? ''} repoType={repo?.type ?? ''} onChanged={refreshInfo} defaultDir={browseDir} />
+      {/* SSH 终端常驻：最小化只隐藏、SSH 会话保持连接；关闭/断开才结束 */}
+      <SshTerminalHost repoRoot={repo?.root ?? ''} defaultDir={browseDir} />
+
+      {/* Web SSH 终端由常驻 SshTerminalHost 渲染（最小化不卸载） */}
 
       {modal?.type === 'practice' && (
         <PracticeRepoDialog

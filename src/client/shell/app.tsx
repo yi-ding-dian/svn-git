@@ -44,6 +44,7 @@ import {
 } from '../shared/file-sessions.js';
 import { t } from '../../shared/i18n/index.js';
 import { openTerminal } from '../terminal/terminal-session.js';
+import { openSshSession } from '../ssh/ssh-session.js';
 
 export function App() {
   // 订阅界面语言，**不接返回值**：这里只为让语言变化时整树重渲染。
@@ -554,6 +555,7 @@ export function App() {
                   // 远程访问且共享允许远程终端：右键显示「终端（在服务器上执行）」
                   remoteTerminalAllowed={shareStatus ? !shareStatus.local && shareStatus.allowRemoteTerminal : false}
                   onOpenTerminal={(dir, run) => openTerminal({ dir, command: run })}
+                  onOpenSshTerminal={(dir, prefill) => openSshSession({ dir, command: prefill })}
                   remote={shareStatus ? !shareStatus.local : false}
                   shareReadOnly={shareStatus ? shareStatus.readOnly : false}
                   repoRoot={repo.root}

@@ -28,6 +28,7 @@ import { handle as handleArchive } from './routes/archive.js';
 import { handle as handleTerminal } from './routes/terminal.js';
 import { handle as handleShare } from './routes/share.js';
 import { handle as handleSystemStats } from './routes/system-stats.js';
+import { handle as handleSsh } from './ssh/index.js';
 import { handle as handleRepoCreate } from './routes/repo-create.js';
 import { handle as handleTransfer } from './routes/transfer.js';
 
@@ -58,6 +59,7 @@ const HANDLERS: ReadonlyArray<(ctx: Ctx) => Promise<boolean>> = [
   handleTerminal,
   handleShare,
   handleSystemStats,
+  handleSsh,
 ];
 
 export async function dispatch(ctx: Ctx): Promise<boolean> {

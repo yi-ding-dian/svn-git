@@ -44,6 +44,8 @@ const OPTIONS = {
   minify: !WATCH,
   target: ['es2020'],
   logLevel: 'warning',
+  // xterm 的样式文件按文本导入，在组件里一次性注入 <style>（避免 esbuild 额外产出 app.css）
+  loader: { '.css': 'text' },
   define: { __DEV__: WATCH ? 'true' : 'false' },
 };
 

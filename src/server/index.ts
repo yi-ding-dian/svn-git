@@ -16,6 +16,7 @@ import { serveStatic } from './http/static.js';
 import { dispatch } from './router.js';
 import { listenServer, type ServerHandle } from './boot.js';
 import { runWithViewer, viewerIdForRequest } from './viewer-context.js';
+import { attachSshWebSocket } from './ssh/index.js';
 
 // 系统目录选择器（Electron dialog 注入；纯 node 为 null）：
 // 宿主实现随 /api/pick-dir 端点迁至 routes/host.ts，此处 re-export 保持 server.js 导出语义
@@ -58,6 +59,9 @@ export function startServer(): Promise<ServerHandle> {
     if (viewerId) await runWithViewer(viewerId, handle);
     else await handle();
   });
+
+  // Web SSH 终端（/api/ssh）：WebSocket upgrade 在普通 HTTP 门禁之外，手工做同源/共享校验
+  attachSshWebSocket(server);
 
   return listenServer(server);
 }

@@ -42,6 +42,8 @@ export interface MenuServices {
   remoteTerminalAllowed?: boolean;
   /** 打开应用内终端面板（命令在服务器上执行，dir 相对仓库根；run = 打开后自动执行的命令） */
   openTerminalPanel?: (dir: string, run?: string) => void;
+  /** 打开 Web SSH 终端（真正的 PTY，自动进入 dir；prefill = 预输入、不回车） */
+  openSshTerminal?: (dir: string, prefill?: string) => void;
   /** 是否远程（局域网共享）访问：隐藏在本机启动外部程序的项，换成浏览器新标签打开 */
   remote: boolean;
   dir: string;
@@ -174,6 +176,19 @@ function remoteTerminalItem(s: MenuServices, dir: string, run?: string): CtxMenu
   }];
 }
 
+/** SSH 终端项：真正的 PTY，支持 sudo / vim 等交互程序；本机与允许远程终端的访客都可见。
+ *  prefill = 可执行脚本的预输入命令（不自动回车，用户确认后执行）。 */
+function sshTerminalItem(s: MenuServices, dir: string, prefill?: string): CtxMenuItem[] {
+  if (!s.openSshTerminal) return [];
+  if (s.remote && !s.remoteTerminalAllowed) return [];
+  return [{
+    icon: <IconTerminal />,
+    label: t('fs.ssh.entry'),
+    title: prefill ? t('fs.ssh.entryTitleScript', { cmd: prefill }) : t('fs.ssh.entryTitle'),
+    action: () => s.openSshTerminal!(dir, prefill),
+  }];
+}
+
 /** 脚本文件的执行命令（右键「终端（在服务器上执行）」打开后自动执行，记录里显示命令行）。
  *  用解释器显式执行，不依赖可执行位（远程共享来的文件常常没有 +x）。 */
 function scriptRunCommand(name: string): string | undefined {
@@ -212,6 +227,7 @@ export function buildBlankItems(s: MenuServices): CtxMenuItem[] {
       // 远程访问不能在本机启动终端（/api/open-terminal 仅本机）
       ...(s.remote ? [] : [{ icon: <IconTerminal />, label: t('fs.act.openTerminal'), title: t('fs.act.openTerminalTitle'), action: () => s.openTerminal(s.dir) }]),
       ...remoteTerminalItem(s, s.dir),
+      ...sshTerminalItem(s, s.dir),
       // 打开文件管理器
       { icon: <IconFolder />, label: t('fs.act.openFileManager'), action: () => s.openInFm(s.dir) },
     ];
@@ -246,6 +262,7 @@ export function buildBlankItems(s: MenuServices): CtxMenuItem[] {
     // 远程访问不能在本机启动终端（/api/open-terminal 仅本机）
     ...(s.remote ? [] : [{ icon: <IconTerminal />, label: t('fs.act.openTerminal'), title: t('fs.act.openTerminalTitle'), action: () => s.openTerminal(s.dir) }]),
     ...remoteTerminalItem(s, s.dir),
+    ...sshTerminalItem(s, s.dir),
     // 打开文件管理器
     { icon: <IconFolder />, label: t('fs.act.openFileManager'), action: () => s.openInFm(s.dir) },
   ];
@@ -420,6 +437,16 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
       title: row.isDir ? t('fs.menu.deleteDirDiskTitle') : t('fs.menu.deleteFileDiskTitle'),
       action: () => s.onAction('fs-delete', [row.rel]),
     });
+    // md 文件：目录项目同样支持「注入文件说明」（模块索引按仓库根存储，与版本库无关）
+    if (!row.isDir && row.name.toLowerCase().endsWith('.md')) {
+      items.push({ sep: true });
+      items.push({
+        icon: <IconFile />,
+        label: t('fs.act.injectDesc'),
+        title: t('fs.menu.injectDescTitle'),
+        action: () => s.setModuleIndexModal({ md: row.rel }),
+      });
+    }
   }
   // 树冲突项走**精简菜单**：常规项对它们要么危险要么无效（提交必被拒/更新无效/移除语义重复），
   // 只留解决入口 + 查看历史，再落到尾部的公共工具项（打开方式 / 复制完整路径 / 复制文件名）。
@@ -650,8 +677,13 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
   {
     const dirOfRow = row.isDir ? row.rel : row.rel.includes('/') ? row.rel.slice(0, row.rel.lastIndexOf('/')) : '';
     // 脚本文件：打开后直接执行；普通文件/目录：只打开面板
-    const rt = remoteTerminalItem(s, dirOfRow, row.isDir ? undefined : scriptRunCommand(row.name));
-    if (rt.length) items.push({ sep: true }, ...rt);
+    // SSH 终端只在目录/空白处提供；可执行脚本（.sh/.bat/...）右键时提供并预输入命令
+    const scriptCmd = row.isDir ? undefined : scriptRunCommand(row.name);
+    const termItems = [
+      ...remoteTerminalItem(s, dirOfRow, row.isDir ? undefined : scriptCmd),
+      ...(row.isDir ? sshTerminalItem(s, dirOfRow) : scriptCmd ? sshTerminalItem(s, dirOfRow, scriptCmd) : []),
+    ];
+    if (termItems.length) items.push({ sep: true }, ...termItems);
   }
   // 打开方式：只对**磁盘上真实存在的文件**提供 ——
   //   目录没有"用某个程序打开"这回事（该走「打开文件管理器」）；

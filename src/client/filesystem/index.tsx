@@ -72,6 +72,8 @@ interface Props {
   remoteTerminalAllowed?: boolean;
   /** 打开应用内终端面板（dir 相对仓库根，空 = 当前浏览目录；run = 打开后自动执行的命令） */
   onOpenTerminal?: (dir: string, run?: string) => void;
+  /** 打开 Web SSH 终端（完整 PTY，自动进入 dir；prefill = 预输入命令，不自动执行） */
+  onOpenSshTerminal?: (dir: string, prefill?: string) => void;
   /** 仓库根（切换仓库时重置浏览位置，避免残留上次目录） */
   repoRoot?: string | null;
   /** 操作范围(相对仓库根):大仓库打开的子项目,浏览从这里开始 */
@@ -957,6 +959,7 @@ export function FsView(props: Props) {
     // 远程终端（应用内面板，在服务器执行）：共享明确允许时才显示
     remoteTerminalAllowed: Boolean(props.remoteTerminalAllowed),
     openTerminalPanel: (dir, run) => props.onOpenTerminal?.(dir, run),
+    openSshTerminal: (dir, prefill) => props.onOpenSshTerminal?.(dir, prefill),
     dir: data?.dir ?? '',
     root: data?.root,
     setIgnoreTarget,
