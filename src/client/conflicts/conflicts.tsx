@@ -49,7 +49,12 @@ interface MergeResult {
   total: number;
 }
 
-export function ConflictResolverModal(props: { onClose: () => void; onResolved: () => void }) {
+export function ConflictResolverModal(props: {
+  onClose: () => void;
+  onResolved: () => void;
+  /** 远程共享访问：隐藏「打开文件夹」（会在服务器桌面弹文件管理器，服务端也拒绝） */
+  remote?: boolean;
+}) {
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [sel, setSel] = useState(0);
   const [msg, setMsg] = useState('');
@@ -325,21 +330,23 @@ export function ConflictResolverModal(props: { onClose: () => void; onResolved: 
                     </button>
                   </Tooltip>
                 )}
-                <Tooltip content={t('conflict.revealTip')}>
-                  <button
-                    className="mini tool-btn"
-                    // 打开冲突文件所在文件夹
-                    onClick={() => {
-                      if (!cur) return;
-                      void post
-                        .reveal(cur.path)
-                        .catch((e: Error) => setMsg((e as Error).message));
-                    }}
-                  >
-                    {/* 打开文件夹 */}
-                    <IconFolder /> {t('conflict.reveal')}
-                  </button>
-                </Tooltip>
+                {!props.remote && (
+                  <Tooltip content={t('conflict.revealTip')}>
+                    <button
+                      className="mini tool-btn"
+                      // 打开冲突文件所在文件夹
+                      onClick={() => {
+                        if (!cur) return;
+                        void post
+                          .reveal(cur.path)
+                          .catch((e: Error) => setMsg((e as Error).message));
+                      }}
+                    >
+                      {/* 打开文件夹 */}
+                      <IconFolder /> {t('conflict.reveal')}
+                    </button>
+                  </Tooltip>
+                )}
                 <span className="grow" />
                 {msg && (
                   <>

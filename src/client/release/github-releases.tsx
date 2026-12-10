@@ -3,6 +3,7 @@
  *  （服务端代问，5 分钟缓存，刷新可强制重拉）；没有 Release 的旧 tag 也可选，可下载源码。 */
 import React, { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
 import { get, post, type GitHubReleasesResult, type GitHubTag } from '../shared/api.js';
+import { openExternalUrl } from '../shared/open-external.js';
 import { IconExternal, IconPackage, IconCopy } from '../ui/icons.js';
 import { HelpNote } from '../ui/ui.js';
 import { ResultLine } from '../ui/result-line.js';
@@ -137,7 +138,7 @@ export const GitHubReleasesPanel = forwardRef<
   const toggleProxy = (checked: boolean) => saveProxy(checked, proxyPrefix);
 
   const open = (url: string) => {
-    if (url) void post.openUrl(url).catch(() => {});
+    if (url) openExternalUrl(url);
   };
 
   /** 实际使用的下载地址：开启加速且是 GitHub Release 产物时加自定义前缀
@@ -247,7 +248,7 @@ export const GitHubReleasesPanel = forwardRef<
                     <button
                       className="mini"
                       title="https://github.com/settings/tokens"
-                      onClick={() => void post.openUrl('https://github.com/settings/tokens').catch(() => {})}
+                      onClick={() => openExternalUrl('https://github.com/settings/tokens')}
                     >
                       <span className="row" style={{ gap: 4, alignItems: 'center' }}>
                         <IconExternal size={13} />

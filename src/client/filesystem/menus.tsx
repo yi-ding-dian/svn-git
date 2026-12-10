@@ -228,8 +228,8 @@ export function buildBlankItems(s: MenuServices): CtxMenuItem[] {
       ...(s.remote ? [] : [{ icon: <IconTerminal />, label: t('fs.act.openTerminal'), title: t('fs.act.openTerminalTitle'), action: () => s.openTerminal(s.dir) }]),
       ...remoteTerminalItem(s, s.dir),
       ...sshTerminalItem(s, s.dir),
-      // 打开文件管理器
-      { icon: <IconFolder />, label: t('fs.act.openFileManager'), action: () => s.openInFm(s.dir) },
+      // 打开文件管理器：在应用所在机器上弹文件管理器，远程访客看不到（服务端也拒绝）
+      ...(s.remote ? [] : [{ icon: <IconFolder />, label: t('fs.act.openFileManager'), action: () => s.openInFm(s.dir) }]),
     ];
     if (s.mode !== 'tree') {
       items.push({ sep: true });
@@ -263,8 +263,8 @@ export function buildBlankItems(s: MenuServices): CtxMenuItem[] {
     ...(s.remote ? [] : [{ icon: <IconTerminal />, label: t('fs.act.openTerminal'), title: t('fs.act.openTerminalTitle'), action: () => s.openTerminal(s.dir) }]),
     ...remoteTerminalItem(s, s.dir),
     ...sshTerminalItem(s, s.dir),
-    // 打开文件管理器
-    { icon: <IconFolder />, label: t('fs.act.openFileManager'), action: () => s.openInFm(s.dir) },
+    // 打开文件管理器：远程访客看不到服务器桌面（服务端也拒绝）
+    ...(s.remote ? [] : [{ icon: <IconFolder />, label: t('fs.act.openFileManager'), action: () => s.openInFm(s.dir) }]),
   ];
   // 新建：树模式不给（就地生成的条目在树里没处安放）
   if (s.mode !== 'tree') {
@@ -673,15 +673,15 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
       }
     }
   }
-  // 远程终端（应用内面板，在服务器执行）：目录 = 该目录，文件 = 所在目录
-  {
-    const dirOfRow = row.isDir ? row.rel : row.rel.includes('/') ? row.rel.slice(0, row.rel.lastIndexOf('/')) : '';
-    // 脚本文件：打开后直接执行；普通文件/目录：只打开面板
-    // SSH 终端只在目录/空白处提供；可执行脚本（.sh/.bat/...）右键时提供并预输入命令
-    const scriptCmd = row.isDir ? undefined : scriptRunCommand(row.name);
+  // 远程终端（应用内面板，在服务器执行）：只在文件行提供（目录 = 文件所在目录）。
+  // 文件夹行右键不显示——用户明确要求（文件夹可双击进入后再用空白处/文件行终端）。
+  if (!row.isDir) {
+    const dirOfRow = row.rel.includes('/') ? row.rel.slice(0, row.rel.lastIndexOf('/')) : '';
+    // 脚本文件：打开后直接执行；普通文件：只打开面板
+    const scriptCmd = scriptRunCommand(row.name);
     const termItems = [
-      ...remoteTerminalItem(s, dirOfRow, row.isDir ? undefined : scriptCmd),
-      ...(row.isDir ? sshTerminalItem(s, dirOfRow) : scriptCmd ? sshTerminalItem(s, dirOfRow, scriptCmd) : []),
+      ...remoteTerminalItem(s, dirOfRow, scriptCmd),
+      ...(scriptCmd ? sshTerminalItem(s, dirOfRow, scriptCmd) : []),
     ];
     if (termItems.length) items.push({ sep: true }, ...termItems);
   }
@@ -692,16 +692,7 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
     items.push({ sep: true });
     if (s.remote) {
       // 远程访问：不能在本机启动外部程序（/api/open-with 属于本机专属）。
-      // 「在新标签页打开」用访客自己的浏览器预览；「下载」取附件。
-      items.push({
-        icon: <IconExternal />,
-        label: t('fs.act.openInNewTab'),
-        // 路径式 URL：HTML 内的相对链接会按同目录解析，不会跑到 /api/ 下
-        action: () => {
-          const raw = `/api/raw/${row.rel.split('/').map(encodeURIComponent).join('/')}`;
-          window.open(raw, '_blank', 'noopener');
-        },
-      });
+      // 只留「下载」；「在新标签页打开」与双击预览/下载重叠且会让 HTML 同源执行脚本，已去掉。
       items.push({
         icon: <IconDownload />,
         label: t('fs.act.download'),
@@ -710,21 +701,26 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
         },
       });
     } else {
-    // 终端运行只对脚本文件（.bat/.cmd/.sh）显示，与「打开方式」同组
-    if (isRunnableScript(row.name)) items.push(runScriptItem(row, s));
+    // 终端运行只对脚本文件（.bat/.cmd/.sh）显示，与「打开方式」同组。
+    // 远程访客看不到服务器桌面终端，服务端也拒绝（localOnly）
+    if (!s.remote && isRunnableScript(row.name)) items.push(runScriptItem(row, s));
     const ext = row.name.split('.').pop()!.toLowerCase();
     // 先 push 占位项，程序列表异步取回后按 owIdx 回填它的 submenu。
     // 不能省这一步：组件端要校验 items[owIdx].label === '打开方式…' 才回填，没有占位项就整个静默丢弃
     // （历史上抽出 fileSystem/ 时漏掉过，导致菜单里根本没有这一项）
-    items.push({
-      icon: <IconExternal />,
-      // 打开方式…
-      label: t('fs.act.openWith'),
-      // 正在检测系统程序…
-      submenu: [{ label: t('fs.menu.detectingApps'), action: () => {} }],
-    });
+    // 外部程序只能在应用所在机器上打开：远程访客看不到也操作不了服务器桌面，
+    // 因此远程不提供「打开方式…」（应用内编辑/下载不受影响）
+    if (!s.remote) {
+      items.push({
+        icon: <IconExternal />,
+        // 打开方式…
+        label: t('fs.act.openWith'),
+        // 正在检测系统程序…
+        submenu: [{ label: t('fs.menu.detectingApps'), action: () => {} }],
+      });
+    }
     const owIdx = items.length - 1;
-    void get
+    if (!s.remote) void get
       .appsFor(ext)
       .then((r) => {
         const appItems: CtxMenuItem[] = (r.apps ?? []).map((a) => ({

@@ -40,6 +40,8 @@ export function OpenBrowser(props: {
    *  rootDir：浏览下界（如合并范围限制在当前工作副本内）——上翻/跳转/拖入超出时提示并停住
    *  allowFiles：允许点选文件（合并范围的单文件合并） */
   pick?: { onPick: (path: string) => void; rootDir?: string; allowFiles?: boolean };
+  /** 远程共享访问：系统目录选择对话框只在应用所在机器弹出，服务端 localOnly → 隐藏入口 */
+  remote?: boolean;
 }) {
   const [data, setData] = useState<BrowseResult | null>(null);
   const [dir, setDir] = useState(props.startDir);
@@ -378,7 +380,7 @@ export function OpenBrowser(props: {
           // 输入完整项目路径后回车，或将文件夹拖入下方区域识别… / 输入完整目录路径后回车，或拖入文件夹切换目录…
           placeholder: pick ? t('repo.picker.pathPlaceholder') : t('repo.open.pathPlaceholder'),
           onSubmit: () => (pick ? jumpTo(pathInput) : void openPath(pathInput)),
-          pickDir: true,
+          pickDir: !props.remote,
           // 📁 或将文件夹直接拖入此窗口，自动识别 SVN/Git 仓库 / 📁 或将文件夹直接拖入此窗口，切换到该目录
           hint: pick ? t('repo.picker.dropHint') : t('repo.open.dropHint'),
           // 打开（仅打开模式；pick 的选择动作在底部）
@@ -548,6 +550,8 @@ export function OpenView(props: {
   onCreatedRepo?: (repo: RepoInfo) => void;
   /** 打开「创建练习仓库」弹窗（由 app 注入全局 modal 动作） */
   onOpenPractice?: () => void;
+  /** 远程共享访问：隐藏系统目录选择（服务端 localOnly） */
+  remote?: boolean;
 }) {
   const [showCreate, setShowCreate] = useState(false);
   const [showGet, setShowGet] = useState(false);
@@ -598,7 +602,12 @@ export function OpenView(props: {
         {/* ⬇ 获取仓库… */}
         <button className="primary" onClick={() => setShowGet(true)}>{t('repo.home.getRepo')}</button>
       </div>
-      <OpenBrowser startDir={props.startDir} onOpened={props.onOpened} onToast={props.onToast} />
+      <OpenBrowser
+        startDir={props.startDir}
+        onOpened={props.onOpened}
+        onToast={props.onToast}
+        remote={props.remote}
+      />
       {showCreate && (
         <CreateRepoDialog
           home={props.startDir}
@@ -628,11 +637,20 @@ export function OpenModal(props: {
   onOpened: (repo: RepoInfo) => void;
   onToast: (msg: string, err?: boolean) => void;
   onClose: () => void;
+  /** 远程共享访问：隐藏系统目录选择（服务端 localOnly） */
+  remote?: boolean;
 }) {
   return (
     // 📂 打开项目
     <ModalShell title={t('repo.open.title')} width={600} closeIcon hideFoot onClose={props.onClose}>
-      <OpenBrowser showRecents={false} startDir={props.startDir} invalidPaths={props.invalidPaths} onOpened={props.onOpened} onToast={props.onToast} />
+      <OpenBrowser
+        showRecents={false}
+        startDir={props.startDir}
+        invalidPaths={props.invalidPaths}
+        onOpened={props.onOpened}
+        onToast={props.onToast}
+        remote={props.remote}
+      />
     </ModalShell>
   );
 }

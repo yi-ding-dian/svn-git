@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { ModalShell } from '../ui/modal-shell.js';
 import { Tooltip } from '../ui/tooltip.js';
 import { get, post } from '../shared/api.js';
+import { openExternalUrl } from '../shared/open-external.js';
 import { formatSize } from '../shared/format-size.js';
 import { t } from '../../shared/i18n/index.js';
 import { APP_RELEASES_LATEST_URL, type AppUpdateStatus } from '../../shared/app-update.js';
@@ -140,7 +141,7 @@ export function AboutModal(props: {
   };
 
   const openExternal = (url: string) => {
-    void post.openUrl(url).catch(() => {});
+    openExternalUrl(url);
   };
 
   const openReleases = () => {

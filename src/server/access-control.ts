@@ -25,6 +25,8 @@ const LOCAL_ONLY_PATHS = new Set([
   '/api/open-url',
   '/api/open-with',
   '/api/open-in-browser',
+  '/api/open-terminal',
+  '/api/reveal',
   '/api/pick-dir',
   '/api/env-install/stream',
   '/api/run-script',

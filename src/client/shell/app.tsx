@@ -583,6 +583,8 @@ export function App() {
           <div className="content" style={{ flex: 1 }}>
             <OpenView
               startDir={info?.home ?? info?.startDir ?? ''}
+              // 远程访客隐藏系统目录选择（服务端 localOnly）
+              remote={shareStatus ? !shareStatus.local : false}
               onOpened={(r) => {
                 // 打开项目同样是切换：把当前文件预览/编辑现场挂到右侧胶囊
                 const snap = captureActiveSession();
@@ -645,6 +647,7 @@ export function App() {
       <ModalHost
         state={{ modal, pushAuth, themePop, invalidPaths, openHistoryItem, configUser }}
         onRepoOpened={() => setOpenTick((n) => n + 1)}
+        remote={shareStatus ? !shareStatus.local : false}
         set={{
           setModal,
           setPushAuth,

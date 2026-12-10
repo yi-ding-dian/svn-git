@@ -11,7 +11,7 @@ import { ReleaseFormPanel, type ReleaseFormHandle } from './release-modal.js';
 import { LocalBuildPanel } from './local-build.js';
 import { ReleaseCleanupModal } from './release-cleanup.js';
 import { ConfirmModal } from '../ui/prompt.js';
-import { post } from '../shared/api.js';
+import { openExternalUrl } from '../shared/open-external.js';
 import type { PickDirRequest } from '../shared/modal-requests.js';
 import { t } from '../../shared/i18n/index.js';
 
@@ -49,7 +49,7 @@ export function ReleaseHubModal(props: {
   };
 
   const openReleases = () => {
-    if (releasesUrl) void post.openUrl(releasesUrl).catch(() => {});
+    if (releasesUrl) openExternalUrl(releasesUrl);
   };
 
   return (

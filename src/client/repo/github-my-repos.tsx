@@ -7,7 +7,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { ModalShell } from '../ui/modal-shell.js';
-import { get, post, type GitHubMyRepo } from '../shared/api.js';
+import { get, type GitHubMyRepo } from '../shared/api.js';
+import { openExternalUrl } from '../shared/open-external.js';
 import { ContextMenu } from '../ui/context-menu.js';
 import { IconGitHub, IconLock, IconUnlock, IconStar, IconClock, IconExternal, IconCopy, IconDownload } from '../ui/icons.js';
 import { Tooltip } from '../ui/tooltip.js';
@@ -209,7 +210,7 @@ export function GitHubMyReposModal(props: {
           onClose={() => setMenu(null)}
           items={[
             { icon: <IconDownload size={14} />, label: t('repo.githubMyRepos.menuClone'), action: () => doClone(menu.repo) },
-            { icon: <IconExternal size={14} />, label: t('repo.githubMyRepos.menuOpen'), action: () => void post.openUrl(menu.repo.htmlUrl) },
+            { icon: <IconExternal size={14} />, label: t('repo.githubMyRepos.menuOpen'), action: () => openExternalUrl(menu.repo.htmlUrl) },
             {
               icon: <IconCopy size={14} />,
               label: t('repo.githubMyRepos.menuCopy'),

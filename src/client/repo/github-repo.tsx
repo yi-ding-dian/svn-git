@@ -6,7 +6,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { ModalShell } from '../ui/modal-shell.js';
-import { get, post, type GitHubRepoResult, type GitHubIdentityResult } from '../shared/api.js';
+import { get, type GitHubRepoResult, type GitHubIdentityResult } from '../shared/api.js';
+import { openExternalUrl } from '../shared/open-external.js';
 import { IconGitHub, IconStar, IconClock, IconEye, IconRefresh, IconExternal, IconTrash } from '../ui/icons.js';
 import { t } from '../../shared/i18n/index.js';
 
@@ -142,7 +143,7 @@ export function GitHubRepoModal(props: { onClose: () => void; onDelete: () => vo
           style={{ position: 'absolute', right: 48, top: '50%', transform: 'translateY(-50%)', display: 'inline-flex', gap: 6 }}
         >
           {meta && (
-            <button className="mini" onClick={() => void post.openUrl(meta.htmlUrl)}>
+            <button className="mini" onClick={() => openExternalUrl(meta.htmlUrl)}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <IconExternal size={12} />
                 {/* 在浏览器打开 */}

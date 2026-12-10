@@ -6,6 +6,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { get, post } from '../shared/api.js';
+import { openExternalUrl } from '../shared/open-external.js';
 import { ResizableModal } from '../ui/modal-shell.js';
 import { t } from '../../shared/i18n/index.js';
 
@@ -172,7 +173,7 @@ export function GitHubForkModal(props: {
                 <button
                   className="mini"
                   onClick={() =>
-                    void post.openUrl(
+                    openExternalUrl(
                       prUrl(info.owner, info.repo, result.defaultBranch || info.defaultBranch, result.login, branch)
                     )
                   }

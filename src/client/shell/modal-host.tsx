@@ -83,6 +83,8 @@ export function onboardText(r: RepoInfo): string {
 export interface ModalHostProps {
   /** 打开项目成功后回调（App 据此递增 openTick，让文件视图重挂载到新的操作范围） */
   onRepoOpened?: () => void;
+  /** 远程共享访问（由组合根传入）：本机专属入口据此隐藏 */
+  remote?: boolean;
   /** 弹窗状态（含进行中的遮罩） */
   state: {
     modal: Modal;
@@ -330,6 +332,7 @@ export function ModalHost(props: ModalHostProps) {
       {modal?.type === 'open' && (
         <OpenModal
           startDir={modal.startDir ?? info?.home ?? info?.startDir ?? ''}
+          remote={props.remote}
           invalidPaths={invalidPaths}
           onOpened={(r) => {
             setInfo(r);
@@ -478,6 +481,7 @@ export function ModalHost(props: ModalHostProps) {
       )}
       {modal?.type === 'conflicts' && (
         <ConflictResolverModal
+          remote={props.remote}
           onClose={() => setModal(null)}
           onResolved={() => {
             setModal(null);

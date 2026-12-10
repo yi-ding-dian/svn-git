@@ -2095,6 +2095,7 @@ export function FsView(props: Props) {
             active={props.active}
             repoRoot={props.repoRoot ?? undefined}
             repoType={props.repoType}
+            remote={props.remote}
             onExitFull={() => {
               // 从对比视图进入的全屏：退出全屏 = 关闭预览并回到对比
               setPreview(null);
