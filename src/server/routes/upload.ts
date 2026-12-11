@@ -17,6 +17,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import type http from 'node:http';
 import { sendJson, readBody } from '../http/response.js';
 import { vcsOf, invalidateStatusCache } from '../repo-context.js';
@@ -46,18 +47,72 @@ function uniquePath(abs: string): string {
   return path.join(dir, `${base} (${Date.now()})${ext}`);
 }
 
-/** 把请求体流式写入 abs（不占内存）；失败时删除半截文件 */
+/** 同目录临时名：与目标位于同一文件系统，rename 才是原子替换 */
+function tempPathFor(abs: string): string {
+  return path.join(path.dirname(abs), `.${path.basename(abs)}.svngit-tmp-${randomUUID()}`);
+}
+
+/** 用临时文件/目录原子替换目标：失败时原内容保持不变。
+ *  POSIX 的 rename 可直接覆盖文件（原子）；目标已存在且 replace 失败（Windows 文件 /
+ *  任何平台的非空目录）时走两段式：旧目标先改名备份 → 新目标就位 → 删备份；
+ *  新目标就位失败则把备份改回去。 */
+function replaceAtomically(tmp: string, target: string): void {
+  try {
+    fs.renameSync(tmp, target);
+    return;
+  } catch (e) {
+    if (!fs.existsSync(target)) throw e;
+  }
+  const bak = tempPathFor(target);
+  fs.renameSync(target, bak);
+  try {
+    fs.renameSync(tmp, target);
+  } catch (e) {
+    try {
+      fs.renameSync(bak, target); // 新内容就位失败：恢复原文件/目录
+    } catch {
+      /* 恢复失败：bak 仍留在磁盘上，原数据没有丢 */
+    }
+    throw e;
+  }
+  try {
+    fs.rmSync(bak, { recursive: true, force: true });
+  } catch {
+    /* 旧内容删不掉不影响新内容 */
+  }
+}
+
+/** 目录整树复制的原子替换：先复制到同父目录的临时名，完成后再换入目标。
+ *  复制失败只清理临时目录，原目录不受影响（旧实现是先删原目录再 cp，失败即丢失）。 */
+async function copyIntoAtomically(src: string, target: string): Promise<void> {
+  const tmp = tempPathFor(target);
+  try {
+    await fs.promises.cp(src, tmp, { recursive: true, force: true });
+    replaceAtomically(tmp, target);
+  } catch (e) {
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    } catch {
+      /* 临时目录清理失败：忽略 */
+    }
+    throw e;
+  }
+}
+
+/** 把请求体流式写入目标（先写同目录临时文件，完成后再原子替换）。
+ *  失败只删临时文件——上传中断/磁盘满不能把用户原来的文件删掉。 */
 function pipeToFile(req: http.IncomingMessage, abs: string): Promise<void> {
   return new Promise((resolve, reject) => {
     fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const ws = fs.createWriteStream(abs);
+    const tmp = tempPathFor(abs);
+    const ws = fs.createWriteStream(tmp);
     let settled = false;
     const fail = (e: Error) => {
       if (settled) return;
       settled = true;
       ws.destroy();
       try {
-        fs.unlinkSync(abs); // 半截文件比没有更糟：留着会被当成「已上传成功」
+        fs.unlinkSync(tmp); // 半截临时文件比没有更糟：留着会被当成「已上传成功」
       } catch {
         /* 文件尚未建成，忽略 */
       }
@@ -73,7 +128,17 @@ function pipeToFile(req: http.IncomingMessage, abs: string): Promise<void> {
     ws.on('finish', () => {
       if (settled) return;
       settled = true;
-      resolve();
+      try {
+        replaceAtomically(tmp, abs);
+        resolve();
+      } catch (e) {
+        try {
+          fs.unlinkSync(tmp);
+        } catch {
+          /* 已被 rename 走或创建失败：忽略 */
+        }
+        reject(e as Error);
+      }
     });
     req.pipe(ws);
   });
@@ -122,6 +187,12 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         return true;
       }
       if (mode === 'rename') abs = uniquePath(abs);
+      // overwrite：同名目录不能被文件名替换（旧的流式写入会 EISDIR 失败，这里给明确原因）
+      else if (fs.statSync(abs).isDirectory()) {
+        req.resume();
+        sendJson(res, 400, { error: t('srv.uploadTargetIsDir') });
+        return true;
+      }
     }
 
     try {
@@ -178,11 +249,12 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         return true;
       }
       if (mode === 'rename') abs = uniquePath(abs);
-      else fs.rmSync(abs, { recursive: true, force: true }); // overwrite：目录也要能整个替掉（否则 cp 会合并内容）
+      // overwrite：不在这里先删——复制完成后由 copyIntoAtomically 原子替换；
+      // 复制中途失败时原文件/目录保持不变（旧实现先 rm 再 cp，失败即丢失）
     }
     try {
       fs.mkdirSync(path.dirname(abs), { recursive: true });
-      await fs.promises.cp(src, abs, { recursive: true, force: true });
+      await copyIntoAtomically(src, abs);
     } catch (e) {
       // 复制失败: {msg}
       sendJson(res, 500, { ok: false, error: t('srv.copyFailed', { msg: (e as Error).message }) });

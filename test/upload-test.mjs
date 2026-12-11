@@ -192,8 +192,46 @@ try {
   );
   fs.rmSync(SRC2, { force: true });
 
+  // ---------- 8.5 覆盖上传中途中断：原文件必须保持不变 ----------
+  {
+    const before = read('a.txt')?.toString();
+    const ctl = new AbortController();
+    // 慢速流：发出一段后不关闭，模拟网络中断/关页面
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('partial-upload-data\n'.repeat(100)));
+      },
+    });
+    const pending = fetch(`${B}/api/upload?dir=&path=a.txt&mode=overwrite`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body,
+      duplex: 'half',
+      signal: ctl.signal,
+    }).catch(() => null);
+    await new Promise((r) => setTimeout(r, 80));
+    ctl.abort();
+    await pending;
+    await new Promise((r) => setTimeout(r, 200));
+    check(
+      '中断覆盖上传后原文件不变',
+      read('a.txt')?.toString() === before,
+      `before=${JSON.stringify(before)} after=${JSON.stringify(read('a.txt')?.toString())}`,
+    );
+  }
+
   // ---------- 9. 覆盖时不残留临时文件 ----------
-  const leftovers = fs.readdirSync(REPO).filter((f) => f.includes('.tmp') || f.includes('.part'));
+  const leftovers = [];
+  const walk = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const abs = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(abs);
+      else if (ent.name.includes('svngit-tmp') || ent.name.includes('.part')) {
+        leftovers.push(path.relative(REPO, abs));
+      }
+    }
+  };
+  walk(REPO);
   check('无临时/半截文件残留', leftovers.length === 0, leftovers.join(','));
 } catch (e) {
   console.error('❌ 测试异常:', e);

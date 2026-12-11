@@ -203,6 +203,7 @@ export const srv = {
   'srv.uploadSkipped': 'Skipped (a file with the same name already exists)',
   'srv.copySkipped': 'Skipped (same name already exists)',
   'srv.writeFailed': 'Write failed: {msg}',
+  'srv.uploadTargetIsDir': 'A directory with the same name exists; rename the file or remove the directory first',
   'srv.uploaded': 'Uploaded',
   'srv.srcInvalid': 'Source path is invalid or does not exist',
   'srv.srcDstConflict': 'Source and destination locations conflict',

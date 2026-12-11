@@ -217,6 +217,7 @@ export const srv = {
   'srv.uploadSkipped': '已跳过（同名文件已存在）',
   'srv.copySkipped': '已跳过（同名已存在）',
   'srv.writeFailed': '写入失败: {msg}',
+  'srv.uploadTargetIsDir': '目标位置是同名目录，不能上传同名文件（请改名或先删除目录）',
   'srv.uploaded': '已上传',
   'srv.srcInvalid': '源路径无效或不存在',
   'srv.srcDstConflict': '源与目标位置冲突',
