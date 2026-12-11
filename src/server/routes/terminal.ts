@@ -297,7 +297,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           resolve();
         }
       });
-    const summaryOf = () => ({ key: keyLines.slice(-40), tail: tailLines.slice(-30) });
+    const summaryOf = () => ({ key: keyLines.slice(-40), tail: tailLines.slice(-50) });
     let r: Awaited<ReturnType<typeof runStream>>;
     /** 本命令的进程组 id：登记后进程排行会把整棵进程树标为「本应用终端」 */
     let terminalPgid: number | undefined;

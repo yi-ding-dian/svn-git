@@ -22,322 +22,13 @@ import { ConfirmModal } from '../ui/prompt.js';
 import { Tooltip } from '../ui/tooltip.js';
 import { IconMinimize } from '../ui/icons.js';
 import { wordAt, commandCandidates, subcommandCandidates, commonPrefix } from './complete.js';
+import { SummaryBlock } from './terminal-summary.js';
 
-/** 状态码配色：与文件列表里的状态徽标同一套色（M 橙 / A 绿 / D 红 / ? 灰 …） */
-const STATUS_COLOR: Record<string, string> = {
-  M: 'var(--warn)',
-  A: 'var(--ok)',
-  D: 'var(--err)',
-  R: 'var(--warn)',
-  C: 'var(--err)',
-  U: 'var(--err)',
-  '?': 'var(--dim)',
-  '!': 'var(--err)',
-};
-
-/** 按行首模式给一行着色（**svn 1.10 自己不输出颜色**，只能看内容猜；git 的输出已经带 ANSI，走 renderAnsi）。
- *  规则刻意保守 —— 只认最常看的两类，误判面小：
- *   - 状态行：`M path` / ` M path`（svn status、git status --short）—— 允许前导空格，因为
- *     git 的 `XY path` 里 X（暂存区）常常是空格
- *   - diff 行：`+` / `-` / `@@`（svn diff、git diff；`+++`/`---` 是文件头，另色）
- *  其余一律原样。**代价**：某条日志里恰好出现这种行首也会被上色（概率低，属可接受）。 */
-function renderLine(line: string): React.ReactNode {
-  const m = /^(\s*)([MADRCU?!])(\s)/.exec(line);
-  if (m) {
-    return (
-      <>
-        {m[1]}
-        <span style={{ color: STATUS_COLOR[m[2]!] }}>{m[2]}</span>
-        {renderAnsi(line.slice(m[1]!.length + 1))}
-      </>
-    );
-  }
-  if (/^\+\+\+|^---/.test(line)) return <span style={{ color: 'var(--dim)' }}>{line}</span>;
-  if (line.startsWith('@@')) return <span style={{ color: 'var(--accent)' }}>{line}</span>;
-  if (line.startsWith('+')) return <span style={{ color: 'var(--ok)' }}>{line}</span>;
-  if (line.startsWith('-')) return <span style={{ color: 'var(--err)' }}>{line}</span>;
-  return renderAnsi(line);
-}
-
-/** ANSI 前景色 → 工具的主题变量（不直接用终端那套 ANSI 原色：浅色主题下会看不清） */
-const ANSI_COLOR: Record<number, string> = {
-  30: 'var(--dim)', 31: 'var(--err)', 32: 'var(--ok)', 33: 'var(--warn)',
-  34: 'var(--accent)', 35: 'var(--purple)', 36: 'var(--accent)', 37: 'var(--text)',
-  90: 'var(--dim)', 91: 'var(--err)', 92: 'var(--ok)', 93: 'var(--warn)',
-  94: 'var(--accent)', 95: 'var(--purple)', 96: 'var(--accent)', 97: 'var(--text)',
-};
-
-/** 把输出里的 ANSI 序列渲染成彩色 span。
- *  **刻意只做 SGR**（`\x1b[<数字>m`）：git 输出颜色/粗体就这几种，为它引 ansi-to-html 不划算。
- *  其余 CSI 序列（如清行的 `\x1b[K`）**一律吃掉** —— 留着会在 pre 里显示成 `^[[K` 这种乱字符。 */
-function renderAnsi(text: string): React.ReactNode {
-  const out: React.ReactNode[] = [];
-  // eslint-disable-next-line no-control-regex -- 要匹配的就是 ESC(0x1b) 本身，不用控制字符没法写这个正则
-  const re = /\x1b\[[0-9;]*[A-Za-z]/g; // 所有 CSI 加一个结尾字母
-  let color: string | undefined;
-  let bold = false;
-  let last = 0;
-  let key = 0;
-  const push = (s: string) => {
-    if (!s) return;
-    out.push(
-      <span key={key++} style={color || bold ? { color, fontWeight: bold ? 700 : undefined } : undefined}>
-        {s}
-      </span>
-    );
-  };
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text))) {
-    push(text.slice(last, m.index));
-    const seq = m[0];
-    if (seq.endsWith('m')) {
-      // `\x1b[m` 与 `\x1b[0m` 等价（空参数按 Number('') = 0 走重置）
-      for (const code of seq.slice(2, -1).split(';').map(Number)) {
-        if (!code) {
-          color = undefined;
-          bold = false;
-        } else if (code === 1) bold = true;
-        else if (code === 22) bold = false;
-        else if (code === 39) color = undefined;
-        else if (ANSI_COLOR[code]) color = ANSI_COLOR[code];
-      }
-    }
-    last = re.lastIndex;
-  }
-  push(text.slice(last));
-  return out;
-}
-
-/** 秒 → mm:ss（执行中计时显示） */
-function fmtElapsed(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
-/** 逐行渲染输出（尾部优先）：行数超限只渲染最后 OUT_MAX_LINES 行，并标注前面省略的行数；
- *  连续重复块折叠（见 collapseRepeats），避免 Qt 之类的大段重复警告淹没尾部。 */
-function renderOutputLines(text: string): React.ReactNode[] {
-  const lines = text.replace(/\n$/, '').split('\n');
-  const collapsed = collapseRepeats(lines);
-  const omitted = Math.max(0, collapsed.length - OUT_MAX_LINES);
-  const shown = omitted ? collapsed.slice(omitted) : collapsed;
-  return [
-    ...(omitted ? [<div key="omitted" className="dim">{t('term.outputLinesOmitted', { n: omitted })}</div>] : []),
-    ...shown.map((x, li) => (
-      <div key={`l${li}`} style={x.text ? undefined : { minHeight: '1.65em' }}>
-        {renderLine(x.text)}
-        {x.count && x.count > 1 && <span className="dim small"> {t('term.repeatN', { n: x.count })}</span>}
-      </div>
-    )),
-  ];
-}
-
-/** 连续重复块折叠：检测周期 1~3 的重复（Qt 警告常是两句交替重复），连续 ≥3 次折成一次 + ×N */
-function collapseRepeats(lines: string[]): { text: string; count?: number }[] {
-  const out: { text: string; count?: number }[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    let bestP = 0;
-    let bestTimes = 1;
-    for (let p = 1; p <= 3 && i + p * 3 <= lines.length; p++) {
-      let times = 1;
-      while (i + p * (times + 1) <= lines.length) {
-        let same = true;
-        for (let k = 0; k < p; k++) {
-          if (lines[i + k] !== lines[i + p * times + k]) {
-            same = false;
-            break;
-          }
-        }
-        if (!same) break;
-        times++;
-      }
-      if (times >= 3 && p * times > bestP * bestTimes) {
-        bestP = p;
-        bestTimes = times;
-      }
-    }
-    if (bestP > 0) {
-      for (let k = 0; k < bestP; k++) out.push({ text: lines[i + k]!, count: bestTimes });
-      i += bestP * bestTimes;
-    } else {
-      out.push({ text: lines[i]! });
-      i++;
-    }
-  }
-  return out;
-}
-
-/** 输出片段（按到达顺序）；dim = 省略提示这类辅助行 */
-type Seg = { t: 'out' | 'err'; text: string; dim?: boolean };
-
-/** 保留前 n 字符（跨段，丢弃之后的内容） */
-function truncateSegsEnd(segs: Seg[], n: number): Seg[] {
-  const out: Seg[] = [];
-  let left = n;
-  for (const s of segs) {
-    if (left <= 0) break;
-    if (s.text.length <= left) {
-      out.push(s);
-      left -= s.text.length;
-    } else {
-      out.push({ ...s, text: s.text.slice(0, left) });
-      left = 0;
-    }
-  }
-  return out.filter((s) => s.text);
-}
-
-/** 丢弃前 n 字符（跨段，从剩下的部分开始） */
-function truncateSegsStart(segs: Seg[], n: number): Seg[] {
-  const out: Seg[] = [];
-  let left = n;
-  for (const s of segs) {
-    if (left >= s.text.length) {
-      left -= s.text.length;
-      continue;
-    }
-    if (left > 0) {
-      out.push({ ...s, text: s.text.slice(left) });
-      left = 0;
-    } else {
-      out.push(s);
-    }
-  }
-  return out.filter((s) => s.text);
-}
-
-/** 片段级头尾裁剪：超过 OUT_HEAD+OUT_TAIL 时保留头/尾，中间插一条省略标记（不改变顺序）。
- *  头尾都**对齐到换行**：宁愿多省一点，也不要把一行切成两半（旧 clip() 同规则）。 */
-function clipSegments(segs: Seg[]): Seg[] {
-  const total = segs.reduce((n, s) => n + s.text.length, 0);
-  const max = OUT_HEAD + OUT_TAIL;
-  if (total <= max) return segs.map((s) => ({ ...s }));
-  let head: Seg[] = [];
-  let headLeft = OUT_HEAD;
-  for (const s of segs) {
-    if (headLeft <= 0) break;
-    if (s.text.length <= headLeft) {
-      head.push({ ...s });
-      headLeft -= s.text.length;
-    } else {
-      head.push({ t: s.t, text: s.text.slice(0, headLeft) });
-      headLeft = 0;
-    }
-  }
-  // 头部截到最近的换行之后（没有换行就保持原样，避免把整段都丢掉）
-  const hnl = head.map((s) => s.text).join('').lastIndexOf('\n');
-  if (hnl >= 0) head = truncateSegsEnd(head, hnl + 1);
-
-  let tail: Seg[] = [];
-  let tailLeft = OUT_TAIL;
-  for (let i = segs.length - 1; i >= 0 && tailLeft > 0; i--) {
-    const s = segs[i]!;
-    if (s.text.length <= tailLeft) {
-      tail.unshift({ ...s });
-      tailLeft -= s.text.length;
-    } else {
-      tail.unshift({ t: s.t, text: s.text.slice(-tailLeft) });
-      tailLeft = 0;
-    }
-  }
-  // 尾部从最近的换行之后开始（丢掉开头那半行）
-  const tnl = tail.map((s) => s.text).join('').indexOf('\n');
-  if (tnl >= 0) tail = truncateSegsStart(tail, tnl + 1);
-
-  const kept =
-    head.reduce((n, s) => n + s.text.length, 0) + tail.reduce((n, s) => n + s.text.length, 0);
-  return [...head, { t: 'out', text: `\n${t('term.outputOmitted', { n: total - kept })}\n`, dim: true }, ...tail];
-}
-
-/** 一条执行记录（命令 + 它的输出） */
-interface Entry {
-  cmd: string;
-  /** 这条命令在哪个目录跑的（相对仓库根；'' = 仓库根）。回显时当前缀，免得记录里分不清在哪跑的 */
-  dir?: string;
-  stdout: string;
-  stderr: string;
-  ok: boolean;
-  /** 补充说明：被护栏拒绝的原因 / 已中断 / 超时 */
-  note?: string;
-  /** 被护栏拒绝（区别于"命令本身失败"）——回显时用提示色而不是错误色 */
-  rejected?: boolean;
-  /** 正在执行：输出还在实时追加（结束时置回 false） */
-  running?: boolean;
-  /** 本条命令的总耗时（毫秒）：结束时回填，记录里显示「执行完成，耗时 m:ss」 */
-  elapsedMs?: number;
-  /** 执行期间用户发送给命令 stdin 的内容（管道没有 TTY 回显，这里补一条 `→ 内容`） */
-  inputs?: string[];
-  /** 按到达顺序的输出片段（stdout/stderr 交错）；旧记录没有，回退到 stdout/stderr */
-  segments?: Seg[];
-  /** 执行摘要（服务端在推送上限之外单独保留）：关键行 + 最后 30 行 */
-  summary?: { key: string[]; tail: string[] };
-  /** 完整日志文件名（/api/terminal/log?name=...） */
-  logName?: string;
-}
-
-const HIST_KEY = 'svngit-term-history';
-const HIST_MAX = 100;
-
-function loadHistory(): string[] {
-  try {
-    const a = JSON.parse(localStorage.getItem(HIST_KEY) ?? '[]') as unknown;
-    return Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-/** 执行记录（命令 + 结果）存 **sessionStorage** —— 浏览器存储，但只活在本次会话：
- *  关标签页就没了，不会像 localStorage 那样长期堆积（用户："不要一直堆积，浏览器存储就行"）。
- *  再叠一层**服务实例校验**：服务重启后 instanceId 变了 → 旧记录作废（用户："重启服务历史消失"）。*/
-const ENTRIES_KEY = 'svngit-term-entries';
-const INSTANCE_KEY = 'svngit-term-instance';
-/** 最多留多少条（超出的从最旧丢）——"太多就滚动"是界面的事，这里是防存储无限涨 */
-const ENTRIES_MAX = 50;
-/** 单条输出上限：一条 git log 就可能几十 KB */
-/** 单条输出：保留开头 + 最新尾部，中间省略。
- *  大输出（构建日志/测试）只渲染有界窗口，运行时不会越跑越卡；最新结果始终可见。 */
-const OUT_HEAD = 1000;
-const OUT_TAIL = 19000;
-/** 单条最多渲染的行数（极长的小行长输出兜底） */
-const OUT_MAX_LINES = 3000;
-
-function clip(s: string): string {
-  const max = OUT_HEAD + OUT_TAIL;
-  if (s.length <= max) return s;
-  const omitted = s.length - max;
-  // 头部截到最近的换行、尾部从最近的换行开始：别把一行劈成两半
-  let head = s.slice(0, OUT_HEAD);
-  const hnl = head.lastIndexOf('\n');
-  if (hnl > 0) head = head.slice(0, hnl + 1);
-  let tail = s.slice(-OUT_TAIL);
-  const tnl = tail.indexOf('\n');
-  if (tnl >= 0) tail = tail.slice(tnl + 1);
-  // …（输出过长，中间省略 {n} 字符）
-  return `${head}\n${t('term.outputTruncated', { n: omitted })}\n${tail}`;
-}
-
-/** 读本次会话的记录：服务重启过（实例标识变了）就把旧的丢掉，从头开始 */
-async function loadEntries(): Promise<Entry[]> {
-  let cur = '';
-  try {
-    cur = (await get.info()).instanceId ?? '';
-  } catch {
-    /* 拿不到标识就不校验 —— 宁可留着，也别误删用户刚跑出来的东西 */
-  }
-  if (cur) {
-    if (sessionStorage.getItem(INSTANCE_KEY) !== cur) sessionStorage.removeItem(ENTRIES_KEY); // 服务重启过
-    sessionStorage.setItem(INSTANCE_KEY, cur);
-  }
-  try {
-    const a = JSON.parse(sessionStorage.getItem(ENTRIES_KEY) ?? '[]') as unknown;
-    return Array.isArray(a) ? (a as Entry[]).slice(-ENTRIES_MAX) : [];
-  } catch {
-    return [];
-  }
-}
+import type { Completion, Entry, Seg } from './terminal-types.js';
+import { clip, clipSegments, fmtElapsed, optionDescOf } from './terminal-text.js';
+import { TerminalEntryView } from './terminal-entry.js';
+import { TerminalInputBar } from './terminal-input.js';
+import { ENTRIES_KEY, ENTRIES_MAX, HIST_KEY, HIST_MAX, loadEntries, loadHistory } from './terminal-storage.js';
 
 export function TerminalModal(props: {
   initialDir?: string;
@@ -418,12 +109,7 @@ export function TerminalModal(props: {
   const pendingCmd = useRef<string | null>(null);
   const [input, setInput] = useState('');
   /** Tab 补全浮层：候选 + 高亮下标 + 替换边界（命令/子命令/路径共用） */
-  const [comp, setComp] = useState<{
-    items: { text: string; isDir?: boolean }[];
-    idx: number;
-    start: number;
-    end: number;
-  } | null>(null);
+  const [comp, setComp] = useState<Completion | null>(null);
   /** 路径补全的请求序号：连续按 Tab 时只认最后一次 */
   const compSeq = useRef(0);
   const [busy, setBusy] = useState(false);
@@ -432,6 +118,8 @@ export function TerminalModal(props: {
   const [cfm, setCfm] = useState<{ cmd: string; reason: string; changed: number } | null>(null);
   const [cmdPreview, setCmdPreview] = useState(false); // 底部命令预览条（显示将执行的完整命令）
   const abortRef = useRef<AbortController | null>(null);
+  /** 最近一段输出（有界）：发送输入时据此解析「4 · 全量编译…」这类选项含义 */
+  const recentOutRef = useRef('');
   /** 后台任务句柄：最小化时若命令在跑则注册；命令结束/关闭时收尾并清空 */
   const taskRef = useRef<ExternalTaskHandle | null>(null);
   /** 当前正在执行的命令（最小化注册任务时取标题） */
@@ -501,6 +189,7 @@ export function TerminalModal(props: {
     setBusy(true);
     /** 本条的起始时间：结束时算总耗时（远程共享执行脚本时，用户需要看到"跑完了、用了多久"） */
     const startedAt = Date.now();
+    recentOutRef.current = ''; // 新命令：选项解析只看本次输出
     // 上一条的输入会话作废：新命令的 sessionId 由 start 事件下发
     sessionRef.current = null;
     const ac = new AbortController();
@@ -520,11 +209,29 @@ export function TerminalModal(props: {
     };
     let lastFlush = 0;
     let lastPersist = 0;
+    /** 节流窗口内安排的补刷新（trailing flush）：脚本输出后停在等待输入时没有新事件，
+     *  只靠「下一个事件才刷新」会让最后几行永远不显示（实报：只看到「请选择打包方式」）。 */
+    let flushTimer: number | null = null;
+    const clearFlushTimer = () => {
+      if (flushTimer != null) {
+        window.clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+    };
     /** 实时刷新最后一条记录（节流：大输出不每行 setState，100ms 一次）。
      *  落盘再节流到 1 秒一次：刷新/重开面板后能看到最后进度，而不是停在旧快照。 */
     const flush = (force = false) => {
       const now = Date.now();
-      if (!force && now - lastFlush < 100) return;
+      if (!force && now - lastFlush < 100) {
+        if (flushTimer == null) {
+          flushTimer = window.setTimeout(() => {
+            flushTimer = null;
+            flush(true);
+          }, Math.max(0, 100 - (now - lastFlush)));
+        }
+        return;
+      }
+      clearFlushTimer();
       lastFlush = now;
       const persist = force || now - lastPersist >= 1000;
       if (persist) lastPersist = now;
@@ -546,6 +253,7 @@ export function TerminalModal(props: {
     };
     /** 收尾：补齐 ok/note、取消运行中标记、写入会话存储 */
     const finish = (patch: Partial<Entry>) => {
+      clearFlushTimer();
       // 最小化时注册的后台任务：命令结束（成功/失败/中断）即收尾，任务面板显示结果
       const tk = taskRef.current;
       if (tk) {
@@ -621,11 +329,14 @@ export function TerminalModal(props: {
             const text = String(ev.text ?? '');
             out += text;
             appendSeg('out', text);
+            // 只保留最近 8KB：选项信息都在尾部，够解析又不占内存
+            recentOutRef.current = (recentOutRef.current + text).slice(-8192);
             flush();
           } else if (ev.type === 'err') {
             const text = String(ev.text ?? '');
             errText += text;
             appendSeg('err', text);
+            recentOutRef.current = (recentOutRef.current + text).slice(-8192);
             flush();
           } else if (ev.type === 'start') {
             // 命令已就绪：记下输入会话 id（执行中 Enter 用它把内容写进命令 stdin）
@@ -815,6 +526,8 @@ export function TerminalModal(props: {
     const sid = sessionRef.current;
     if (!sid) return;
     const text = input;
+    /** 纯编号/单字母输入：从最近输出里找对应选项含义（如 `4 · 全量编译验证…`） */
+    const desc = text.trim() ? optionDescOf(text, recentOutRef.current) : null;
     setInput('');
     setHIdx(-1);
     setComp(null);
@@ -828,7 +541,7 @@ export function TerminalModal(props: {
         if (!prev.length) return prev;
         const next = [...prev];
         const last = next[next.length - 1]!;
-        next[next.length - 1] = { ...last, inputs: [...(last.inputs ?? []), text || '⏎'] };
+        next[next.length - 1] = { ...last, inputs: [...(last.inputs ?? []), text ? (desc ? `${text.trim()} · ${desc}` : text) : '⏎'] };
         // 立即持久化：命令可能在同一次输入后瞬间结束，finish 的写入可能早于这次回显
         // （刷新页面后就会丢最后一条 → 实测试出来的）
         try {
@@ -1118,175 +831,28 @@ export function TerminalModal(props: {
               <div>{t('term.emptyGuard')}</div>
             </div>
           )}
-          {entries.map((e, i) => {
-            const time = fmtElapsed(Math.round((e.elapsedMs ?? 0) / 1000));
-            return (
-            <div key={i} style={{ marginBottom: 10 }}>
-              {/* 前缀**始终显示**（仓库名 [相对路径]，与标题栏一致）——用户要求根目录也显出来，
-                  否则记录里只有相对路径、看不出是哪个仓库的；
-                  前缀用暗色、命令用主题色，两者区分开（用户实报"颜色不要和命令一样"） */}
-              <div style={{ color: 'var(--accent)' }}>
-                <span style={{ color: 'var(--dim)' }}>
-                  {/* 仓库 */}
-                  {repoName || t('term.repoFallback')}
-                  {e.dir ? `/${e.dir}` : ''}
-                </span>{' '}
-                $ {e.cmd}
-              </div>
-              {/* 执行摘要：服务端在推送上限之外单独保留的关键行/最后行——
-                  编译脚本的成败、产物路径都在这里，不会被中间的警告/截断冲掉 */}
-              {e.summary && (e.summary.key.length > 0 || e.summary.tail.length > 0) && (
-                <details
-                  open
-                  style={{ margin: '6px 0', border: '1px solid var(--border)', borderRadius: 6, padding: '4px 8px', background: 'rgba(224,178,92,.08)' }}
-                >
-                  <summary style={{ cursor: 'pointer', color: 'var(--warn)', fontSize: 12 }}>{t('term.summary')}</summary>
-                  <div className="mono small" style={{ marginTop: 4, maxHeight: 220, overflow: 'auto' }}>
-                    {(e.summary.key.length > 0 ? e.summary.key.slice(-20) : e.summary.tail.slice(-12)).map((ln, k) => (
-                      <div
-                        key={k}
-                        style={{ color: /error|fatal|failed|failure|denied|错误|失败|异常/i.test(ln) ? 'var(--err)' : undefined }}
-                      >
-                        {renderLine(ln)}
-                      </div>
-                    ))}
-                  </div>
-                  {e.summary.key.length > 0 && e.summary.tail.length > 0 && (
-                    <details style={{ marginTop: 4 }}>
-                      <summary className="dim small" style={{ cursor: 'pointer' }}>{t('term.summaryTail')}</summary>
-                      <div className="mono small" style={{ marginTop: 4, maxHeight: 220, overflow: 'auto' }}>
-                        {e.summary.tail.slice(-30).map((ln, k) => (
-                          <div key={k}>{renderLine(ln)}</div>
-                        ))}
-                      </div>
-                    </details>
-                  )}
-                </details>
-              )}
-              {/* 用 trim 判"有没有内容"：有些命令成功时只吐一个空行（如根目录下的 git rev-parse --show-prefix），
-                  按非空字符串判会渲染出一个空白 div、用户看不到任何反馈 */}
-              {/* 逐行渲染：状态码/diff 的着色是按行首判断的（见 renderLine）。
-                  新记录按 segments **真实顺序**渲染 stdout/stderr；旧记录没有 segments，回退到分开渲染 */}
-              {e.segments && e.segments.length > 0 ? (
-                <div>
-                  {e.segments.map((seg, k) => (
-                    <div key={k} style={{ color: seg.dim ? 'var(--dim)' : seg.t === 'err' ? 'var(--err)' : 'var(--text)' }}>
-                      {renderOutputLines(seg.text)}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <>
-                  {e.stdout.trim() && (
-                    <div style={{ color: 'var(--text)' }}>
-                      {renderOutputLines(e.stdout)}
-                    </div>
-                  )}
-                  {e.stderr.trim() && <div style={{ color: 'var(--err)' }}>{renderAnsi(e.stderr.replace(/\n$/, ''))}</div>}
-                </>
-              )}
-              {/* 执行期间用户发给命令 stdin 的内容（管道没有回显，这里补上「→ 内容」） */}
-              {e.inputs?.map((x, k) => (
-                <div key={k} style={{ color: 'var(--accent)' }}>→ {x}</div>
-              ))}
-              {e.note && (
-                <div style={{ color: e.rejected ? 'var(--dim)' : 'var(--warn)' }}>
-                  ■ {e.note}
-                  {/* 原因后面带上总耗时（如「已中断 · 耗时 2:13」） */}
-                  {e.elapsedMs != null && <span style={{ color: 'var(--dim)' }}>{t('term.elapsedSuffix', { time })}</span>}
-                </div>
-              )}
-              {/* 完成回执：**无论有没有输出**都给一行「✓ 执行完成，耗时 m:ss」。
-                  原来有输出时什么都不显示——远程共享执行脚本后，用户要确认"跑完了、用了多久"（用户实报）。
-                  运行中的记录不出回执（输出还会继续追加，末尾有"执行中"提示） */}
-              {!e.note && !e.running && e.elapsedMs != null && (
-                <div style={{ color: e.ok ? 'var(--ok)' : 'var(--warn)' }}>
-                  {!e.ok
-                    ? // 失败：统一给「执行失败」，不区分有没有输出（无输出时"命令没有输出"不够直接）
-                      t('term.failWithElapsed', { time })
-                    : e.stdout.trim() || e.stderr.trim()
-                      ? t('term.doneWithElapsed', { time })
-                      : t('term.doneNoOutput', { time })}
-                </div>
-              )}
-              {/* 完整日志（服务端落盘，保留最近 10 次）：界面只显示头尾，需要全量时下载 */}
-              {!e.running && e.logName && (
-                <div style={{ marginTop: 4 }}>
-                  <a className="small" href={`/api/terminal/log?name=${encodeURIComponent(e.logName)}`} download>
-                    {t('term.downloadLog')}
-                  </a>
-                </div>
-              )}
-            </div>
-            );
-          })}
+          {entries.map((e, i) => (
+            <TerminalEntryView key={i} entry={e} repoName={repoName} />
+          ))}
           {/* 执行中… 已用 {time}（Ctrl+C 可中断） */}
           {busy && <div className="dim">{t('term.running', { time: fmtElapsed(elapsed) })}</div>}
         </div>
 
-        {/* Tab 补全候选（输入行上方；多候选时出现，↑↓ 选择、Tab/Enter 应用、Esc 关闭） */}
-        {comp && comp.items.length > 0 && (
-          <div className="term-complete" role="listbox">
-            {comp.items.map((it, i) => (
-              <div
-                key={it.text}
-                className={`term-complete-item${i === comp.idx ? ' active' : ''}`}
-                // mousedown 而不是 click：先 preventDefault 阻止输入框 blur（blur 会关浮层，click 就丢了）
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  applyCompItem(comp, i);
-                }}
-              >
-                <span className="mono">{it.isDir ? `${it.text}/` : it.text}</span>
-                {it.isDir ? <span className="dim small" style={{ marginLeft: 6 }}>{t('term.dirLabel')}</span> : null}
-              </div>
-            ))}
-          </div>
-        )}
-        {/* 输入行 */}
-        <div className="row" style={{ marginTop: 10, alignItems: 'center', gap: 8 }}>
-          <span className="mono" style={{ color: 'var(--accent)', flexShrink: 0 }}>$</span>
-          {/* type="text" 必须有：全局输入框样式挂在 input[type=text] 上，不写这属性就吃不到
-              （第一版漏了，落成浏览器默认样子，又小又土 —— 用户实报"又丑又小"） */}
-          <input
-            ref={inputRef}
-            type="text"
-            className="mono"
-            style={{ flex: 1 }}
-            placeholder={busy ? t('term.runningInput', { time: fmtElapsed(elapsed) }) : t('term.inputPlaceholder')}
-            // 执行中**不禁用**：输入框用来把内容发给运行中的命令（Enter 发送，不是排队执行新命令）
-            value={input}
-            onChange={(e) => {
-              setInput(e.target.value);
-              setComp(null); // 输入变了：旧候选的替换边界作废
-              if (cmdPreview) setCmdPreview(false);
-            }}
-            onKeyDown={onKeyDown}
-            onFocus={() => setCmdPreview(true)}
-            onBlur={() => {
-              setCmdPreview(false);
-              setComp(null); // 点浮层项已 preventDefault 阻止 blur，这里关掉是安全的
-            }}
-          />
-          <button className="primary" disabled={!busy && !input.trim()} onClick={submit}>
-            {/* 执行 / 发送（执行中输入框内容发给运行中的命令） */}
-            {busy ? t('term.send') : t('term.run')}
-          </button>
-        </div>
-        {sendErr && (
-          <div className="small" style={{ color: 'var(--err)', marginTop: 6 }}>
-            {sendErr}
-          </div>
-        )}
-        {/* 命令预览（教学/透明层，与工具栏确认框的 confirmCmd 同一思路）：让人看清"回车后会真正执行什么" */}
-        {cmdPreview && !busy && input.trim() && (
-          <div className="dim small mono" style={{ marginTop: 6 }}>
-            {/* 将执行： */}
-            {t('term.preview')}
-            {input.trim().split(/\s+/)[0] === 'git' ? 'git --no-pager ' : 'svn --non-interactive '}
-            {input.trim().replace(/^\S+\s*/, '')}
-          </div>
-        )}
+        <TerminalInputBar
+          input={input}
+          setInput={setInput}
+          inputRef={inputRef}
+          busy={busy}
+          elapsed={elapsed}
+          comp={comp}
+          applyCompItem={applyCompItem}
+          clearComp={() => setComp(null)}
+          cmdPreview={cmdPreview}
+          setCmdPreview={setCmdPreview}
+          onKeyDown={onKeyDown}
+          submit={submit}
+          sendErr={sendErr}
+        />
       </ModalShell>
 
       {cfm && (
