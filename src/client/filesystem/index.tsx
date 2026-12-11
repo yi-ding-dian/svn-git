@@ -70,6 +70,8 @@ interface Props {
   statusEnabled?: boolean;
   /** 远程访问且共享允许远程终端：右键菜单显示「终端（在服务器上执行）」 */
   remoteTerminalAllowed?: boolean;
+  /** 本机是否真的在跑 SSH 服务（服务端探测）：false 时右键不显示「SSH 终端（完整交互）」 */
+  sshAvailable?: boolean;
   /** 打开应用内终端面板（dir 相对仓库根，空 = 当前浏览目录；run = 打开后自动执行的命令） */
   onOpenTerminal?: (dir: string, run?: string) => void;
   /** 打开 Web SSH 终端（完整 PTY，自动进入 dir；prefill = 预输入命令，不自动执行） */
@@ -989,6 +991,8 @@ export function FsView(props: Props) {
     remoteTerminalAllowed: Boolean(props.remoteTerminalAllowed),
     openTerminalPanel: (dir, run) => props.onOpenTerminal?.(dir, run),
     openSshTerminal: (dir, prefill) => props.onOpenSshTerminal?.(dir, prefill),
+    // 本机没有 SSH 服务就不给入口（Windows 默认没装 sshd，点了必然连不上）
+    sshAvailable: Boolean(props.sshAvailable),
     dir: data?.dir ?? '',
     root: data?.root,
     setIgnoreTarget,

@@ -105,7 +105,7 @@ export function SshTerminalModal(props: {
         setInfo(i);
         setUsername((u) => u || i.username);
       })
-      .catch(() => setInfo({ host: '127.0.0.1', port: 22, username: '' }));
+      .catch(() => setInfo({ host: '127.0.0.1', port: 22, username: '', available: false }));
   }, []);
 
   // 终端实例：容器始终渲染（表单浮层盖在上面），连接成功后直接显示

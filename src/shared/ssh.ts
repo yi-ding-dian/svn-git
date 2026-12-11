@@ -11,6 +11,9 @@ export interface SshTargetInfo {
   port: number;
   /** 默认用户名（服务器当前系统用户） */
   username: string;
+  /** 本机该端口上是否真的有 SSH 服务在听（服务端 TCP 探测）。
+   *  前端据此决定要不要显示「SSH 终端」入口——Windows 默认不装 sshd，入口点了必然 ECONNREFUSED。 */
+  available: boolean;
 }
 
 export type SshClientMessage =

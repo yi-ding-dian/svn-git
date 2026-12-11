@@ -30,6 +30,7 @@ import { useToast } from './use-toast.js';
 import { useAppShortcuts } from './use-app-shortcuts.js';
 import { useTaskNotifications } from './use-task-notifications.js';
 import { useShareWatch } from './use-share-watch.js';
+import { useSshAvailable } from './use-ssh-availability.js';
 import { SystemLoadBanner } from './system-load-banner.js';
 import { useEnvCheck } from './use-env-check.js';
 import { useRepoActions } from './use-repo-actions.js';
@@ -212,6 +213,8 @@ export function App() {
   // 全局快捷键（Ctrl+` / Ctrl+滚轮 / Ctrl+0 / Ctrl+A / F5）+ 缩放提示
   // 共享访问状态（提前到快捷键之前：远程终端开关决定 Ctrl+` 是否响应）
   const shareStatus = useShareWatch();
+  // 本机是否真的在跑 SSH 服务（右键「SSH 终端」入口显不显示）
+  const sshAvailable = useSshAvailable();
   const { zoomTip } = useAppShortcuts({
     zoom,
     setZoom,
@@ -556,6 +559,8 @@ export function App() {
                   // 远程访问且共享允许远程终端：右键显示「终端（在服务器上执行）」
                   remoteTerminalAllowed={shareStatus ? !shareStatus.local && shareStatus.allowRemoteTerminal : false}
                   onOpenTerminal={(dir, run) => openTerminal({ dir, command: run })}
+                  // 本机没有 sshd（Windows 默认如此）就不给「SSH 终端」入口
+                  sshAvailable={sshAvailable}
                   onOpenSshTerminal={(dir, prefill) => openSshSession({ dir, command: prefill })}
                   remote={shareStatus ? !shareStatus.local : false}
                   shareReadOnly={shareStatus ? shareStatus.readOnly : false}

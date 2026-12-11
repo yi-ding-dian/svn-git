@@ -44,6 +44,8 @@ export interface MenuServices {
   openTerminalPanel?: (dir: string, run?: string) => void;
   /** 打开 Web SSH 终端（真正的 PTY，自动进入 dir；prefill = 预输入、不回车） */
   openSshTerminal?: (dir: string, prefill?: string) => void;
+  /** 本机是否有 SSH 服务（服务端探测）：没有就不给「SSH 终端」入口 —— Windows 默认不装 sshd */
+  sshAvailable?: boolean;
   /** 是否远程（局域网共享）访问：隐藏在本机启动外部程序的项，换成浏览器新标签打开 */
   remote: boolean;
   dir: string;
@@ -180,6 +182,8 @@ function remoteTerminalItem(s: MenuServices, dir: string, run?: string): CtxMenu
  *  prefill = 可执行脚本的预输入命令（不自动回车，用户确认后执行）。 */
 function sshTerminalItem(s: MenuServices, dir: string, prefill?: string): CtxMenuItem[] {
   if (!s.openSshTerminal) return [];
+  // 本机没有 SSH 服务就不给入口：Windows 默认不装 sshd，点了必然 ECONNREFUSED（用户实报）
+  if (!s.sshAvailable) return [];
   if (s.remote && !s.remoteTerminalAllowed) return [];
   return [{
     icon: <IconTerminal />,

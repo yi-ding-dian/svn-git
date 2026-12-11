@@ -9,6 +9,7 @@
  *  - 密码只用于本次 ssh2 连接，不日志、不落盘
  */
 import os from 'node:os';
+import net from 'node:net';
 import type http from 'node:http';
 import type { Duplex } from 'node:stream';
 import { Client } from 'ssh2';
@@ -30,21 +31,47 @@ const SSH_PORT = (() => {
 const CLEAN_LS_COLORS =
   "di=01;34:ln=01;36:so=01;35:pi=40;33:bd=40;33;01:cd=40;33;01:or=40;31;01:ex=01;32:ow=01;34:tw=01;34:st=37;44";
 
-export function sshTargetInfo(): SshTargetInfo {
+export function sshTargetInfo(available: boolean): SshTargetInfo {
   let username = '';
   try {
     username = os.userInfo().username;
   } catch {
     /* 容器/受限环境取不到用户名：让用户自己填 */
   }
-  return { host: SSH_HOST, port: SSH_PORT, username };
+  return { host: SSH_HOST, port: SSH_PORT, username, available };
 }
 
-/** HTTP 端点：连接信息（主机/端口/默认用户名） */
+/** 本机端口上有没有 SSH 服务在听：TCP connect 探测（不握手——只决定前端显不显示入口，
+ *  真正登录失败仍由 ssh2 报错）。结果缓存 30 秒：太短菜单会来回闪，太长会让"刚装好
+ *  sshd"迟迟不出现。Windows 默认不装 sshd —— 不探测的话那个入口点了必然 ECONNREFUSED。 */
+const SSH_PROBE_TTL_MS = 30_000;
+const SSH_PROBE_TIMEOUT_MS = 400;
+let sshProbe: { at: number; ok: boolean } | null = null;
+
+function probeLocalSsh(): Promise<boolean> {
+  const now = Date.now();
+  if (sshProbe && now - sshProbe.at < SSH_PROBE_TTL_MS) return Promise.resolve(sshProbe.ok);
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (ok: boolean): void => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      sshProbe = { at: Date.now(), ok };
+      resolve(ok);
+    };
+    const socket = net.connect({ host: SSH_HOST, port: SSH_PORT });
+    socket.setTimeout(SSH_PROBE_TIMEOUT_MS, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
+
+/** HTTP 端点：连接信息（主机/端口/默认用户名 + 本机是否真的在跑 SSH 服务） */
 export async function handle(ctx: Ctx): Promise<boolean> {
   const { req, res, p } = ctx;
   if (p === '/api/ssh/info' && req.method === 'GET') {
-    sendJson(res, 200, sshTargetInfo());
+    sendJson(res, 200, sshTargetInfo(await probeLocalSsh()));
     return true;
   }
   return false;
