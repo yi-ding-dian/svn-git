@@ -1941,6 +1941,33 @@ textarea { resize: vertical; font-family: inherit; }
 /* 全屏的代码 / 追溯视图：靠左铺满，不套阅读列——那是给 Markdown 正文的。
    1920 宽窗口下 `(100% - 1280) / 2` = 左边空 320px，日期/版本/作者列被整块挤到中间（用户实报） */
 .pv-full .diff.pv-code-full { padding: 12px 14px; }
+/* ---------- 全屏阅读：左侧常驻目录栏（Word 导航窗格式） ---------- */
+/* 工具栏以下左右分栏：左侧目录栏（展开时）+ 正文占余下宽度 */
+.pv-body { flex: 1; min-height: 0; display: flex; }
+/* 正文在 flex 行里必须能收缩：否则长代码行会把目录栏挤没（min-width:auto 的默认行为） */
+.pv-body > * { min-width: 0; }
+.pv-toc-dock {
+  flex: 0 0 auto; width: clamp(200px, 16vw, 300px);
+  overflow-y: auto;
+  background: var(--panel); border-right: 1px solid var(--border);
+}
+/* 窄窗口别把正文挤扁 */
+@media (max-width: 820px) { .pv-toc-dock { width: 180px; } }
+/* 栏头吸顶：长文档翻目录时「目录 (n) / ×」一直在 */
+.pv-toc-dock-head {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 8px 6px 12px;
+  background: var(--panel); border-bottom: 1px solid var(--border);
+}
+.pv-toc-dock-close {
+  border: 0; background: none; color: var(--dim); cursor: pointer;
+  font-size: 16px; line-height: 1; padding: 2px 6px; border-radius: 4px;
+}
+.pv-toc-dock-close:hover { color: var(--text); background: var(--panel2); }
+/* 行沿用 .ctx-item 的排版，只收一下左右边距：栏里不需要菜单那种整行大间距 */
+.md-toc-dock-list { padding: 6px 0; }
+.md-toc-dock-list .md-toc-row { margin: 0 6px; }
 /* 更新中转圈 */
 .spinner {
   width: 36px; height: 36px; border: 3px solid var(--border2); border-top-color: var(--accent);

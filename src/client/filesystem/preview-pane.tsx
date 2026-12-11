@@ -20,8 +20,9 @@ import { useContentCopyMenu } from '../ui/content-copy.js';
 import { renderMarkdown } from '../shared/markdown.js';
 import { MdThemePopover } from '../ui/md-theme-popover.js';
 import { loadMdTheme, saveMdTheme, mdThemeVars, mdThemeName } from '../shared/md-theme.js';
-import { loadMdLayout, saveMdLayout, loadMdGutter, saveMdGutter, type MdLayout, type MdGutter } from '../shared/md-layout.js';
+import { loadMdLayout, saveMdLayout, loadFullMdLayout, saveFullMdLayout, loadMdGutter, saveMdGutter, type MdLayout, type MdGutter } from '../shared/md-layout.js';
 import { MdTocPopover } from '../ui/md-toc.js';
+import { MdTocDock, setMdTocDock, useMdTocDock } from '../ui/md-toc-dock.js';
 import { useMdToc } from '../ui/use-md-toc.js';
 import { useSourceToc } from '../ui/use-source-toc.js';
 import { useSourceOutline } from '../ui/use-source-outline.js';
@@ -278,6 +279,9 @@ export function PreviewPane(props: Props) {
   const toggleFull = () => {
     if (!fullRef.current) {
       setFull(true);
+      // md 文件进全屏默认进渲染预览（全屏就是用来读的；想改原文可在全屏里切「查看原文」）。
+      // 编辑态不切：正文在 textarea 里，预览按钮另有语义。
+      if (isMd && !editing) setMdPreview(true);
       return;
     }
     if (fromDiffRef.current) props.onExitFull?.();
@@ -285,8 +289,12 @@ export function PreviewPane(props: Props) {
   };
   /** md 阅读主题（只染文档区，与界面主题无关）；localStorage 持久化，「跟随界面」= 'follow' */
   const [mdTheme, setMdTheme] = useState(loadMdTheme);
-  /** md 正文布局（全屏与非全屏共用）：居中阅读列 / 靠左铺满；localStorage 持久化 */
+  /** md 正文布局（非全屏）：居中阅读列 / 靠左铺满；localStorage 持久化 */
   const [mdLayout, setMdLayout] = useState<MdLayout>(loadMdLayout);
+  /** md 正文布局（全屏）：单独偏好、默认靠左（非全屏选过居中也别带进全屏） */
+  const [mdFullLayout, setMdFullLayout] = useState<MdLayout>(loadFullMdLayout);
+  /** 当前生效的布局：全屏用全屏偏好，非全屏用非全屏偏好 */
+  const viewLayout: MdLayout = full ? mdFullLayout : mdLayout;
   /** 全屏 + 靠左时右侧留白比例（满宽 / 1/5 / 1/4 / 1/3，默认 1/3）；非全屏不使用 */
   const [mdGutter, setMdGutter] = useState<MdGutter>(loadMdGutter);
   /** 留白比例菜单位置（null = 未打开） */
@@ -299,6 +307,8 @@ export function PreviewPane(props: Props) {
   const [tocPinMenu, setTocPinMenu] = useState<{ x: number; y: number } | null>(null);
   /** 目录固定状态（阅读/编辑/diff 共用，存 localStorage） */
   const tocPinned = useTocPinned();
+  /** 全屏阅读的左侧目录栏是否展开（默认开；关闭偏好存 localStorage） */
+  const tocDockOpen = useMdTocDock();
   /** 右键目录按钮：展开时弹固定菜单；未展开只吞掉浏览器默认菜单（不提供功能） */
   const onTocButtonContext = (e: React.MouseEvent, open: boolean) => {
     e.preventDefault();
@@ -362,6 +372,11 @@ export function PreviewPane(props: Props) {
   useEffect(() => {
     if (!mdPreview) setTocPop(null);
   }, [mdPreview]);
+
+  /** 进全屏时收起目录浮层：全屏的目录是左侧常驻栏，两套同时出现会重复。 */
+  useEffect(() => {
+    if (full) setTocPop(null);
+  }, [full]);
 
   /** 退出编辑态时收起编辑态浮层（目录 / 大纲）：按钮已消失，浮层留着点也够不到编辑器 */
   useEffect(() => {
@@ -487,6 +502,9 @@ export function PreviewPane(props: Props) {
     if (idx == null) return;
     let tries = 0;
     const run = () => {
+      // 期间用户点了目录 / 自己滚了正文：这次「回到编辑前章节」的定位作废，
+      // 别再补一次把用户刚跳到的位置拉回去（用户实报：点目录只跳一点点又弹回原处）
+      if (mdExitScrollIdxRef.current !== idx) return;
       const diff = diffRef.current;
       const head = diff?.querySelector<HTMLElement>(`#md-h-${idx}`);
       if (!diff || !head) {
@@ -912,21 +930,19 @@ export function PreviewPane(props: Props) {
             </button>
           </Tooltip>
         )}
-        <button
-          className={`mini ${blameMode ? 'primary' : ''}`}
-          disabled={target.code === '?' || target.code === 'I'}
-          onClick={() => void toggleBlame()}
-          title={
-            target.code === '?' || target.code === 'I'
-              // 未版本化/忽略的文件没有提交历史，无法追溯
-              ? t('fs.pv.blameDisabled')
-              // 逐行标注提交/作者
-              : t('fs.pv.blameTitle')
-          }
-        >
-          {/* 📜 追溯 */}
-          {t('fs.pv.blame')}
-        </button>
+        {/* 追溯：只给有版本历史的文件。DIR 项目（无版本控制）以及未版本化（?）/ 忽略（I）
+            的文件都没有提交记录，不显示这个入口（而不是显示一个禁用按钮——整目录都是灰按钮） */}
+        {props.repoType !== 'dir' && target.code !== '?' && target.code !== 'I' && (
+          <button
+            className={`mini ${blameMode ? 'primary' : ''}`}
+            onClick={() => void toggleBlame()}
+            // 逐行标注提交/作者
+            title={t('fs.pv.blameTitle')}
+          >
+            {/* 📜 追溯 */}
+            {t('fs.pv.blame')}
+          </button>
+        )}
         {isMd && (
           // md 阅读主题：只改文档区配色，界面主题不受影响
           <Tooltip content={t('fs.pv.mdThemeTitle')}>
@@ -952,17 +968,24 @@ export function PreviewPane(props: Props) {
             <button
               className="mini"
               onClick={() => {
-                const next: MdLayout = mdLayout === 'center' ? 'left' : 'center';
-                setMdLayout(next);
-                saveMdLayout(next);
+                const next: MdLayout = viewLayout === 'center' ? 'left' : 'center';
+                // 全屏与非全屏各记各的：全屏里改成居中，不影响退出全屏后的非全屏布局
+                if (full) {
+                  setMdFullLayout(next);
+                  saveFullMdLayout(next);
+                } else {
+                  setMdLayout(next);
+                  saveMdLayout(next);
+                }
               }}
             >
-              {mdLayout === 'center' ? t('fs.pv.mdLayoutLeft') : t('fs.pv.mdLayoutCenter')}
+              {viewLayout === 'center' ? t('fs.pv.mdLayoutLeft') : t('fs.pv.mdLayoutCenter')}
             </button>
           </Tooltip>
         )}
-        {isMd && mdPreview && full && mdLayout === 'left' && (
-          // 全屏 + 靠左：右侧留白比例（满宽 / 1/5 / 1/4 / 1/3），给目录浮层腾地方；非全屏不提供
+        {isMd && mdPreview && full && viewLayout === 'left' && !tocDockOpen && (
+          // 全屏 + 靠左：右侧留白比例（满宽 / 1/5 / 1/4 / 1/3），给目录浮层腾地方；非全屏不提供。
+          // 左侧目录栏展开时不需要（目录已在左边占位），按钮随之隐藏。
           <Tooltip content={t('fs.pv.mdGutterTitle')}>
             <button
               className="mini"
@@ -997,17 +1020,27 @@ export function PreviewPane(props: Props) {
           </Tooltip>
         )}
         {isMd && mdPreview && tocItems.length > 0 && (
-          // 文档目录（点击展开 / 收起）
-          <Tooltip content={t('fs.pv.tocTitle')}>
+          // 文档目录：全屏 = 开关左侧常驻栏（Word 导航窗格式）；非全屏 = 按钮下方浮层
+          <Tooltip content={full ? (tocDockOpen ? t('fs.pv.tocDockHide') : t('fs.pv.tocDockShow')) : t('fs.pv.tocTitle')}>
             <button
-              className={`mini ${tocPop ? 'primary toc-anchor-on' : ''}`}
+              className={`mini ${(full ? tocDockOpen : Boolean(tocPop)) ? 'primary' : ''}${tocPop ? ' toc-anchor-on' : ''}`}
               onClick={(e) => {
+                if (full) {
+                  setMdTocDock(!tocDockOpen);
+                  return;
+                }
                 const r = e.currentTarget.getBoundingClientRect();
                 // 按钮底边 + 左边缘：浮层贴按钮正下方、左缘对齐向右展开（用户定稿：尽量靠右、不偏离按钮）
                 setTocPop((v) => (v ? null : { y: r.bottom + 4, x: r.left }));
               }}
-              // 右键：展开后可固定 / 取消固定（未展开不提供）
-              onContextMenu={(e) => onTocButtonContext(e, Boolean(tocPop))}
+              // 右键：浮层展开后可固定 / 取消固定（未展开不提供）；全屏左栏不需要固定
+              onContextMenu={(e) => {
+                if (full) {
+                  e.preventDefault();
+                  return;
+                }
+                onTocButtonContext(e, Boolean(tocPop));
+              }}
             >
               {/* ☰ 目录 ({n}) */}
               ☰ {t('fs.pv.tocCount', { n: tocItems.length })}
@@ -1233,7 +1266,23 @@ export function PreviewPane(props: Props) {
           )}
         </div>
       )}
-      {/* md 阅读主题：变量 inline 打在这个滚动容器上，只作用其子树（工具栏/界面不受影响） */}
+      {/* md 阅读主题：变量 inline 打在这个滚动容器上，只作用其子树（工具栏/界面不受影响）。
+          工具栏以下是左右分栏：全屏阅读时左侧可放常驻目录栏，正文占余下宽度 */}
+      <div className="pv-body">
+      {/* 全屏阅读的左侧目录栏（Word 导航窗格式）：默认开、可关；非全屏用右上角浮层。
+          只在阅读态出现：编辑态正文是 textarea（没有渲染后的 DOM），目录走它自己的源码浮层 */}
+      {!editing && full && mdPreview && tocDockOpen && tocItems.length > 0 && (
+        <MdTocDock
+          items={tocItems}
+          activeId={tocActiveId}
+          // 点目录跳转时作废「编辑→预览」的延迟定位，避免它稍后把位置拉回编辑前章节
+          onJump={(id) => {
+            mdExitScrollIdxRef.current = null;
+            jumpToc(id);
+          }}
+          onClose={() => setMdTocDock(false)}
+        />
+      )}
       {editing ? (
         <InlineEditor
           // 强制按文件重挂载：即使 editing 因某个中间态多留一帧，草稿也必须来自新文件的 initialText
@@ -1271,7 +1320,7 @@ export function PreviewPane(props: Props) {
       <div
         // 全屏 + 代码/追溯：标记 pv-code-full，靠左铺满（阅读列居中只留给 Markdown 正文）
         // md 预览「居中」布局：与全屏同一阅读列（1280px），靠左则不套这一层
-        className={`diff${full && !mdPreview ? ' pv-code-full' : ''}${mdPreview && mdLayout === 'center' ? ' pv-md-center' : ''}`}
+        className={`diff${full && !mdPreview ? ' pv-code-full' : ''}${mdPreview && viewLayout === 'center' ? ' pv-md-center' : ''}`}
         ref={diffRef}
         onScroll={onDiffScroll}
         // 追溯视图：悬浮行显示提交说明（事件委托；其它模式里 handler 直接返回）
@@ -1282,8 +1331,9 @@ export function PreviewPane(props: Props) {
           flex: 1,
           overflow: 'auto',
           ...mdVars,
-          // 全屏 + 靠左 + 留白：右侧按所选比例空出来给目录浮层（不压字）
-          ...(full && mdPreview && mdLayout === 'left' && mdGutter > 0
+          // 全屏 + 靠左 + 留白：右侧按所选比例空出来给目录浮层（不压字）；
+          // 左侧目录栏展开时目录已占左边，正文直接用满余下宽度
+          ...(full && mdPreview && viewLayout === 'left' && mdGutter > 0 && !tocDockOpen
             ? { paddingRight: `max(14px, ${mdGutter}%)` }
             : null),
         }}
@@ -1377,9 +1427,11 @@ export function PreviewPane(props: Props) {
         )}
       </div>
       )}
+      </div>
       {/* 文档目录气泡：点条目跳到对应标题（不关气泡，方便连续跳）；点遮罩关闭。
-          打开时按当前阅读位置定位并高亮那一节（用户实报：读到一半打开目录还停在开头） */}
-      {tocPop && (
+          打开时按当前阅读位置定位并高亮那一节（用户实报：读到一半打开目录还停在开头）。
+          全屏的目录是左侧常驻栏，这里只在非全屏出现（进全屏时浮层已收起） */}
+      {tocPop && !full && (
         <MdTocPopover
           y={tocPop.y}
           x={tocPop.x}
@@ -1387,7 +1439,11 @@ export function PreviewPane(props: Props) {
           activeId={tocActiveId}
           // 只有文件浏览的阅读目录可固定（编辑态 / diff 的目录保持原行为）
           pinnable
-          onJump={jumpToc}
+          // 点目录跳转时作废「编辑→预览」的延迟定位，避免它稍后把位置拉回编辑前章节
+          onJump={(id) => {
+            mdExitScrollIdxRef.current = null;
+            jumpToc(id);
+          }}
           onClose={() => setTocPop(null)}
         />
       )}

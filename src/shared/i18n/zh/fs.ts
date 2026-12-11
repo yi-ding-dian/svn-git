@@ -480,7 +480,6 @@ export const fs = {
   'fs.pv.noMatch': '无匹配',
   'fs.pv.next': '下一个 ↓',
   'fs.pv.searchBtn': '🔍 搜索 (/)',
-  'fs.pv.blameDisabled': '未版本化/忽略的文件没有提交历史，无法追溯',
   'fs.pv.blameTitle': '逐行标注提交/作者',
   'fs.pv.blame': '📜 追溯',
   // —— 追溯的修改人筛选 ——
@@ -630,6 +629,9 @@ export const fs = {
   // 右键目录按钮：固定后点正文 / 滚正文目录都不消失，并跟随当前章节
   'fs.pv.tocPin': '固定目录',
   'fs.pv.tocUnpin': '取消固定目录',
+  // 全屏阅读的左侧常驻目录栏（Word 导航窗格式）：默认展开，可收起
+  'fs.pv.tocDockHide': '收起目录',
+  'fs.pv.tocDockShow': '显示目录',
   // ---- 代码大纲（非 md：函数 / 类 / 方法，点击跳到源码行）----
   'fs.pv.outlineCount': '大纲 ({n})',
   'fs.pv.outlineTitle': '代码大纲：函数 / 类 / 方法（点击跳到对应行）',

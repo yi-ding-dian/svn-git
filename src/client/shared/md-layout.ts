@@ -1,4 +1,4 @@
-/** md 预览正文布局（全屏与非全屏共用同一个偏好）：
+/** md 预览正文布局（全屏与非全屏各存一份偏好，默认都靠左）：
  *  - left（默认）：靠左铺满预览区/窗口
  *  - center：与原来的全屏阅读列一致（1280px 上限、左右留白居中）
  *  只作用于 md 渲染预览；查看原文、编辑态、diff 不受影响。选择持久化在 localStorage。 */
@@ -21,6 +21,27 @@ export function saveMdLayout(v: MdLayout): void {
     localStorage.setItem(LS_KEY, v);
   } catch {
     /* 隐私模式等：本次会话内仍生效 */
+  }
+}
+
+/** 全屏阅读的布局偏好：与非全屏分开存，默认靠左。
+ *  分开的原因：非全屏选过「居中」后，进全屏也沿用居中，左侧目录栏 + 居中会显得空（用户实报）；
+ *  全屏默认靠左铺满，用户在全屏里主动改才记 center。 */
+const LS_KEY_FULL = 'svngit-md-layout-full';
+
+export function loadFullMdLayout(): MdLayout {
+  try {
+    return localStorage.getItem(LS_KEY_FULL) === 'center' ? 'center' : 'left';
+  } catch {
+    return 'left';
+  }
+}
+
+export function saveFullMdLayout(v: MdLayout): void {
+  try {
+    localStorage.setItem(LS_KEY_FULL, v);
+  } catch {
+    /* 同上 */
   }
 }
 

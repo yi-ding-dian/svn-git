@@ -146,8 +146,57 @@ export function useMdToc(): MdTocApi {
     setItems([]);
     setActiveId(null);
   }, [detach]);
+  /** 连续跳转的序号：新一次跳转作废旧跳转的「结束后校正」 */
+  const jumpSeq = useRef(0);
+  /** 跳到某个标题：短距离用平滑滚动，长距离直接到位。
+   *  为什么长距离不平滑（用户实报"点最下面的目录只跳一点点"）：
+   *  ① 滚动途中图片/字体加载改变布局，动画目标失效、停在中途；
+   *  ② scrollIntoView 会连带滚外层页面，视觉上又偏一截。
+   *  短距离动画结束后再校正一次：目标上方内容刚撑开（图片加载）时把位置补齐；
+   *  用户滚轮/触摸介入则立即放弃校正，不抢操作。 */
   const jump = useCallback((id: string) => {
-    elRef.current?.querySelector<HTMLElement>(`#${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    const root = elRef.current;
+    if (!root) return;
+    const el = root.querySelector<HTMLElement>(`#${id}`);
+    if (!el) return;
+    const sc = scrollParent(root);
+    if (!sc) {
+      el.scrollIntoView({ block: 'start' });
+      return;
+    }
+    const seq = ++jumpSeq.current;
+    const relTop = () => el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+    const target = Math.max(0, relTop());
+    /** 目标位置变了（图片/字体撑开布局）才校正，避免和用户的滚动抢方向 */
+    const fix = () => {
+      if (seq !== jumpSeq.current) return; // 期间又点了别的条目
+      const top = Math.max(0, relTop());
+      if (Math.abs(top - sc.scrollTop) > 2) sc.scrollTop = top;
+    };
+
+    // 长距离（超过一屏半）：直接到位——动画要跑很久，还容易被布局变化打断
+    if (Math.abs(target - sc.scrollTop) > sc.clientHeight * 1.5) {
+      sc.scrollTop = target;
+      requestAnimationFrame(fix);
+      return;
+    }
+
+    // 短距离：平滑滚动；结束后若没贴顶再补一次（用户介入就不补）
+    let cancelled = false;
+    const cancel = () => {
+      cancelled = true;
+    };
+    sc.addEventListener('wheel', cancel, { once: true, passive: true });
+    sc.addEventListener('touchstart', cancel, { once: true, passive: true });
+    const done = () => {
+      sc.removeEventListener('wheel', cancel);
+      sc.removeEventListener('touchstart', cancel);
+      if (cancelled) return;
+      fix();
+    };
+    if ('onscrollend' in sc) sc.addEventListener('scrollend', done, { once: true });
+    else setTimeout(done, 600);
+    sc.scrollTo({ top: target, behavior: 'smooth' });
   }, []);
   return { bodyRef, items, activeId, rescan, clear, jump };
 }

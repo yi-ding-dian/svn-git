@@ -479,7 +479,6 @@ export const fs = {
   'fs.pv.noMatch': 'No match',
   'fs.pv.next': 'Next ↓',
   'fs.pv.searchBtn': '🔍 Search (/)',
-  'fs.pv.blameDisabled': 'Unversioned/ignored files have no commit history; blame is unavailable',
   'fs.pv.blameTitle': 'Annotate each line with commit/author',
   'fs.pv.blame': '📜 Blame',
   // —— blame author filter ——
@@ -629,6 +628,9 @@ export const fs = {
   // Right-click the outline button: pinned floating outline ignores clicks/scrolls in the text and follows the current section
   'fs.pv.tocPin': 'Pin outline',
   'fs.pv.tocUnpin': 'Unpin outline',
+  // Fullscreen reading: persistent outline panel on the left (Word-style navigation pane)
+  'fs.pv.tocDockHide': 'Hide outline',
+  'fs.pv.tocDockShow': 'Show outline',
   // ---- Code outline (non-Markdown: functions / classes / methods) ----
   'fs.pv.outlineCount': 'Outline ({n})',
   'fs.pv.outlineTitle': 'Code outline: functions / classes / methods (click to jump to a line)',
