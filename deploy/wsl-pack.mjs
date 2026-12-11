@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,7 +30,36 @@ const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
 function run(cmd, args, cwd) {
   console.log(`$ ${cmd} ${args.join(' ')}`);
+  // Windows 上 Node 22+（本机 Node 24 实报）不允许 execFileSync 直接起 .cmd/.bat：
+  // CVE-2024-27980 修复后一律抛 EINVAL，npm.cmd 必须经 shell 解析。
+  // 只对 .cmd 走这一条：npm 的参数都是固定 flag，拼成一行不会踩空格/注入；
+  // tar / curl 是真正的 exe，仍按 argv 直起（包路径含空格也不会被拆）。
+  if (process.platform === 'win32' && /\.cmd$/i.test(cmd)) {
+    execSync([cmd, ...args].join(' '), { cwd, stdio: 'inherit' });
+    return;
+  }
   execFileSync(cmd, args, { cwd, stdio: 'inherit' });
+}
+
+/** tar 选型（**只影响 Windows 本机打包，Linux 保持原样**）：
+ *  - PATH 上的 Git 自带 GNU tar 会把 `D:\...` 当成「远程主机:路径」，报
+ *    `tar (child): Cannot connect to D: resolve failed` —— 必须加 `--force-local`。
+ *  - 系统自带的 `System32\tar.exe` 是 bsdtar，不认 `--force-local`，而且打包时把所有
+ *    文件记成 0666：解压到 Linux 后 run-wsl.sh 没有执行位（`./run-wsl.sh` 会被拒）。
+ *  所以优先 GNU tar + --force-local；只有在没有 GNU tar 时才退回系统 bsdtar。 */
+let cachedTar = null;
+function tar() {
+  if (cachedTar) return cachedTar;
+  if (process.platform !== 'win32') return (cachedTar = { cmd: 'tar', args: [] });
+  try {
+    const out = execFileSync('tar', ['--version'], { encoding: 'utf8', windowsHide: true });
+    if (/GNU tar/i.test(out)) return (cachedTar = { cmd: 'tar', args: ['--force-local'] });
+  } catch {
+    /* PATH 上没有 tar：落到系统自带的那个 */
+  }
+  const sys = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+  if (fs.existsSync(sys)) return (cachedTar = { cmd: sys, args: [] });
+  return (cachedTar = { cmd: 'tar', args: [] });
 }
 
 /** 下载文件：curl 优先，其次 wget（Ubuntu 最小安装可能只有其中一个） */
@@ -275,7 +304,8 @@ async function main() {
       const archive = path.join(dl, `node-v${NODE_VERSION}-linux-x64.tar.gz`);
       const url = `https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz`;
       download(url, archive);
-      run('tar', ['-xzf', archive, '-C', dl], dl);
+      const t = tar();
+      run(t.cmd, [...t.args, '-xzf', archive, '-C', dl], dl);
       const src = path.join(dl, `node-v${NODE_VERSION}-linux-x64`, 'bin', 'node');
       const dst = path.join(dir, 'node', 'bin', 'node');
       fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -296,7 +326,8 @@ async function main() {
     fs.mkdirSync(OUT_DIR, { recursive: true });
     const tarPath = path.join(OUT_DIR, `${name}.tar.gz`);
     fs.rmSync(tarPath, { force: true });
-    run('tar', ['-czf', tarPath, '-C', stage, name], stage);
+    const t = tar();
+    run(t.cmd, [...t.args, '-czf', tarPath, '-C', stage, name], stage);
     const size = fs.statSync(tarPath).size;
     console.log('');
     console.log(`✅ 完成: ${path.relative(ROOT, tarPath)} (${(size / 1024 / 1024).toFixed(1)} MB)`);
