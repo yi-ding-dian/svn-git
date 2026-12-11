@@ -84,10 +84,19 @@ function startServer() {
   const xdg = path.join(noop, 'xdg-open');
   fs.writeFileSync(xdg, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
   return new Promise((resolve, reject) => {
+    // 显式清掉 SVNGIT_REPO_DIR：它优先级高于 SVNGIT_DIR，从外部 shell 继承时
+    // 会让服务打开别的项目（测试隔离失效，曾导致历史视图测到用户项目）
+    const env = {
+      ...process.env,
+      SVNGIT_DIR: FIXTURE,
+      PATH: `${noop}:${process.env.PATH}`,
+      SVNGIT_NO_PORT_TAKEOVER: '1',
+    };
+    delete env.SVNGIT_REPO_DIR;
     const proc = spawn('node', [path.join(ROOT, 'dist', 'main', 'index.js')], {
       cwd: ROOT,
       // 冒烟测试只要"随便一个能用的端口"：别去接管 23456（那会把用户正在用的实例关掉）
-      env: { ...process.env, SVNGIT_DIR: FIXTURE, PATH: `${noop}:${process.env.PATH}`, SVNGIT_NO_PORT_TAKEOVER: '1' },
+      env,
     });
     let buf = '';
     const timer = setTimeout(() => reject(new Error(`服务启动超时，输出:\n${buf}`)), 25_000);
@@ -130,8 +139,17 @@ try {
   const rows = await page.locator('.list-item').count();
   check('提交列表有内容', rows > 0, `(${rows} 行)`);
   if (rows > 0) {
-    const title = await page.locator('.list-item').first().getAttribute('title');
-    check('提交行有悬浮提示', Boolean(title && title.length > 0), `(${String(title).slice(0, 24)}…)`);
+    // 提交行用自定义 Tooltip（浮层 .tip-layer），不是原生 title：
+    // 旧断言查 title 属性会永远拿 null（UI 改组件后用例没跟上）
+    await page.locator('.list-item').first().hover();
+    await page
+      .locator('.tip-layer')
+      .first()
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .catch(() => {});
+    const tipText = ((await page.locator('.tip-layer').first().textContent().catch(() => '')) ?? '').trim();
+    check('提交行有悬浮提示', tipText.length > 0, `(${tipText.slice(0, 24)}…)`);
+    await page.mouse.move(0, 0); // 移开，避免浮层挡住后续点击
   }
 
   console.log('== 详情面板「← 返回」按钮（回归：曾被容器 24px 裁掉上边框）==');
@@ -185,11 +203,23 @@ try {
   }
 
   console.log('== 修改提交注释（回归：曾只回显标题，确认后覆盖丢失正文）==');
-  await page.locator('.list-item').first().click({ button: 'right' });
-  await page.waitForTimeout(500);
+  // 「修改注释」只对未推送提交可用：优先右键带未推送标记的行（比第一行稳）
+  const unpushedRow = page.locator('.list-item').filter({ has: page.locator('.unpushed') }).first();
+  const amendTarget = (await unpushedRow.count()) > 0 ? unpushedRow : page.locator('.list-item').first();
+  await amendTarget.click({ button: 'right' });
+  await page.waitForTimeout(800);
   const amendItem = page.locator('.ctx-item', { hasText: '修改注释' });
   if ((await amendItem.count()) === 0) {
-    console.log('  ⏭  跳过：夹具无可改注释的提交（需带远程且本地领先的仓库）');
+    const menuText = await page
+      .locator('.ctx-menu')
+      .first()
+      .innerText()
+      .catch(() => '');
+    console.log(
+      `  ⏭  跳过：菜单中无「修改注释」${
+        menuText ? `（菜单: ${menuText.replace(/\n/g, ' / ').slice(0, 80)}）` : '（菜单未打开）'
+      }`,
+    );
   } else {
     await amendItem.click();
     await page.waitForTimeout(1500);

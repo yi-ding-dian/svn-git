@@ -13,9 +13,10 @@ import { historyEntryKey } from '../repo/recent.js';
 import { cmdOfRepo } from '../shared/cmd-preview.js';
 import { startTask, hasRunningTask, pollTransferProgress } from '../shared/tasks.js';
 import {
+  captureRowsForTrash,
   clearCommittedRows,
-  flyRowsToTrash,
   launchMagicFlight,
+  playRowsToTrash,
   settleUpdatedRows,
   stampAddedRows,
   sweepRevertedRows,
@@ -492,10 +493,19 @@ export function useRepoActions(opts: RepoActionsOptions) {
         // 回收站不可用时（runOp 返回 trashUnavailable，已跳过普通 toast）弹第二道确认：
         // 直接磁盘删除不可恢复，确认后 force 重发（跳过回收站），取消则文件原样
         const doDelete = (list: string[], force = false) => {
-          // 丢出屏幕：点确认的瞬间即播（不等删除结果——本地删除很快；回收站不可用/失败时
-          // 行会随列表刷新回来，二次确认后重发会再飞一次）
-          flyRowsToTrash(list);
+          // 先捕获行位置（不播动画）：只有真正删除成功的行才飞出去。
+          // 旧实现点确认即播，回收站不可用/权限不足时行飞走又回来，像「已经删掉」
+          const shots = captureRowsForTrash(list);
           void runOp('fs-delete', list, false, force).then((res) => {
+            const failedSet = new Set(res.failedPaths ?? []);
+            if (res.trashUnavailable && failedSet.size) {
+              // 部分成功：已进回收站的行才播；失败项留在原地，等二次确认
+              const okList = list.filter((p) => !failedSet.has(p));
+              if (okList.length) playRowsToTrash(shots.filter((s) => okList.includes(s.rel)));
+            } else if (res.ok) {
+              playRowsToTrash(shots); // 全部成功
+            }
+            // 普通失败（网络/权限等）不播——toast 已由 runOp 给出
             if (res.trashUnavailable && res.failedPaths?.length) {
               const failed = res.failedPaths;
               setModal({
