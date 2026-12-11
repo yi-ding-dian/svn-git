@@ -152,3 +152,43 @@ export function setHistoryRemark(p: string, scope: string, remark: string): Hist
   saveHistory(list);
   return loadHistory();
 }
+
+/** 迁移导入：把另一个工作台的项目清单合并进来（按 path + scope 去重）。
+ *  - 已有条目：保留本地更近的 lastOpened，合并星标与备注（导入值非空才覆盖）；
+ *  - 新条目：原样加入（路径可能在本机还不存在——由前端标注「本地未找到」，不在这里过滤）；
+ *  - 只接受 type=git 的条目（迁移功能只覆盖 git 项目），最后按打开时间排序并截断到上限。
+ *  返回实际合并的条数。 */
+export function importHistory(items: HistoryItem[]): number {
+  let changed = 0;
+  try {
+    const list = loadHistory();
+    const byKey = new Map(list.map((h) => [historyKey(h.path, h.scope), h]));
+    for (const raw of items) {
+      if (!raw || typeof raw.path !== 'string' || !raw.path || raw.type !== 'git') continue;
+      const item: HistoryItem = {
+        path: raw.path,
+        type: 'git',
+        scope: typeof raw.scope === 'string' && raw.scope ? raw.scope : undefined,
+        fav: raw.fav === true,
+        remark: typeof raw.remark === 'string' && raw.remark ? raw.remark : undefined,
+        lastOpened: Number.isFinite(raw.lastOpened) ? raw.lastOpened : Date.now(),
+      };
+      const key = historyKey(item.path, item.scope);
+      const prev = byKey.get(key);
+      if (prev) {
+        prev.lastOpened = Math.max(prev.lastOpened, item.lastOpened);
+        if (item.fav) prev.fav = true;
+        if (item.remark) prev.remark = item.remark;
+      } else {
+        list.push(item);
+        byKey.set(key, item);
+      }
+      changed += 1;
+    }
+    list.sort((a, b) => b.lastOpened - a.lastOpened);
+    saveHistory(list.slice(0, HISTORY_MAX));
+  } catch {
+    /* 写入失败：返回已计数部分（前端照常提示，下次导入可重试） */
+  }
+  return changed;
+}

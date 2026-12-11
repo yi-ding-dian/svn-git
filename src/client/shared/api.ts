@@ -65,6 +65,7 @@ import { postHistory } from './api/history.js';
 import { postOps } from './api/ops.js';
 import { postRepo } from './api/repo.js';
 import { postRelease } from './api/release.js';
+import { postMigrate } from './api/migrate.js';
 
 export const get = {
   ...getShare,
@@ -84,4 +85,5 @@ export const post = {
   ...postOps,
   ...postRepo,
   ...postRelease,
+  ...postMigrate,
 };

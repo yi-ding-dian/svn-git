@@ -27,6 +27,7 @@ import { isSepItem, newSepId } from './menu/layout.js';
 import type { ToolCtx } from './menu/types.js';
 // 固定菜单项（⋯ 菜单里不参与拖拽定制的项）
 import { shareConfigEntry } from './menu/tools/share-config.js';
+import { migrateEntries } from './menu/tools/migrate.js';
 import { systemAppMenuEntry } from './menu/tools/system-app-menu.js';
 import { environmentCheckEntry } from './menu/tools/environment-check.js';
 import { separatorEntry } from './menu/application/separator.js';
@@ -517,6 +518,14 @@ export function AppHeader(props: {
             // 局域网共享配置：仅本机显示（远程访问只读，且配置接口只允许本机调用）
             ...(shareLocal
               ? [shareConfigEntry({ closeMenu: () => setMoreMenu(null), openShare: () => props.setModal({ type: 'share' }) })]
+              : []),
+            // 工作台迁移：仅本机（导出接口会回传明文 token，远程一律拒绝）
+            ...(shareLocal
+              ? migrateEntries({
+                  closeMenu: () => setMoreMenu(null),
+                  openExport: () => props.setModal({ type: 'migrate-export' }),
+                  openImport: () => props.setModal({ type: 'migrate-import' }),
+                })
               : []),
             { sep: true } as const,
             // 系统应用菜单集成：固定项（分隔符上方，不参与拖拽定制；仅 AppImage 显示）

@@ -298,4 +298,5 @@ export const srv = {
   'srv.practiceCancelled': '创建练习仓库已取消',
   'srv.practiceCreated': '练习仓库已创建：{dir}',
   'srv.practiceFailed': '创建练习仓库失败',
+  'srv.migrateImported': '已导入 {n} 个项目',
 } as const;

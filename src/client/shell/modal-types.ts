@@ -26,6 +26,9 @@ export type Modal =
   | { type: 'github-repo' }
   | { type: 'release-hub' }
   | { type: 'github-my-repos' }
+  /** 工作台迁移：导出 / 导入 .svnmig（仅本机） */
+  | { type: 'migrate-export' }
+  | { type: 'migrate-import' }
   | { type: 'git-push-auth'; authType: 'github' | 'server' | 'ssh' }
   | { type: 'push-confirm' }
   | { type: 'clean' }

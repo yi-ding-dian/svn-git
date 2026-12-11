@@ -39,6 +39,9 @@ const LOCAL_ONLY_PATHS = new Set([
   '/api/share',
   '/api/share/restart',
   '/api/share/events',
+  // 工作台迁移：导出会把 token 明文回传给前端（前端再用口令加密），导入会写凭据
+  '/api/migrate-export',
+  '/api/migrate-import',
 ]);
 const LOCAL_ONLY_PREFIXES = ['/api/local-build'];
 

@@ -23,6 +23,8 @@ import { GitHubForkModal } from '../repo/github-fork.js';
 import { GitHubRepoModal } from '../repo/github-repo.js';
 import { ReleaseHubModal } from '../release/index.js';
 import { GitHubMyReposModal } from '../repo/github-my-repos.js';
+import { MigrateExportDialog } from './migrate-export.js';
+import { MigrateImportDialog } from './migrate-import.js';
 import { GitIdentityModal } from '../ops/git-identity.js';
 import { GitPushAuthModal } from '../repo/git-auth.js';
 import { SvnInfoModal } from '../repo/svn-info.js';
@@ -267,6 +269,25 @@ export function ModalHost(props: ModalHostProps) {
   /** 获取仓库：后台任务发起器 + 认证失败引导框（实现在 repo/get-repo-task，三个入口共用一套） */
   const { start: startGetRepoTask, auth: getAuth, closeAuth: closeGetAuth } = useGetRepoTask({
     onCreated: openClonedRepo,
+    onToast: showToast,
+  });
+
+  /** 迁移导入结果页的逐项克隆：任务在后台跑，**不关闭导入弹窗、不切换当前项目**，
+   *  只把克隆结果收录进最近项目并提示（用户可能连着克隆多个）。 */
+  const {
+    start: startMigrateClone,
+    auth: migrateCloneAuth,
+    closeAuth: closeMigrateCloneAuth,
+  } = useGetRepoTask({
+    onCreated: (dir) => {
+      void post
+        .history(dir, 'git')
+        .then(() => loadHistory())
+        .catch(() => {
+          /* 收录失败不打扰（仓库本身已克隆成功） */
+        });
+      showToast(t('migrate.cloneDone', { name: baseName(dir) }));
+    },
     onToast: showToast,
   });
 
@@ -607,6 +628,25 @@ export function ModalHost(props: ModalHostProps) {
           onStartGet={startGetRepoTask}
         />
       )}
+      {modal?.type === 'migrate-export' && (
+        <MigrateExportDialog
+          currentRoot={props.ctx.info?.type === 'git' ? (props.ctx.info.root ?? null) : null}
+          appVersion={props.ctx.info?.version}
+          onClose={() => setModal(null)}
+          onToast={showToast}
+        />
+      )}
+      {modal?.type === 'migrate-import' && (
+        <MigrateImportDialog
+          onClose={() => setModal(null)}
+          onToast={showToast}
+          // 导入写回了最近项目：让 App 重新拉列表（偏好由弹窗的「立即刷新」生效）
+          onImported={() => void props.actions.loadHistory()}
+          home={info?.home}
+          onClone={startMigrateClone}
+          onPickDir={setPickDir}
+        />
+      )}
       {pushAuth && (
         <GitPushAuthModal
           type={pushAuth.type}
@@ -836,6 +876,10 @@ export function ModalHost(props: ModalHostProps) {
       )}
       {tagCheckoutAuth && <CheckoutAuthModal auth={tagCheckoutAuth} onClose={closeTagCheckoutAuth} onToast={showToast} />}
       {gitTagAuth && <GetRepoAuthModal auth={gitTagAuth} onClose={closeGitTagAuth} onToast={showToast} />}
+      {/* 迁移导入结果页的逐项克隆：认证引导单独一套状态，不打断导入弹窗 */}
+      {migrateCloneAuth && (
+        <GetRepoAuthModal auth={migrateCloneAuth} onClose={closeMigrateCloneAuth} onToast={showToast} />
+      )}
       {/* 分支检出：SVN 复用检出弹窗；Git 用分支检出弹窗（独立克隆 / worktree） */}
       {branchCheckout?.payload.repoType === 'svn' && (
         <CheckoutDialog

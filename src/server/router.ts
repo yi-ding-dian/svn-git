@@ -18,6 +18,7 @@ import { handle as handleRepoBrowse } from './routes/repobrowse/index.js';
 import { handle as handleGithub } from './routes/github/index.js';
 import { handle as handleSvnAuth } from './routes/svn-auth.js';
 import { handle as handleConfig } from './routes/config.js';
+import { handle as handleMigrate } from './routes/migrate.js';
 import { handle as handleAppUpdate } from './routes/app-update.js';
 import { handle as handleRelease } from './routes/release.js';
 import { handle as handlePackaging } from './routes/packaging.js';
@@ -50,6 +51,7 @@ const HANDLERS: ReadonlyArray<(ctx: Ctx) => Promise<boolean>> = [
   handleGithub,
   handleSvnAuth,
   handleConfig,
+  handleMigrate,
   handleAppUpdate,
   handleRelease,
   handlePackaging,

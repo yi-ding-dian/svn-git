@@ -284,4 +284,5 @@ export const srv = {
   'srv.practiceCancelled': 'Practice repository creation cancelled',
   'srv.practiceCreated': 'Practice repository created: {dir}',
   'srv.practiceFailed': 'Failed to create the practice repository',
+  'srv.migrateImported': 'Imported {n} project(s)',
 };

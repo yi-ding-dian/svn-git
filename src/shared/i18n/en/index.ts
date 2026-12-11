@@ -16,6 +16,7 @@ import { repo } from './repo.js';
 import { shell } from './shell.js';
 import { srv } from './srv.js';
 import { share } from './share.js';
+import { migrate } from './migrate.js';
 import { stats } from './stats.js';
 import { term } from './term.js';
 import { ui } from './ui.js';
@@ -34,6 +35,7 @@ export const en: Record<I18nKey, string> = {
   ...term,
   ...srv,
   ...share,
+  ...migrate,
   ...stats,
   ...vcs,
   ...plat,
