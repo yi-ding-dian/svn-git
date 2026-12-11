@@ -261,7 +261,7 @@ export function FsView(props: Props) {
   const shiftAnchorRef = useRef<string | null>(null); // Shift 范围选择锚点（上次单击项）
   const [focusIndex, setFocusIndex] = useState(0);
   // 网格目录悬浮提示（替代原生 title：状态字母带颜色、紧凑排列）
-  const [tip, setTip] = useState<{ x: number; y: number; name: string; isDir?: boolean; count?: number; size?: number; mtime?: string; code?: string; codes?: string[]; miss?: boolean; nestedWc?: boolean; draft?: boolean; tc?: { state: 'missing' | 'present' | 'unknown'; inner?: boolean; innerCount?: number }; tcItem?: { fromRev?: string; fromAuthor?: string; fromDate?: string } } | null>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; name: string; isDir?: boolean; count?: number; size?: number; mtime?: string; perm?: string; owner?: string; mode?: number; code?: string; codes?: string[]; miss?: boolean; nestedWc?: boolean; draft?: boolean; tc?: { state: 'missing' | 'present' | 'unknown'; inner?: boolean; innerCount?: number }; tcItem?: { fromRev?: string; fromAuthor?: string; fromDate?: string } } | null>(null);
   /** 忽略写入去向的说明（JSX 用；状态本身在 useIgnoreFlow 里）。每次渲染重建，故可直接 t() */
   const IGNORE_WHERE_LABEL: Record<'gitignore' | 'global' | 'exclude', string> = {
     // 仓库 .gitignore（随仓库分发）
@@ -658,6 +658,33 @@ export function FsView(props: Props) {
   }, [data, props.startRel]);
 
   const relOf = (e: FsEntry) => (data?.dir ? `${data.dir}/${e.name}` : e.name);
+
+  /** 详情面板的权限详情：选中变化时按需查一次可读/可写（列表条目只带权限位/所有者） */
+  const [selStat, setSelStat] = useState<{
+    readable: boolean;
+    writable: boolean;
+    executable: boolean;
+    supported: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!sel) {
+      setSelStat(null);
+      return;
+    }
+    let alive = true;
+    const rel = data?.dir ? `${data.dir}/${sel.name}` : sel.name;
+    get
+      .fileStat(rel)
+      .then((r) => {
+        if (alive) setSelStat(r);
+      })
+      .catch(() => {
+        if (alive) setSelStat(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [sel, data?.dir]);
 
   /** 打开文件：有变更 → diff；无变更/未版本化 → 原文预览（内容由 PreviewPane 自行读取渲染） */
   const openFile = useCallback(
@@ -2043,7 +2070,8 @@ export function FsView(props: Props) {
                     // 悬浮提示: 目录带状态字母显示彩色徽标;文件始终显示信息卡片（含大小/时间/状态）
                     setTip({
                       x: ev.clientX, y: ev.clientY, name: e.name, isDir: e.isDir,
-                      size: e.size, mtime: e.mtime, code: e.code, codes: e.codes, count: e.count,
+                      size: e.size, mtime: e.mtime, perm: e.perm, owner: e.owner, mode: e.mode,
+                      code: e.code, codes: e.codes, count: e.count,
                       miss: e.miss, nestedWc: e.nestedWc,
                       draft: !e.isDir && draftRels.has(rel),
                       tc: tcState(e, rel, conflictLookup),
@@ -2149,6 +2177,32 @@ export function FsView(props: Props) {
                   <tr><td>{t('fs.detail.mtime')}</td><td>{sel.mtime}</td></tr>
                   {/* 类型 / 文件夹 / 文件 */}
                   <tr><td>{t('fs.detail.type')}</td><td>{sel.isDir ? t('fs.kind.folder') : t('fs.kind.file')}</td></tr>
+                  {/* 权限位/所有者：Windows 上后端不提供（undefined，这两行自动隐藏） */}
+                  {sel.perm && (
+                    <tr>
+                      <td>{t('fs.detail.perm')}</td>
+                      <td className="mono">
+                        {sel.perm}
+                        {sel.mode ? ` (${sel.mode.toString(8).padStart(3, '0')})` : ''}
+                      </td>
+                    </tr>
+                  )}
+                  {sel.owner && <tr><td>{t('fs.detail.owner')}</td><td className="mono">{sel.owner}</td></tr>}
+                  {/* 可读/可写：按服务端当前进程用户判断（ACL/挂载也会影响，比只看权限位准） */}
+                  {selStat && (
+                    <tr>
+                      <td>{t('fs.detail.rw')}</td>
+                      <td>
+                        <span style={{ color: selStat.readable ? 'var(--ok)' : 'var(--err)' }}>
+                          {t('fs.detail.readable')} {selStat.readable ? '✓' : '✗'}
+                        </span>
+                        {' · '}
+                        <span style={{ color: selStat.writable ? 'var(--ok)' : 'var(--err)' }}>
+                          {t('fs.detail.writable')} {selStat.writable ? '✓' : '✗'}
+                        </span>
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
               <div className="row mt16" style={{ flexWrap: 'wrap', gap: 6 }}>

@@ -50,6 +50,12 @@ export interface FsEntry {
   innerTreeConflict?: boolean;
   /** 独立检出的工作副本（有自己的 .svn）：父工作副本未跟踪它，但内部按它自己的状态显示 */
   nestedWc?: boolean;
+  /** 权限符号串（-rw-r--r-- / drwxr-xr-x）；Windows 上无 */
+  perm?: string;
+  /** 所有者 user:group；Windows 上无 */
+  owner?: string;
+  /** 权限数字（0o644 / 0o755）；Windows 上无 */
+  mode?: number;
 }
 
 export interface FsData {
@@ -155,6 +161,22 @@ export interface CodeStatsTick {
 }
 
 export const getFilesystem = {
+  /** 文件权限详情（可读/可写按服务进程用户判断）：详情面板选中时按需查询 */
+  fileStat: (rel: string) =>
+    api<{
+      ok: boolean;
+      /** Windows 没有 Unix 权限位/所有者 */
+      supported: boolean;
+      isDir: boolean;
+      size: number;
+      mtime: string;
+      perm: string;
+      owner: string;
+      mode: number;
+      readable: boolean;
+      writable: boolean;
+      executable: boolean;
+    }>(`/api/file-stat?path=${encodeURIComponent(rel)}`),
   /** 变更列表。传 dir 时只查该目录（含子树），提交弹窗用它收集范围；
    *  nestedWcDirs = 范围内独立检出的工作副本（svn 不能在父 WC 一次提交它们）。 */
   status: (dir?: string) =>

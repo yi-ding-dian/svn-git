@@ -127,6 +127,11 @@ export const fs = {
   'fs.detail.size': 'Size',
   'fs.detail.mtime': 'Modified',
   'fs.detail.type': 'Type',
+  'fs.detail.perm': 'Permissions',
+  'fs.detail.owner': 'Owner',
+  'fs.detail.rw': 'Access',
+  'fs.detail.readable': 'Read',
+  'fs.detail.writable': 'Write',
   'fs.detail.viewDiff': 'View Diff',
   'fs.detail.history': 'History',
 

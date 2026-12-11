@@ -127,6 +127,12 @@ export interface TipData {
   count?: number;
   size?: number;
   mtime?: string;
+  /** 权限符号串（-rw-r--r-- / drwxr-xr-x）；Windows 上无 */
+  perm?: string;
+  /** 所有者 user:group；Windows 上无 */
+  owner?: string;
+  /** 权限数字（0o644）；Windows 上无 */
+  mode?: number;
   code?: string;
   codes?: string[];
   /** 磁盘上已缺失：悬浮卡第一行提示可还原 */
@@ -245,6 +251,14 @@ export function FileTipCard(props: { tip: TipData | null; statusEnabled?: boolea
           {tip.size !== undefined ? formatFileSize(tip.size) : ''}
           {tip.size !== undefined && tip.mtime ? ' · ' : ''}
           {tip.mtime ?? ''}
+        </div>
+      )}
+      {/* 权限位 / 所有者（Linux/WSL；Windows 上没有这两个字段） */}
+      {(tip.perm || tip.owner) && (
+        <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>
+          {tip.perm}
+          {tip.perm && tip.owner ? ' · ' : ''}
+          {tip.owner}
         </div>
       )}
       {/* 右键可还原 / 双击进入 / 双击查看 */}

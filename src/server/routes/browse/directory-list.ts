@@ -12,6 +12,7 @@ import { currentScope } from '../../viewer-context.js';
 import { MSG_OUT_OF_SCOPE } from '../../errors.js';
 import { CODES_ORDER, CODE_RANK } from '../../../vcs/status-codes.js';
 import { t } from '../../../shared/i18n/index.js';
+import { fileMeta, modeOctal, ownerText, permText } from '../../file-metadata.js';
 
 /** 忽略检测（svn status --no-ignore）的输出上限：超过就不解析。
  *  它只用来把被忽略的条目标成 I，而超大工作副本上这个扫描有 5MB+、解析要秒级——收益不值。
@@ -77,8 +78,50 @@ function fmtMtime(ms: number): string {
 }
 
 export async function handle(ctx: Ctx): Promise<boolean> {
-  const { res, url } = ctx;
+  const { req, res, url } = ctx;
   const p = url.pathname;
+
+  // 文件权限详情：详情面板选中时按需查询（列表条目已带权限位/所有者，悬浮不请求）。
+  // 可读/可写按**服务进程用户**判断（fs.access），比只看 mode 位更准（ACL/挂载也会影响）。
+  if (p === '/api/file-stat' && req.method === 'GET') {
+    const { repo } = vcsOf();
+    const rel = String(url.searchParams.get('path') ?? '');
+    const abs = rel && !path.isAbsolute(rel) ? path.resolve(repo.root, rel) : '';
+    if (!abs || !inRepoRoot(repo.root, abs)) {
+      sendJson(res, 403, { error: MSG_OUT_OF_SCOPE() });
+      return true;
+    }
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(abs);
+    } catch {
+      sendJson(res, 404, { error: t('srv.fileNotFound') });
+      return true;
+    }
+    const can = (mode: number) => {
+      try {
+        fs.accessSync(abs, mode);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    sendJson(res, 200, {
+      ok: true,
+      isDir: st.isDirectory(),
+      size: st.size,
+      mtime: fmtMtime(st.mtimeMs),
+      // Windows 没有 Unix 权限位/所有者；可读可写仍按 fs.access 判断
+      supported: process.platform !== 'win32',
+      perm: permText(st),
+      owner: ownerText(st),
+      mode: modeOctal(st),
+      readable: can(fs.constants.R_OK),
+      writable: can(fs.constants.W_OK),
+      executable: can(fs.constants.X_OK),
+    });
+    return true;
+  }
 
   if (p === '/api/new-files') {
     // 目录及所有子目录中的未版本化文件（'?' 条目；目录条目递归展开内部文件）。
@@ -407,7 +450,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       }
       const dirs: string[] = [];
       const files: string[] = [];
-      const meta = new Map<string, { size: number; mtime: string }>();
+      const meta = new Map<string, { size: number; mtime: string; perm?: string; owner?: string; mode?: number }>();
       for (const n of names) {
         const p = path.join(abs, n);
         let st: fs.Stats;
@@ -416,24 +459,25 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         } catch {
           continue;
         }
+        meta.set(n, { size: st.size, mtime: fmtMtime(st.mtimeMs), ...fileMeta(st) });
         if (st.isDirectory()) {
           dirs.push(n);
         } else {
           files.push(n);
-          meta.set(n, { size: st.size, mtime: fmtMtime(st.mtimeMs) });
         }
       }
       dirs.sort(compareName);
       files.sort(compareName);
       const entries = [
-        ...dirs.map((name) => ({ name, isDir: true, size: 0, mtime: '', code: '' })),
-        ...files.map((name) => ({
-          name,
-          isDir: false,
-          size: meta.get(name)!.size,
-          mtime: meta.get(name)!.mtime,
-          code: '',
-        })),
+        // 目录的 size/mtime 保持 0/空（原有显示），只补权限位/所有者
+        ...dirs.map((name) => {
+          const m = meta.get(name)!;
+          return { name, isDir: true, size: 0, mtime: '', code: '', perm: m.perm, owner: m.owner, mode: m.mode };
+        }),
+        ...files.map((name) => {
+          const m = meta.get(name)!;
+          return { name, isDir: false, size: m.size, mtime: m.mtime, code: '', perm: m.perm, owner: m.owner, mode: m.mode };
+        }),
       ];
       sendJson(res, 200, { dir: rel, abs, root: repo.root, entries });
       return true;
@@ -716,6 +760,12 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         }
       }
       // 目录在磁盘上存在就总是显示（svn/git status 对干净目录无条目，不 push 会丢失目录）
+      let dirMeta: { perm?: string; owner?: string; mode?: number } = {};
+      try {
+        dirMeta = fileMeta(fs.statSync(path.join(abs, d)));
+      } catch {
+        /* 刚被删等：不显示权限 */
+      }
       entries.push({
         name: d,
         isDir: true,
@@ -728,6 +778,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         treeConflicted: selfConflict || undefined,
         innerTreeConflict: innerConflict || undefined,
         nestedWc: nestedWcChild || undefined,
+        ...dirMeta,
       });
     }
     for (const f of files) {
@@ -767,6 +818,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         origPath: it?.origPath || undefined,
         // 文件同样可能带树冲突（本地改/加 vs 服务器删除）——角标与目录共用一套渲染
         treeConflicted: it?.treeConflicted || undefined,
+        ...fileMeta(st),
       });
     }
     // 合并 status 中磁盘已删除的条目：磁盘不存在但版本库有记录 → 显示缺失/删除标识（虚拟行）

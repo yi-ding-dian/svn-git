@@ -127,6 +127,11 @@ export const fs = {
   'fs.detail.size': '大小',
   'fs.detail.mtime': '修改时间',
   'fs.detail.type': '类型',
+  'fs.detail.perm': '权限',
+  'fs.detail.owner': '所有者',
+  'fs.detail.rw': '读写',
+  'fs.detail.readable': '可读',
+  'fs.detail.writable': '可写',
   'fs.detail.viewDiff': '查看 diff',
   'fs.detail.history': '历史记录',
 
