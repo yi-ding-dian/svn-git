@@ -273,6 +273,7 @@ const REVEAL_CS =
   '[DllImport("user32.dll")]public static extern IntPtr GetForegroundWindow();' +
   '[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);' +
   '[DllImport("user32.dll")]public static extern bool ShowWindow(IntPtr h,int cmd);' +
+  '[DllImport("user32.dll")]public static extern bool IsIconic(IntPtr h);' +
   '[DllImport("user32.dll")]public static extern bool FlashWindowEx(ref FLASHWINFO f);' +
   '[DllImport("shell32.dll",CharSet=CharSet.Unicode)]public static extern int SHParseDisplayName(string p,IntPtr b,out IntPtr i,uint a,out uint o);' +
   '[DllImport("shell32.dll")]public static extern int SHOpenFolderAndSelectItems(IntPtr f,uint c,IntPtr[] a,uint g);' +
@@ -315,10 +316,16 @@ function revealScript(abs: string, select: boolean): string {
     // ③ 等新窗口出现（最多 6 秒）
     'for ($i = 0; $i -lt 24 -and $win -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250; [Rv]::EnumWindows([Rv+EnumProc]{ param($h, $l) $sb = New-Object System.Text.StringBuilder 256; [Rv]::GetClassName($h, $sb, 256) | Out-Null; if ($sb.ToString() -eq "CabinetWClass" -and -not $seen[[int64]$h]) { $script:win = $h }; return $true }, [IntPtr]::Zero) | Out-Null }; ' +
     '} ' +
-    // ④ 抢前台：先常规，失败再"最小化→还原"，最后闪任务栏
-    'if ($win -ne [IntPtr]::Zero -and [Rv]::GetForegroundWindow() -ne $win) { [Rv]::SetForegroundWindow($win) | Out-Null; Start-Sleep -Milliseconds 200; ' +
+    // ④ 抢前台。**最小化的窗口必须先还原**：SetForegroundWindow 对最小化窗口会"成功"返回
+    //    并把窗口设为前台，但窗口还是 minimized —— 后面 `GetForegroundWindow() -ne $win`
+    //    检查直接通过，整套还原兜底都被跳过，用户看到的就是"点了没反应"（用户实报：根目录
+    //    的窗口最小化后，右键「打开文件管理器」毫无动静；实测量过 IsIconic 一直为真）。
+    //    然后才是常规切换；失败走"最小化→还原"（前台锁生效时仍有效），最后闪任务栏。
+    'if ($win -ne [IntPtr]::Zero) { ' +
+    'if ([Rv]::IsIconic($win)) { [Rv]::ShowWindow($win, 9) | Out-Null; Start-Sleep -Milliseconds 150 }; ' +
+    'if ([Rv]::GetForegroundWindow() -ne $win) { [Rv]::SetForegroundWindow($win) | Out-Null; Start-Sleep -Milliseconds 200; ' +
     'if ([Rv]::GetForegroundWindow() -ne $win) { [Rv]::ShowWindow($win, 6) | Out-Null; Start-Sleep -Milliseconds 150; [Rv]::ShowWindow($win, 9) | Out-Null; [Rv]::SetForegroundWindow($win) | Out-Null; Start-Sleep -Milliseconds 200 }; ' +
-    'if ([Rv]::GetForegroundWindow() -ne $win) { $fi = New-Object Rv+FLASHWINFO; $fi.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf($fi); $fi.hwnd = $win; $fi.dwFlags = 3; $fi.uCount = 3; [Rv]::FlashWindowEx([ref]$fi) | Out-Null } }'
+    'if ([Rv]::GetForegroundWindow() -ne $win) { $fi = New-Object Rv+FLASHWINFO; $fi.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf($fi); $fi.hwnd = $win; $fi.dwFlags = 3; $fi.uCount = 3; [Rv]::FlashWindowEx([ref]$fi) | Out-Null } } }'
   );
 }
 
