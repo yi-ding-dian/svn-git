@@ -13,6 +13,7 @@ import { detectVcsOverlap } from '../../vcs/detect.js';
 import { MSG_PATH_OUT_OF_BOUNDS } from '../errors.js';
 import { t } from '../../shared/i18n/index.js';
 import { detectBuildScript } from '../build-script.js';
+import { streamZip } from './browse/zip.js';
 
 /** 某目录（含子树）的变更列表。
  *  目录本身处于**独立检出的工作副本**时，必须用该 WC 自己的 status：父 WC 的 status 不会
@@ -280,6 +281,93 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           ...(statusIncompleteOf(repo, vcs) ? { statusIncomplete: true } : {}),
         });
         return true;
+      }
+
+      if (p === '/api/revision-download' && ctx.req.method === 'GET') {
+        // 「下载此版本」：文件 → 该版本的原始字节；目录 → 该提交在该目录下**改动过**的文件的 zip。
+        // 删除的文件在该版本里已不存在（git show / svn cat 拿不到），跳过不打包。
+        const { vcs, repo } = vcsOf();
+        const rev = (url.searchParams.get('rev') || '').trim();
+        const rel = (url.searchParams.get('path') || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+        const isDir = url.searchParams.get('mode') === 'dir';
+        if (!rev) {
+          // 缺少版本号
+          sendJson(res, 400, { error: t('srv.missingRev') });
+          return true;
+        }
+        const abs = path.resolve(repo.root, rel);
+        if (!inRepoRoot(repo.root, abs)) {
+          sendJson(res, 400, { error: MSG_PATH_OUT_OF_BOUNDS() });
+          return true;
+        }
+        const short = repo.type === 'svn' ? `r${rev}` : rev.slice(0, 7);
+        const base = path.basename(abs) || 'repo';
+        /** 文件名里的非法字符换成下划线（Windows 保存框不接受） */
+        const safeName = (s: string): string => s.replace(/[\\/:*?"<>|]/g, '_');
+        /** check=1：只做校验、返回文件名/大小，不传内容。
+         *  前端先探这一下再触发下载 —— 否则该版本没有可下载内容时，浏览器会把
+         *  JSON 错误当成文件下载下来（用户看到的是 revision-download.json）。 */
+        const check = url.searchParams.get('check') === '1';
+
+        if (!isDir) {
+          const r = await vcs.fileAtRevision?.(rev, rel);
+          if (!r?.ok || !r.buf) {
+            // 该版本里没有这个文件（可能是该提交里被删除）
+            sendJson(res, 404, { error: r?.message || t('srv.fileNotFoundAtRev', { rev }) });
+            return true;
+          }
+          const ext = path.extname(base);
+          const name = `${path.basename(base, ext)}@${short}${ext}`;
+          if (check) {
+            sendJson(res, 200, { name: safeName(name), size: r.buf.length });
+            return true;
+          }
+          res.writeHead(200, {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': r.buf.length,
+            'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(safeName(name))}`,
+            'Cache-Control': 'no-store',
+          });
+          res.end(r.buf);
+          return true;
+        }
+
+        const changed = (await vcs.changedAtRevision?.(rev, rel)) ?? [];
+        const files = changed.filter((c) => c.action !== 'D');
+        if (files.length === 0) {
+          // 没有可下载的文件（该提交在这一目录下可能只有删除）
+          sendJson(res, 404, { error: t('srv.noFilesAtRev') });
+          return true;
+        }
+        if (check) {
+          // 目录的 check 只跑一次 log 拿文件数，不逐个读内容
+          sendJson(res, 200, { name: safeName(`${base}@${short}.zip`), files: files.length });
+          return true;
+        }
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'svngit-rev-'));
+        try {
+          let n = 0;
+          for (const c of files) {
+            const r = await vcs.fileAtRevision?.(rev, c.path);
+            if (!r?.ok || !r.buf) continue; // 该文件在这一版读不到：跳过，不让整包失败
+            const sub = rel && c.path.startsWith(`${rel}/`) ? c.path.slice(rel.length + 1) : c.path;
+            const dst = path.resolve(tmp, sub);
+            // 路径越界防护：VCS 给的路径理论上都在仓库内，仍按解析后的绝对路径再挡一次
+            if (!dst.startsWith(path.resolve(tmp) + path.sep)) continue;
+            fs.mkdirSync(path.dirname(dst), { recursive: true });
+            fs.writeFileSync(dst, r.buf);
+            n++;
+          }
+          if (n === 0) {
+            // 没有可下载的文件（该提交在这一目录下可能只有删除）
+            sendJson(res, 404, { error: t('srv.noFilesAtRev') });
+            return true;
+          }
+          await streamZip(res, tmp, safeName(`${base}@${short}.zip`));
+          return true;
+        } finally {
+          fs.rmSync(tmp, { recursive: true, force: true });
+        }
       }
 
       if (p === '/api/log') {

@@ -25,6 +25,35 @@ function subjectOf(msg: string): string {
   return nl < 0 ? msg : msg.slice(0, nl);
 }
 
+/** 「下载此版本」：先 check=1 探一下（该版本有没有内容、服务端报什么错），
+ *  过了再触发浏览器直链下载 —— 否则错误会变成 revision-download.json 被下下来。
+ *  下载本身仍是 attachment 直链，不用 fetch + Blob：目录 zip 可能很大，交给浏览器流式落盘。 */
+async function downloadRevision(
+  rev: string,
+  pathRel: string,
+  isDir: boolean,
+  onToast?: (msg: string, err?: boolean) => void,
+): Promise<void> {
+  const q = new URLSearchParams({ rev, path: pathRel });
+  if (isDir) q.set('mode', 'dir');
+  const base = `/api/revision-download?${q.toString()}`;
+  try {
+    const r = await fetch(`${base}&check=1`);
+    if (!r.ok) {
+      const j = (await r.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(j?.error || `HTTP ${r.status}`);
+    }
+    const a = document.createElement('a');
+    a.href = base;
+    a.download = '';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } catch (e) {
+    onToast?.((e as Error).message || String(e), true);
+  }
+}
+
 interface Props {
   path?: string;
   /** path 是否为目录：目录还原走反向合并，确认框文案与命令预览按它区分 */
@@ -671,21 +700,45 @@ export function HistoryView(props: Props) {
           mask
           items={[
             ...(props.path
-              ? [
-                  {
-                    icon: '↩',
-                    // 还原此版本
-                    label: t('hist.restoreThis'),
-                    // 还原 {path} 到提交 {rev} 的版本内容（覆盖当前工作区，还原后为一次本地修改）
-                    title: t('hist.restoreItemTip', { path: props.path, rev: logs[menu.index]!.rev.slice(0, 7) }),
-                    cmd: cmdOfRepo(props.repoType ?? 'git', props.pathIsDir ? 'restore_rev_dir' : 'restore_rev', { rev: logs[menu.index]!.rev, path: props.path }),
-                    action: () => setRestoreOf({
-                      rev: logs[menu.index]!.rev,
-                      path: props.path!,
-                      kind: props.pathIsDir ? 'dir' : 'file',
-                    }),
-                  },
-                ]
+              ? (() => {
+                  const it = logs[menu.index]!;
+                  const rel = props.path!;
+                  const dirPrefix = rel.replace(/\/+$/, '');
+                  // 这次提交在该路径下改动的文件；只剩删除时没有内容可下载
+                  const under = it.changed.filter((c) =>
+                    props.pathIsDir ? c.path === dirPrefix || c.path.startsWith(`${dirPrefix}/`) : c.path === rel,
+                  );
+                  const onlyDeletions = under.length > 0 && under.every((c) => c.action === 'D');
+                  return [
+                    {
+                      icon: '↩',
+                      // 还原此版本
+                      label: t('hist.restoreThis'),
+                      // 还原 {path} 到提交 {rev} 的版本内容（覆盖当前工作区，还原后为一次本地修改）
+                      title: t('hist.restoreItemTip', { path: rel, rev: it.rev.slice(0, 7) }),
+                      cmd: cmdOfRepo(props.repoType ?? 'git', props.pathIsDir ? 'restore_rev_dir' : 'restore_rev', { rev: it.rev, path: rel }),
+                      action: () => setRestoreOf({
+                        rev: it.rev,
+                        path: rel,
+                        kind: props.pathIsDir ? 'dir' : 'file',
+                      }),
+                    },
+                    {
+                      icon: '⬇',
+                      // 下载此版本 / 下载此版本（改动的文件）
+                      label: props.pathIsDir ? t('hist.downloadRevDir') : t('hist.downloadRev'),
+                      title: onlyDeletions
+                        ? props.pathIsDir
+                          ? t('hist.downloadNoneTip')
+                          : t('hist.downloadDeletedTip')
+                        : props.pathIsDir
+                          ? t('hist.downloadRevDirTip', { path: rel, rev: it.rev.slice(0, 7) })
+                          : t('hist.downloadRevTip', { path: rel, rev: it.rev.slice(0, 7) }),
+                      disabled: onlyDeletions,
+                      action: () => void downloadRevision(it.rev, rel, Boolean(props.pathIsDir), props.onToast),
+                    },
+                  ];
+                })()
               : []),
             ...(unpushedSet.has(logs[menu.index]!.rev)
               ? [
@@ -744,6 +797,23 @@ export function HistoryView(props: Props) {
                 const p = fileMenu.path;
                 setFileMenu(null);
                 void showDiff(sel.rev, undefined, p);
+              },
+            },
+            {
+              icon: '⬇',
+              // 下载此版本（目录条目 = 打包该提交在此目录下改动的文件）
+              label: fileMenuEntry?.kind === 'dir' ? t('hist.downloadRevDir') : t('hist.downloadRev'),
+              // 该提交里此文件是删除 → 置灰（这个版本里没有内容）
+              title: fileMenuAction === 'D'
+                ? t('hist.downloadDeletedTip')
+                : fileMenuEntry?.kind === 'dir'
+                  ? t('hist.downloadRevDirTip', { path: fileMenu.path, rev: sel.rev.slice(0, 7) })
+                  : t('hist.downloadRevTip', { path: fileMenu.path, rev: sel.rev.slice(0, 7) }),
+              disabled: fileMenuAction === 'D',
+              action: () => {
+                const p = fileMenu.path;
+                setFileMenu(null);
+                void downloadRevision(sel.rev, p, fileMenuEntry?.kind === 'dir', props.onToast);
               },
             },
             {

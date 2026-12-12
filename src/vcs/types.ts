@@ -441,6 +441,10 @@ export interface Vcs {
   mergeMainline?(targetDir: string, autoCommit?: boolean, pathRel?: string, signal?: AbortSignal): Promise<VcsResult & { targetDir?: string; conflicts?: string[]; committed?: boolean }>;
   diffUrl?(a: string, b: string, url: string): Promise<DiffResult>;
   catRev?(rev: string, pathRel: string): Promise<DiffResult>;
+  /** 指定版本的变更文件（pathRel 限定在某个目录/文件下）；「下载此版本（改动文件）」用 */
+  changedAtRevision?(rev: string, pathRel?: string): Promise<{ action: string; path: string }[]>;
+  /** 指定版本的文件内容（原始字节，二进制安全）；该版本里不存在时 ok=false */
+  fileAtRevision?(rev: string, pathRel: string): Promise<{ ok: boolean; buf?: Buffer; message?: string }>;
   update?(pathRel?: string, signal?: AbortSignal): Promise<VcsResult & { files?: { path: string; status: string; code: string }[] }>;
   selfLockedFiles?(pathRel?: string): Promise<string[]>;
   cleanup?(signal?: AbortSignal): Promise<VcsResult>;

@@ -235,6 +235,8 @@ export const srv = {
 
   // ---- 分块暂存 / 工作副本（stage.ts / wc.ts）----
   'srv.missingPathParam': 'Missing path parameter',
+  'srv.fileNotFoundAtRev': 'File does not exist at commit {rev} (it may have been deleted)',
+  'srv.noFilesAtRev': 'No downloadable files at this commit in this folder (deletions only)',
   'srv.repoTypeUnsupported': 'Not supported for the current repository type',
 
   // ---- GitHub repo info / create repo (github.ts) / open external link (host.ts) ----

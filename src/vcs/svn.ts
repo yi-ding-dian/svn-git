@@ -813,6 +813,33 @@ export class SvnVcs {
     };
   }
 
+  /** 指定版本里改动过的文件（pathRel 限定目录/文件）：下载「此版本的改动文件」用。
+   *  复用 log -v 的解析（版本库相对路径 → 工作副本相对，见 toWcRelLogs），
+   *  避免另写一套 XML 解析与 wcPrefix 映射。 */
+  async changedAtRevision(rev: string, pathRel?: string): Promise<{ action: string; path: string }[]> {
+    const res = await this.exec(['log', '-v', '--xml', '-r', rev], { timeoutMs: 60_000 });
+    if (res.code !== 0) return [];
+    const [e] = this.toWcRelLogs(this.parseLogXml(res.stdout), await this.wcPrefix());
+    const prefix = (pathRel ?? '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    return (e?.changed ?? [])
+      .filter((c) => !prefix || c.path === prefix || c.path.startsWith(`${prefix}/`))
+      .map((c) => ({ action: c.action, path: c.path }));
+  }
+
+  /** 指定版本的文件原始字节（二进制安全）。路径在后续版本被删除、工作副本里已没有时，
+   *  退回用仓库 URL@版本 读取（与 pathKind 同一套 URL 兜底）。 */
+  async fileAtRevision(rev: string, pathRel: string): Promise<{ ok: boolean; buf?: Buffer; message?: string }> {
+    const res = await this.exec(['cat', '-r', rev, pathRel], { timeoutMs: 120_000, raw: true });
+    if (res.code === 0) return { ok: true, buf: res.stdoutBuf };
+    const url = await this.wcUrlOf(pathRel);
+    if (url) {
+      const r2 = await this.exec(['cat', '-r', rev, `${url}@${rev}`], { timeoutMs: 120_000, raw: true });
+      if (r2.code === 0) return { ok: true, buf: r2.stdoutBuf };
+      return { ok: false, message: r2.stderr.trim() };
+    }
+    return { ok: false, message: res.stderr.trim() };
+  }
+
   /** 工作副本根 URL + 相对路径 = 该路径在版本库里的 URL。
    *  路径已不在工作副本（被后续提交删除）时，查询/读取版本库内容只能走 URL。 */
   private async wcUrlOf(relPath: string): Promise<string | null> {

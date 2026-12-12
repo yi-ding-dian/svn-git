@@ -202,7 +202,19 @@ export class GitVcs {
     return this.originCache;
   }
 
-  private async exec(args: string[], extra: { stdinData?: string; timeoutMs?: number; signal?: AbortSignal; env?: Record<string, string>; decode?: 'utf8' | 'auto' } = {}) {
+  private async exec(
+    args: string[],
+    extra: {
+      stdinData?: string;
+      timeoutMs?: number;
+      signal?: AbortSignal;
+      env?: Record<string, string>;
+      decode?: 'utf8' | 'auto';
+      /** 原样保留 stdout 字节（文件按版本下载/二进制搬运用） */
+      raw?: boolean;
+      maxBuffer?: number;
+    } = {},
+  ) {
     // 传输类子命令（push / pull / fetch）自动上报进度，供顶栏任务面板显示"已传多少、多快"：
     //  - `--progress` 必须显式加（stderr 不是终端时 git 默认不吐）；
     //  - 通道名：push / fetch 直接用子命令名（同一时刻只对一个仓库做，另有防重入）；
@@ -222,6 +234,8 @@ export class GitVcs {
       cwd: this.repo.root,
       timeoutMs: extra.timeoutMs ?? 120_000,
       decode: extra.decode,
+      raw: extra.raw,
+      maxBuffer: extra.maxBuffer,
       signal: extra.signal,
       stdinData: extra.stdinData, // 透传：此前声明了但漏传，导致 -F - 读到空说明
       // GIT_TERMINAL_PROMPT=0：禁用终端交互提示（否则 git 检测到启动终端会卡在 "Username for..." 等输入，
@@ -770,6 +784,45 @@ export class GitVcs {
       if (ok) return { ok: true, output: decodeText(fs.readFileSync(abs)) };
     }
     return { ok: false, output: '', error: res.stderr.trim() };
+  }
+
+  /** 指定版本里改动过的文件（pathRel 限定路径）：下载「此版本的改动文件」用。
+   *  参数口径与 log() 一致（--diff-merges=first-parent + --name-status），合并提交按第一父比较；
+   *  name-status 的 R/C 行带相似度分数和两个路径，取最后一个（新路径）。 */
+  async changedAtRevision(rev: string, pathRel?: string): Promise<{ action: string; path: string }[]> {
+    const supports = await this.supportsDiffMerges();
+    const buildArgs = (): string[] => {
+      const args = ['-c', 'core.quotepath=false', 'log', '-1', '--name-status', '--format='];
+      if (supports) args.push('--diff-merges=first-parent');
+      args.push(rev);
+      if (pathRel) args.push('--', pathRel);
+      return args;
+    };
+    const parse = (stdout: string): { action: string; path: string }[] => {
+      const out: { action: string; path: string }[] = [];
+      for (const line of stdout.split(/\r?\n/)) {
+        const m = line.match(/^([MADRCU])\d*\t(.+)$/);
+        if (!m?.[1] || !m[2]) continue;
+        const p = m[2].includes('\t') ? m[2].split('\t').pop()! : m[2];
+        out.push({ action: m[1], path: p });
+      }
+      return out;
+    };
+    const res = await this.exec(buildArgs(), { timeoutMs: 120_000 });
+    if (res.code !== 0) return [];
+    const out = parse(res.stdout);
+    if (out.length > 0 || supports) return out;
+    // 旧 git（<2.30）：合并提交 log 不带文件，退回「第一父..该提交」再看一次
+    const diffArgs = ['-c', 'core.quotepath=false', 'diff', '--name-status', `${rev}^1`, rev];
+    if (pathRel) diffArgs.push('--', pathRel);
+    const d = await this.exec(diffArgs, { timeoutMs: 120_000 });
+    return d.code === 0 ? parse(d.stdout) : out;
+  }
+
+  /** 指定版本的文件原始字节（二进制安全）；该版本里不存在时 ok=false */
+  async fileAtRevision(rev: string, pathRel: string): Promise<{ ok: boolean; buf?: Buffer; message?: string }> {
+    const res = await this.exec(['show', `${rev}:${pathRel}`], { timeoutMs: 120_000, raw: true });
+    return { ok: res.code === 0, buf: res.stdoutBuf, message: res.code !== 0 ? res.stderr.trim() : undefined };
   }
 
   /** git diff --cached：暂存区（可限定路径） */

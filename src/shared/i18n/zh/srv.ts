@@ -249,6 +249,10 @@ export const srv = {
 
   // ---- 分块暂存 / 工作副本（stage.ts / wc.ts）----
   'srv.missingPathParam': '缺少 path 参数',
+  // 该版本里没有这个文件（通常是该提交里把它删了）
+  'srv.fileNotFoundAtRev': '提交 {rev} 里没有这个文件（可能已被删除）',
+  // 目录下载：该提交在该目录下没有可下载的文件（只有删除）
+  'srv.noFilesAtRev': '该提交在此目录下没有可下载的文件（可能只有删除）',
   'srv.repoTypeUnsupported': '当前仓库类型不支持',
 
   // ---- GitHub 仓库信息 / 新建仓库（github.ts）/ 打开外链（host.ts）----
