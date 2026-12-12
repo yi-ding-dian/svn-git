@@ -24,6 +24,12 @@ export interface BrowseResult {
   dir: string;
 }
 
+/** 一个磁盘（Windows 的「此电脑」层用）：name = `D:`，path = `D:\` */
+export interface DriveEntry {
+  name: string;
+  path: string;
+}
+
 export interface LsResult {
   items: { name: string; isDir: boolean }[];
   repoType: 'svn' | 'git';
@@ -190,6 +196,8 @@ export const getFilesystem = {
     api<{ files: { path: string; mtime: number }[] }>(`/api/locate?dir=${encodeURIComponent(dir)}&code=${encodeURIComponent(code)}`),
   ls: (dir?: string) => api<LsResult>(`/api/ls?dir=${encodeURIComponent(dir ?? '')}`),
   browse: (dir?: string) => api<BrowseResult>(`/api/browse?path=${encodeURIComponent(dir ?? '')}`),
+  /** Windows 盘符列表（「此电脑」层）；Linux 返回空数组 */
+  drives: () => api<{ drives: DriveEntry[] }>('/api/drives'),
   pickDir: () => api<{ path: string | null; unsupported: boolean }>('/api/pick-dir'),
   fs: (dir?: string, force?: boolean, light?: boolean) =>
     api<FsData>(`/api/fs?dir=${encodeURIComponent(dir ?? '')}${force ? '&force=1' : ''}${light ? '&light=1' : ''}`),

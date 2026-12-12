@@ -306,6 +306,10 @@ export const repo = {
   'repo.confirm.target': '目标路径：{path}',
   // 浏览器拖拽取不到路径（Firefox 等）：打开项目的浏览器与所在目录选择器共用
   'repo.browser.dragUnsupported': '当前浏览器不支持拖拽路径识别，已自动打开系统目录选择',
+  // Windows 面包屑最前面那一级（盘符之上没有真实目录，只是列出所有磁盘）
+  'repo.browser.thisPc': '此电脑',
+  // 停在「此电脑」层时底部按钮的提示（没有选中任何目录）
+  'repo.browser.pickDriveHint': '选择磁盘上的一个文件夹',
 
   // ---- 启动页（OpenView）----
   'repo.home.title': 'svn-git文件版本管理',

@@ -47,6 +47,13 @@ export function DirBrowser(props: {
   onPathPicked?: (path: string) => void;
   /** 浏览下界：到了这个目录就不再显示「上级」与 `../`（合并范围等场景限制在本项目内） */
   rootDir?: string;
+  /** Windows「此电脑」层：盘符列表。非空时面包屑最前面多一级「此电脑」，
+   *  盘根处的 `..` 也上翻到这一层（空 = 不提供该层：Linux、或限制在某个根内浏览） */
+  drives?: { name: string; path: string }[];
+  /** 当前是否停在「此电脑」层：网格只列盘符，面包屑只有它一级 */
+  atThisPc?: boolean;
+  /** 进入「此电脑」层（面包屑 / 盘根的 `..`） */
+  onEnterThisPc?: () => void;
   /** 允许点选文件（合并范围的文件级合并）：单击选中/取消，选中名由父层保存；不传 = 文件不可选 */
   fileSelect?: { selected: string | null; onSelect: (name: string | null) => void };
   /** 插槽：top=最近项目，toolbar=面包屑行右侧（新建文件夹），notice=识别条/操作反馈，footer=底部操作行 */
@@ -72,6 +79,11 @@ export function DirBrowser(props: {
   }, [props.dir, props.rootDir]);
   const sep = isWinPath(props.dir) ? '\\' : '/';
   const sepText = sep;
+  /** 面包屑最前面的「此电脑」一级（只有拿到盘符列表时才给） */
+  const hasThisPc = Boolean(props.drives?.length) && Boolean(props.onEnterThisPc) && !props.rootDir;
+  const thisPcText = t('repo.browser.thisPc');
+  /** 当前就在盘根（`C:\`）：这里的 `..` 上翻到「此电脑」，而不是原地不动 */
+  const atDriveRoot = isWinPath(props.dir) && /^[A-Za-z]:[\\/]?$/.test(props.dir.trim());
   /** 上一次停留的目录：只有「向上返回」时才保留成虚化项（点击可回到那里） */
   const [backDir, setBackDir] = useState<string | null>(null);
   const lastDirRef = useRef(props.dir);
@@ -104,6 +116,9 @@ export function DirBrowser(props: {
         return m.offsetWidth;
       };
       const sepW = measure(sepText);
+      // 「此电脑」是固定在最前面的额外一级（也占宽度，算进溢出预算）
+      const thisPcW = hasThisPc ? measure(thisPcText) + sepW : 0;
+      const avail = Math.max(0, total - thisPcW);
       // 每段宽度 = 名称 + 前置分隔符；根段名自带尾分隔符（`/`、`C:\`），后面不再加
       const widths = crumbs.map((s, i) => {
         const needSep = i > 0 && !/[\\/]$/.test(crumbs[i - 1].name);
@@ -112,18 +127,18 @@ export function DirBrowser(props: {
       let acc = 0;
       let start = crumbs.length;
       for (let i = crumbs.length - 1; i >= 0; i--) {
-        if (acc + widths[i] > total) break;
+        if (acc + widths[i] > avail) break;
         acc += widths[i];
         start = i;
       }
       // 极端：连当前目录都放不下——至少留着它（自身由 CSS 省略）
       if (start >= crumbs.length) start = Math.max(0, crumbs.length - 1);
-      // 从 start 起的实际占用：段宽合计 + 前缀省略号
+      // 从 start 起的实际占用：段宽合计 + 前缀省略号 + 「此电脑」
       const moreW = measure('…') + sepW;
       const used = (s: number) => {
         let sum = 0;
         for (let i = s; i < crumbs.length; i++) sum += widths[i];
-        return sum + (s > 0 ? moreW : 0);
+        return sum + (s > 0 ? moreW : 0) + thisPcW;
       };
       // 兜底：前缀省略号本身放不下时，再往前挤掉几段
       let fixed = start;
@@ -146,7 +161,7 @@ export function DirBrowser(props: {
     const ro = new ResizeObserver(compute);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [crumbs, backDir, backName, sepText]);
+  }, [crumbs, backDir, backName, sepText, hasThisPc, thisPcText]);
 
   /** 系统目录选择对话框（输入行按钮与拖拽兜底共用） */
   const pickDir = async () => {
@@ -235,44 +250,59 @@ export function DirBrowser(props: {
         <div className="breadcrumb dir-crumbs" ref={crumbRef} title={props.dir} style={{ flex: 1, minWidth: 0, marginBottom: 0 }}>
           {/* 隐藏测量节点：与面包屑同字体，量每段实际像素宽度（不占布局） */}
           <span ref={measureRef} className="crumb-measure" aria-hidden="true" />
-          {from > 0 && (
+          {props.atThisPc ? (
+            // 盘符之上没有真实目录：这一层只有「此电脑」自己
+            <span className="crumb current">{thisPcText}</span>
+          ) : (
             <>
-              <span className="crumb-more">…</span>
-              <span className="crumb-sep">{sepText}</span>
-            </>
-          )}
-          {crumbs.slice(from).map((s, i) => {
-            const absolute = from + i;
-            const isCurrent = absolute === crumbs.length - 1;
-            // 省略号后已经渲染了分隔符，它后面紧跟的第一段不再重复；其余段按前一段判断
-            const needSep =
-              absolute > 0 && !(i === 0 && from > 0) && !/[\\/]$/.test(crumbs[absolute - 1].name);
-            return (
-              <React.Fragment key={s.path}>
-                {needSep && <span className="crumb-sep">{sepText}</span>}
-                {isCurrent ? (
-                  <span className="crumb current">{s.name}</span>
-                ) : (
-                  <button type="button" className="crumb" onClick={() => props.onDirChange(s.path)}>
-                    {s.name}
+              {hasThisPc && (
+                <>
+                  <button type="button" className="crumb" onClick={() => props.onEnterThisPc!()}>
+                    {thisPcText}
                   </button>
-                )}
-              </React.Fragment>
-            );
-          })}
-          {showBack && backDir && (
-            <>
-              {!/[\\/]$/.test(crumbs[crumbs.length - 1]?.name ?? '') && (
-                <span className="crumb-sep">{sepText}</span>
+                  <span className="crumb-sep">{sepText}</span>
+                </>
               )}
-              <button
-                type="button"
-                className="crumb back"
-                title={t('repo.crumb.backTip', { path: backDir })}
-                onClick={() => props.onDirChange(backDir)}
-              >
-                {backName}
-              </button>
+              {from > 0 && (
+                <>
+                  <span className="crumb-more">…</span>
+                  <span className="crumb-sep">{sepText}</span>
+                </>
+              )}
+              {crumbs.slice(from).map((s, i) => {
+                const absolute = from + i;
+                const isCurrent = absolute === crumbs.length - 1;
+                // 省略号后已经渲染了分隔符，它后面紧跟的第一段不再重复；其余段按前一段判断
+                const needSep =
+                  absolute > 0 && !(i === 0 && from > 0) && !/[\\/]$/.test(crumbs[absolute - 1].name);
+                return (
+                  <React.Fragment key={s.path}>
+                    {needSep && <span className="crumb-sep">{sepText}</span>}
+                    {isCurrent ? (
+                      <span className="crumb current">{s.name}</span>
+                    ) : (
+                      <button type="button" className="crumb" onClick={() => props.onDirChange(s.path)}>
+                        {s.name}
+                      </button>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+              {showBack && backDir && (
+                <>
+                  {!/[\\/]$/.test(crumbs[crumbs.length - 1]?.name ?? '') && (
+                    <span className="crumb-sep">{sepText}</span>
+                  )}
+                  <button
+                    type="button"
+                    className="crumb back"
+                    title={t('repo.crumb.backTip', { path: backDir })}
+                    onClick={() => props.onDirChange(backDir)}
+                  >
+                    {backName}
+                  </button>
+                </>
+              )}
             </>
           )}
         </div>
@@ -288,9 +318,30 @@ export function DirBrowser(props: {
         </div>
       )}
       {props.slots?.notice}
-      {/* ⏳ 读取目录… */}
-      {props.dir && !props.data && !props.error && <div className="loading">{t('repo.open.loading')}</div>}
-      {props.data && (
+      {props.atThisPc && (
+        // 「此电脑」层：列出盘符（盘之上没有真实目录，内容由前端合成）
+        <div className="open-grid">
+          {(props.drives ?? []).map((d) => (
+            <div
+              key={d.path}
+              className="open-grid-item dir"
+              title={d.path}
+              onDoubleClick={() => props.onDirChange(d.path)}
+            >
+              <GridIcon isDir name={d.name} size={38} />
+              <span className="open-grid-name">
+                {d.name}
+                {sepText}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {/* ⏳ 读取目录…（「此电脑」层没有磁盘目录可读，不渲染骨架） */}
+      {!props.atThisPc && props.dir && !props.data && !props.error && (
+        <div className="loading">{t('repo.open.loading')}</div>
+      )}
+      {!props.atThisPc && props.data && (
         // 文件浏览形式：图标网格，目录在前（蓝字）、文件灰显在后（只帮认位置，不可进入）
         <div className="open-grid">
           {empty && <div className="empty" style={{ gridColumn: '1 / -1' }}>{props.emptyText ?? t('repo.open.emptyDir')}</div>}
@@ -340,8 +391,16 @@ export function DirBrowser(props: {
                 key={it.name}
                 className="open-grid-item dir"
                 title={tipOf(it)}
-                // `..` 是服务端给的上级条目：走 parentPath（否则路径里会留下 `D:\x\..` 这种段）
-                onDoubleClick={() => props.onDirChange(isUp ? parentPath(props.dir) : joinPath(props.dir, it.name))}
+                // `..` 是服务端给的上级条目：走 parentPath（否则路径里会留下 `D:\x\..` 这种段）；
+                // 盘根处的 `..` 上翻到「此电脑」——Windows 盘符之上没有真实目录
+                onDoubleClick={() => {
+                  if (!isUp) {
+                    props.onDirChange(joinPath(props.dir, it.name));
+                    return;
+                  }
+                  if (hasThisPc && atDriveRoot) props.onEnterThisPc!();
+                  else props.onDirChange(parentPath(props.dir));
+                }}
                 onContextMenu={isUp || !props.onDirContextMenu ? undefined : (e) => props.onDirContextMenu!(e, it.name)}
               >
                 <GridIcon isDir name={it.name} size={38} />

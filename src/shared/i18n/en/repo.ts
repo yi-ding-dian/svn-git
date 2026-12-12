@@ -301,6 +301,8 @@ export const repo = {
   'repo.browseTip': 'Open the folder browser (create/rename folders)',
   'repo.confirm.target': 'Target path: {path}',
   'repo.browser.dragUnsupported': 'This browser cannot resolve dropped paths; the system directory picker was opened instead',
+  'repo.browser.thisPc': 'This PC',
+  'repo.browser.pickDriveHint': 'Choose a folder on a drive',
 
   // ---- 启动页 ----
   'repo.home.title': 'svn-git Version Control',

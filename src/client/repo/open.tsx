@@ -61,6 +61,10 @@ export function OpenBrowser(props: {
   const [dirMenu, setDirMenu] = useState<{ x: number; y: number; name: string } | null>(null);
   const [notice, setNotice] = useState('');
   const [noticeErr, setNoticeErr] = useState(false);
+  /** Windows「此电脑」层：盘符列表（Linux 为空 → 不出现这一层） */
+  const [drives, setDrives] = useState<{ name: string; path: string }[]>([]);
+  /** 是否停在「此电脑」（虚拟层：没有对应的磁盘目录，不请求 /api/browse） */
+  const [atThisPc, setAtThisPc] = useState(false);
   // startDir 由 /api/info 异步返回(home 目录)：首次拿到值才初始化浏览位置(仅一次,后续 info 刷新不重置)
   const dirInitRef = useRef(false);
   // 换了目录：清掉已选文件（选择只针对当前目录里的文件）
@@ -80,8 +84,17 @@ export function OpenBrowser(props: {
       .catch(() => {});
   }, []);
 
+  // 盘符列表（「此电脑」层）：Windows 才有，取一次即可
   useEffect(() => {
-    if (!dir) return; // startDir 尚未就绪(异步返回 home)时不请求
+    get
+      .drives()
+      .then((r) => setDrives(r.drives))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    // 停在「此电脑」虚拟层时不请求目录；startDir 尚未就绪(异步返回 home)时也不请求
+    if (!dir || atThisPc) return;
     let cancelled = false;
     setError('');
     setSvnBare(null);
@@ -99,7 +112,7 @@ export function OpenBrowser(props: {
     return () => {
       cancelled = true;
     };
-  }, [dir]);
+  }, [dir, atThisPc]);
 
   const enter = async () => {
     if (!data?.repo) return;
@@ -138,6 +151,7 @@ export function OpenBrowser(props: {
       const r = await get.browse(path);
       // SVN 版本库存储目录自身（svnadmin 特征）：优先于任何"向上识别"（如嵌套在 git 仓库内），引导进入同名 -wc
       if (isSvnBareDir(r.entries)) {
+        setAtThisPc(false);
         setDir(path);
         setPathInput('');
         setSvnBare(path);
@@ -155,6 +169,7 @@ export function OpenBrowser(props: {
         return;
       }
       // 目录：切换到浏览，并明确提示未识别到仓库（引导从下方文件列表继续找）
+      setAtThisPc(false);
       setDir(path);
       setPathInput('');
       setSvnBare(null);
@@ -184,6 +199,7 @@ export function OpenBrowser(props: {
     void get
       .browse(path)
       .then(() => {
+        setAtThisPc(false);
         setDir(path);
         setPathInput('');
       })
@@ -368,9 +384,19 @@ export function OpenBrowser(props: {
             setError(t('repo.picker.outsideRoot'));
             return;
           }
+          setAtThisPc(false);
           setDir(d);
         }}
         rootDir={pick?.rootDir}
+        // Windows「此电脑」层：限制在某个根内浏览时不给（盘符之上不该可达）
+        drives={pick?.rootDir ? [] : drives}
+        atThisPc={atThisPc}
+        onEnterThisPc={() => {
+          setError('');
+          setNotice('');
+          setSvnBare(null);
+          setAtThisPc(true);
+        }}
         fileSelect={pick?.allowFiles ? { selected: pickedFile, onSelect: setPickedFile } : undefined}
         // 路径输入/拖入：打开模式走 openPath（识别/打开仓库）；pick 模式只做目录跳转
         onPathPicked={(p) => (pick ? jumpTo(p) : void openPath(p))}
@@ -407,7 +433,8 @@ export function OpenBrowser(props: {
           // 侧边栏已有且更全，用户定稿去掉）
           top: !pick && props.showRecents !== false ? recent : null,
           // 新建文件夹（行内输入，回车创建）——pick 模式（原 DirPicker 的工具栏）
-          toolbar: pick ? (
+          // 「此电脑」层没有可新建的目录
+          toolbar: pick && !atThisPc ? (
             creating ? (
               <input
                 autoFocus
@@ -453,7 +480,8 @@ export function OpenBrowser(props: {
             ) : null
           ) : (
             <>
-              {svnBare && (
+              {/* 「此电脑」层没有目录语义：识别条/进入按钮都按上一目录数据算，必须藏掉 */}
+              {!atThisPc && svnBare && (
                 <div className="repo-enter" style={{ marginBottom: 10 }}>
                   <span className="badge svn">SVN</span>
                   <span className="info" style={{ flex: 1 }}>
@@ -472,7 +500,8 @@ export function OpenBrowser(props: {
                 </div>
               )}
               {(() => {
-                const rp = data?.repo;
+                // 「此电脑」层按上一目录的数据算识别条是错的：直接当作没有仓库
+                const rp = atThisPc ? null : data?.repo;
                 if (!rp) return null;
                 return (
                   <div className="repo-enter">
@@ -491,7 +520,7 @@ export function OpenBrowser(props: {
                 );
               })()}
               {/* 不是版本库：允许把普通目录当「文件夹项目」打开（文件浏览/搜索/编辑，无版本控制） */}
-              {!pick && data && !data.repo && (
+              {!pick && !atThisPc && data && !data.repo && (
                 <div className="repo-enter" style={{ marginBottom: 10 }}>
                   <span className="badge dir">DIR</span>
                   <span className="info">
@@ -506,12 +535,20 @@ export function OpenBrowser(props: {
           // 底部：当前路径 + 「选择此目录」（选了文件时改为「选择此文件」）——pick 模式（打开模式无底部，靠外层 hideFoot）
           footer: pick ? (
             <div className="foot" style={{ margin: 0, padding: '12px 0 0' }}>
-              {/* 当前: {path} / 已选文件：{name} */}
+              {/* 当前: {path} / 已选文件：{name} / 「此电脑」层没有目录可选 */}
               <span className="dim small" style={{ flex: 1, wordBreak: 'break-all' }}>
-                {pickedFile ? t('repo.picker.fileSelected', { name: pickedFile }) : t('repo.picker.current', { path: dir })}
+                {atThisPc
+                  ? t('repo.browser.pickDriveHint')
+                  : pickedFile
+                    ? t('repo.picker.fileSelected', { name: pickedFile })
+                    : t('repo.picker.current', { path: dir })}
               </span>
-              {/* 选择此目录 / 选择此文件 */}
-              <button className="primary" onClick={() => pick.onPick(pickedFile ? joinPath(dir, pickedFile) : dir)}>
+              {/* 选择此目录 / 选择此文件（「此电脑」层先双击进盘） */}
+              <button
+                className="primary"
+                disabled={atThisPc}
+                onClick={() => pick.onPick(pickedFile ? joinPath(dir, pickedFile) : dir)}
+              >
                 {t(pickedFile ? 'repo.picker.chooseFile' : 'repo.picker.choose')}
               </button>
             </div>

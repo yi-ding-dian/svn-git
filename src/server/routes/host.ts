@@ -34,6 +34,24 @@ export function setSaveFileHandler(fn: (opts: { defaultPath: string; filterName:
 }
 
 /** 目录浏览（打开仓库页用）：列目录 + 仓库识别 */
+/** Windows 盘符列表（目录浏览器的「此电脑」层）；Linux 返回空数组。
+ *  用 A-Z + existsSync 试探：不在 PATH 上起 wmic/PowerShell（右键弹窗里点开就要出结果）；
+ *  空光驱/未就绪的盘 existsSync 为 false，自然被过滤掉。 */
+function listDrives(): { name: string; path: string }[] {
+  if (process.platform !== 'win32') return [];
+  const out: { name: string; path: string }[] = [];
+  for (let c = 'A'.charCodeAt(0); c <= 'Z'.charCodeAt(0); c++) {
+    const letter = String.fromCharCode(c);
+    const root = `${letter}:\\`;
+    try {
+      if (fs.existsSync(root)) out.push({ name: `${letter}:`, path: root });
+    } catch {
+      /* 设备未就绪/无权限：跳过 */
+    }
+  }
+  return out;
+}
+
 function browseDirs(dir: string): { entries: { name: string; isDir: boolean }[]; repo: RepoInfo | null } {
   const out: { name: string; isDir: boolean }[] = [];
   const cur = path.resolve(dir);
@@ -81,6 +99,12 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       if (p === '/api/fonts') {
         // 系统字体表（字体设置：不存在的字体不给选；系统级查询无仓库语义，仅受 CSRF 同源限制）
         sendJson(res, 200, { families: platform.listFontFamilies() });
+        return true;
+      }
+
+      if (p === '/api/drives') {
+        // 目录浏览器的「此电脑」层：盘符之上没有真实目录，只能前端合成这一级
+        sendJson(res, 200, { drives: listDrives() });
         return true;
       }
 
