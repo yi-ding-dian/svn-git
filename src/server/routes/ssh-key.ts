@@ -1,10 +1,13 @@
 /** SSH 密钥生成与连接测试（配置域扩展）：生成 ed25519（只落盘，不改应用配置），
  *  测试连接成功后才由前端调用 /api/git-ssh-key 设为应用私钥。
+ *  也可把公钥一键添加到 GitHub 账号（POST /user/keys，用已配置的全局 Token，无需额外登录）。
  *  仅本机可用（access-control LOCAL_ONLY_PATHS）。 */
 import fs from 'node:fs';
 import { sendJson, readBody, type Ctx } from '../http/response.js';
 import { loadConfig } from '../../config.js';
 import { generateSshKey, defaultSshKeyPath, testGithubSsh, githubSshIdentity } from '../../ssh-keygen.js';
+import { addSshKeyToGitHub } from '../github/keys.js';
+import { FETCH_TIMEOUT_MS } from '../github/client.js';
 import { t } from '../../shared/i18n/index.js';
 
 /** 已存在的密钥：返回公钥文本（供「已存在 → 测试连接 → 设为应用私钥」流程使用） */
@@ -46,6 +49,27 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       return true;
     }
     sendJson(res, 200, { ok: true, keyPath: r.keyPath, publicKey: r.publicKey, backedUp: r.backedUp });
+    return true;
+  }
+
+  if (p === '/api/github-ssh-key-add' && req.method === 'POST') {
+    // 把公钥添加到 GitHub 账号（POST /user/keys，用已配置的全局 Token）；仅本机（access-control）
+    const body = await readBody(req);
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
+    const onClose = () => ctl.abort();
+    res.on('close', onClose);
+    try {
+      const r = await addSshKeyToGitHub({
+        publicKey: String(body.publicKey ?? ''),
+        title: typeof body.title === 'string' ? body.title : '',
+        signal: ctl.signal,
+      });
+      if (!res.destroyed && !res.writableEnded) sendJson(res, r.status, r.body);
+    } finally {
+      clearTimeout(timer);
+      res.off('close', onClose);
+    }
     return true;
   }
 

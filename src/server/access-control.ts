@@ -46,6 +46,7 @@ const LOCAL_ONLY_PATHS = new Set([
   '/api/ssh-key-generate',
   '/api/ssh-test',
   '/api/ssh-identity',
+  '/api/github-ssh-key-add',
 ]);
 const LOCAL_ONLY_PREFIXES = ['/api/local-build'];
 

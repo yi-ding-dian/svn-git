@@ -311,4 +311,9 @@ export const srv = {
   'srv.sshKeyGenFailed': '生成 SSH 密钥失败：{msg}',
   'srv.sshKeyGenerated': 'SSH 密钥已生成',
   'srv.sshKeyGeneratedTermFailed': 'SSH 密钥已生成，但写入终端 SSH 配置失败：{msg}',
+  'srv.githubSshKeyInvalid': '公钥格式不正确',
+  'srv.githubSshKeyNoAuth': '未配置 GitHub 凭据——请先在「账户配置」里填写用户名和 Token',
+  'srv.githubSshKeyBadToken': 'GitHub Token 无效或已过期，请重新填写',
+  'srv.githubSshKeyNoPerm': '当前 Token 没有添加 SSH 密钥的权限：classic Token 需要 write:public_key 权限，fine-grained Token 需要 Git SSH keys 写权限；可用「复制公钥」手动添加',
+  'srv.githubSshKeyFailed': '添加 SSH 公钥失败：{msg}',
 } as const;

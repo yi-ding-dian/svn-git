@@ -629,6 +629,12 @@ export const repo = {
   'repo.sshGen.regenerateWarn':
     '旧密钥会被备份并替换：旧公钥在 GitHub 上立即失效，新公钥需要重新添加，否则推送/拉取会失败。',
   'repo.sshGen.backedUp': '旧密钥已备份到：{path}',
+  'repo.sshGen.addToGithub': '添加到 GitHub 账号',
+  'repo.sshGen.addingToGithub': '添加中…',
+  'repo.sshGen.addToGithubTarget': '将添加到 GitHub 账号：{login}',
+  'repo.sshGen.addToGithubNoToken': '未配置 GitHub 凭据（可在「账户配置」填写 Token，或手动复制公钥添加）',
+  'repo.sshGen.addToGithubDone': '已添加到 GitHub 账号，接着点「测试连接」确认',
+  'repo.sshGen.addToGithubExists': '该公钥已在 GitHub 账号上，直接点「测试连接」即可',
   'repo.sshGen.hint':
     '下一步：把公钥添加到 GitHub 后点「测试连接」；设为应用私钥后，可把项目 remote 改成 SSH，或在导出迁移文件时勾选「GitHub 项目使用 SSH 地址」。',
 

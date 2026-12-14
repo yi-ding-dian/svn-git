@@ -226,6 +226,16 @@ export const postOps = {
   /** 测试 SSH 私钥能否登录 GitHub；keyPath 省略时用当前配置的私钥 */
   sshTest: (keyPath?: string) =>
     api<{ ok: boolean; message: string }>('/api/ssh-test', json(keyPath ? { keyPath } : {})),
+  /** 把 SSH 公钥添加到 GitHub 账号（POST /user/keys，用已配置的全局 Token，无需额外登录）。
+   *  已存在时 ok=true + alreadyExists=true；权限不足时 ok=false + code='PERMISSION'。 */
+  githubSshKeyAdd: (publicKey: string, title?: string) =>
+    api<{
+      ok: boolean;
+      alreadyExists?: boolean;
+      title?: string;
+      code?: 'NO_AUTH' | 'BAD_TOKEN' | 'PERMISSION' | 'FAILED';
+      message?: string;
+    }>('/api/github-ssh-key-add', json({ publicKey, title })),
   /** 开启/关闭「GitHub 地址自动走 SSH」（写全局 git 配置 url.insteadOf） */
   gitGithubSshSave: (enabled: boolean) => api<VcsResult & { enabled?: boolean }>('/api/git-github-ssh', json({ enabled })),
   /** 安全清理（离职/交接前）：按选项删除本机凭据与私钥配置 */

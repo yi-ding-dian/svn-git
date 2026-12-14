@@ -3,9 +3,9 @@
  *  私钥保存在 ~/.config/svngit/ssh/id_ed25519（由服务端生成并写入应用配置），
  *  前端只拿公钥文本；私钥内容永不显示、不进日志、不进迁移文件。
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ModalShell } from './modal-shell.js';
-import { post } from '../shared/api.js';
+import { get, post } from '../shared/api.js';
 import { t } from '../../shared/i18n/index.js';
 
 export function SshKeyGenModal(props: {
@@ -29,6 +29,48 @@ export function SshKeyGenModal(props: {
     existing?: boolean;
   } | null>(null);
   const [testMsg, setTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  /** 当前全局 GitHub 账号登录名（显示"将添加到 GitHub 账号：xxx"；拿不到为空串） */
+  const [ghLogin, setGhLogin] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [addMsg, setAddMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    get
+      .githubUser()
+      .then((r) => {
+        if (!cancelled && r.ok) setGhLogin(r.login ?? '');
+      })
+      .catch(() => {
+        /* 查不到账号：保留手动复制的提示 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /** 把当前公钥一键添加到 GitHub 账号（用已配置的全局 Token，无需额外登录）；
+   *  失败时显示服务端原因（未配 Token / 缺权限 / 公钥已存在等） */
+  const addToGithub = () => {
+    const publicKey = result?.publicKey ?? '';
+    if (!publicKey) return;
+    setAdding(true);
+    setAddMsg(null);
+    void post
+      .githubSshKeyAdd(publicKey)
+      .then((r) => {
+        if (!r.ok) {
+          setAddMsg({ ok: false, text: r.message ?? '' });
+          return;
+        }
+        setAddMsg({
+          ok: true,
+          text: r.alreadyExists ? t('repo.sshGen.addToGithubExists') : t('repo.sshGen.addToGithubDone'),
+        });
+      })
+      .catch((e: Error) => setAddMsg({ ok: false, text: e.message }))
+      .finally(() => setAdding(false));
+  };
 
   /** 生成只落盘：**不修改应用私钥配置**，等测试连接成功后才设置（见 testConnection）。
    *  regenerate=true 会替换默认位置上的旧密钥（服务端先备份）。 */
@@ -42,6 +84,7 @@ export function SshKeyGenModal(props: {
         setResult({ keyPath: r.keyPath, publicKey: r.publicKey, existing: r.existing });
         setBackedUp(r.backedUp ?? '');
         setTestMsg(null);
+        setAddMsg(null);
       })
       .catch((e: Error) => setErr(e.message))
       .finally(() => setBusy(false));
@@ -149,6 +192,9 @@ export function SshKeyGenModal(props: {
             <button className="mini primary" onClick={copyPublicKey}>
               {t('repo.sshGen.copy')}
             </button>
+            <button className="mini" disabled={busy || adding} onClick={addToGithub}>
+              {adding ? t('repo.sshGen.addingToGithub') : t('repo.sshGen.addToGithub')}
+            </button>
             <button className="mini" disabled={busy} onClick={testConnection}>
               {busy ? t('repo.sshGen.testing') : t('repo.sshGen.test')}
             </button>
@@ -156,6 +202,19 @@ export function SshKeyGenModal(props: {
               {t('repo.sshGen.regenerate')}
             </button>
           </div>
+          <div className="dim small" style={{ marginTop: 6 }}>
+            {ghLogin
+              ? t('repo.sshGen.addToGithubTarget', { login: ghLogin })
+              : t('repo.sshGen.addToGithubNoToken')}
+          </div>
+          {addMsg ? (
+            <div
+              className="small"
+              style={{ marginTop: 8, color: addMsg.ok ? 'var(--ok)' : 'var(--err)', wordBreak: 'break-all' }}
+            >
+              {addMsg.text}
+            </div>
+          ) : null}
           {confirming ? (
             <div
               style={{

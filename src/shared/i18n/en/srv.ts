@@ -295,4 +295,9 @@ export const srv = {
   'srv.sshKeyGenFailed': 'Failed to generate SSH key: {msg}',
   'srv.sshKeyGenerated': 'SSH key generated',
   'srv.sshKeyGeneratedTermFailed': 'SSH key generated, but updating the terminal SSH config failed: {msg}',
+  'srv.githubSshKeyInvalid': 'Invalid public key format',
+  'srv.githubSshKeyNoAuth': 'No GitHub credential — enter the username and token in Accounts first',
+  'srv.githubSshKeyBadToken': 'GitHub token invalid or expired — please enter a new one',
+  'srv.githubSshKeyNoPerm': 'This token cannot add SSH keys: classic tokens need the write:public_key scope, fine-grained tokens need Git SSH keys write permission; use "Copy public key" to add it manually',
+  'srv.githubSshKeyFailed': 'Failed to add SSH public key: {msg}',
 };

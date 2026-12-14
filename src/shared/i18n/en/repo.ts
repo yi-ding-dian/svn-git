@@ -627,6 +627,12 @@ export const repo = {
   'repo.sshGen.regenerateWarn':
     'The old key will be backed up and replaced: its public key stops working on GitHub immediately. Add the new public key there, or pushes/pulls will fail.',
   'repo.sshGen.backedUp': 'Old key backed up to: {path}',
+  'repo.sshGen.addToGithub': 'Add to GitHub account',
+  'repo.sshGen.addingToGithub': 'Adding…',
+  'repo.sshGen.addToGithubTarget': 'Will be added to GitHub account: {login}',
+  'repo.sshGen.addToGithubNoToken': 'No GitHub credential (set a token in Accounts, or copy the public key and add it manually)',
+  'repo.sshGen.addToGithubDone': 'Added to your GitHub account — click "Test connection" next',
+  'repo.sshGen.addToGithubExists': 'This public key is already on your GitHub account — just click "Test connection"',
   'repo.sshGen.hint':
     'Next: add the public key to GitHub, then click “Test connection”. Once set, switch project remotes to SSH, or tick “Use SSH URLs for GitHub projects” when exporting a migration file.',
 
