@@ -66,7 +66,9 @@ export function TokenForm(props: {
           style={{ width: 160 }}
         />
         <input
-          type="password"
+          // GitHub Token 明文显示（用户定稿）：粘贴/核对不易出错
+          type="text"
+          className="mono"
           placeholder={hasToken ? t('ops.gitInfo.authTokenSetPlaceholder') : t('ops.gitInfo.authTokenUnsetPlaceholder')}
           value={token}
           onChange={(e) => setToken(e.target.value)}

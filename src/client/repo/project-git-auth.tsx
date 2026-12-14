@@ -144,7 +144,9 @@ export function ProjectGitAuthModal(props: {
                 {t('repo.projAuth.token')}
               </div>
               <input
-                type="password"
+                // Token 明文显示（用户定稿）
+                type="text"
+                className="mono"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={hasPassword ? t('repo.projAuth.tokenKeep') : ''}

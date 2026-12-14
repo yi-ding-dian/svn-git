@@ -91,7 +91,8 @@ export function GitHubDeleteModal(props: {
             {/* GitHub Token（必填） */}
             <label>{t('repo.githubDelete.tokenLabel')}</label>
             <input
-              type="password"
+              // Token 明文显示（用户定稿）
+              type="text"
               className="mono"
               placeholder="ghp_… / github_pat_…"
               value={token}

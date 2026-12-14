@@ -83,7 +83,9 @@ export function GitHubCredBox({ cred, onEnter }: { cred: GitHubCred; onEnter?: (
         {/* Personal Access Token */}
         <label>{t('repo.githubCreate.credToken')}</label>
         <input
-          type="password"
+          // Personal Access Token 明文显示（用户定稿）
+          type="text"
+          className="mono"
           // ghp_xxx（Settings → Developer settings → Tokens）
           placeholder={t('repo.auth.patPlaceholder')}
           value={cred.token}
