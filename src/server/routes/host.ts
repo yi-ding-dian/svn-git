@@ -472,7 +472,10 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           Connection: 'keep-alive',
         });
         const send = (data: Record<string, unknown>) => res.write(`data: ${JSON.stringify(data)}\n\n`);
-        await platform.envInstall(tool, send, () => res.end());
+        // 用户点「取消安装」/ 关弹窗会关闭 SSE：中断下载与安装子进程，别在后台继续跑
+        const ac = new AbortController();
+        res.on('close', () => ac.abort());
+        await platform.envInstall(tool, send, () => res.end(), ac.signal);
         return true;
       }
 

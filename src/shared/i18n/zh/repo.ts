@@ -544,6 +544,13 @@ export const repo = {
   'repo.env.failed': '安装失败。请在终端手动执行：',
   'repo.env.cancelInstall': '取消安装',
   'repo.env.reload': '🔄 刷新页面',
+  // 环境安装进度（下载/测速/安装阶段）
+  'repo.env.stageResolve': '正在解析最新版本…',
+  'repo.env.stageProbe': '正在测速镜像…',
+  'repo.env.stageDownload': '正在下载',
+  'repo.env.stageInstall': '正在安装',
+  'repo.env.progressMirror': '镜像 {name}',
+  'repo.env.elapsed': '已用 {time}',
 
   // ---- 备注弹窗（RemarkModal）----
   'repo.remark.title': '备注',

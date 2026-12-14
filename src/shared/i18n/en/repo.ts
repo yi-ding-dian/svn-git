@@ -540,6 +540,13 @@ export const repo = {
   'repo.env.failed': 'Installation failed. Run it manually in a terminal:',
   'repo.env.cancelInstall': 'Cancel Install',
   'repo.env.reload': '🔄 Reload Page',
+  // Environment install progress (resolve / probe / download / install stages)
+  'repo.env.stageResolve': 'Resolving latest version…',
+  'repo.env.stageProbe': 'Testing mirror speeds…',
+  'repo.env.stageDownload': 'Downloading',
+  'repo.env.stageInstall': 'Installing',
+  'repo.env.progressMirror': 'Mirror {name}',
+  'repo.env.elapsed': 'Elapsed {time}',
 
   // ---- 备注弹窗 ----
   'repo.remark.title': 'Note',

@@ -236,6 +236,69 @@ function findTerminal(cmd: string): { bin: string; argv: string[] } | null {
   return null;
 }
 
+/** 包管理器输出 → 结构化进度：下载阶段解析 apt 的 `Get:` / `Progress:` / `xxx kB/s` 行，
+ *  安装阶段识别 Setting up / Unpacking。进度行不再逐行塞日志（`\r` 刷新会刷屏），
+ *  节流成 progress 事件；普通行照常作为日志。 */
+export function makeInstallStreamParser(send: (d: Record<string, unknown>) => void): (chunk: Buffer) => void {
+  let buf = '';
+  let lastSent = 0;
+  let phase: 'download' | 'install' = 'download';
+  const handle = (raw: string) => {
+    const line = raw.trimEnd();
+    if (!line) return;
+    if (/^Fetched\b/.test(line)) {
+      // 下载完成汇总行：既有信息量（总大小/平均速度），也顺带把进度补到 100%
+      send({ progress: { stage: 'download', percent: 100 } });
+      send({ line });
+      return;
+    }
+    if (/^(Setting up|Unpacking|Preparing to unpack|Selecting previously unselected|\(Reading database)/.test(line)) {
+      if (phase !== 'install') {
+        phase = 'install';
+        send({ progress: { stage: 'install' } });
+      }
+      send({ line });
+      return;
+    }
+    const mPercent = /(\d{1,3})%/.exec(line);
+    const mSpeed = /([\d.,]+)\s*([kMG]i?B)\/s/i.exec(line);
+    const isGet = /^Get:\d+\s+/.test(line);
+    const isProgress = /^Progress:/.test(line);
+    if (isGet || isProgress || mSpeed || mPercent) {
+      // Get: 首行（带包名/大小）值得看；带速度/百分比的续行只做进度
+      if (isGet && !mSpeed && !mPercent) {
+        send({ line });
+        return;
+      }
+      const now = Date.now();
+      if (now - lastSent < 200) return;
+      lastSent = now;
+      let speed = 0;
+      if (mSpeed) {
+        const unit = mSpeed[2]!.toLowerCase();
+        const n = Number(mSpeed[1]!.replace(/,/g, ''));
+        speed = n * (unit.startsWith('k') ? 1024 : unit.startsWith('m') ? 1024 * 1024 : unit.startsWith('g') ? 1024 * 1024 * 1024 : 1);
+      }
+      send({
+        progress: {
+          stage: 'download',
+          percent: mPercent ? Number(mPercent[1]) : undefined,
+          speed,
+        },
+      });
+      return;
+    }
+    send({ line });
+  };
+  return (chunk: Buffer) => {
+    buf += chunk.toString();
+    // apt 的下载进度用 \r 原地刷新：\r 和 \n 都要当行分隔，否则进度永远拼在一行里
+    const parts = buf.split(/[\r\n]+/);
+    buf = parts.pop() ?? '';
+    for (const p of parts) handle(p);
+  };
+}
+
 export const linux: Platform = {
   isWindows: false,
   // Linux 侧 svn 恒在 PATH（apt 等装到 /usr/bin），无需路径兜底
@@ -426,7 +489,7 @@ export const linux: Platform = {
     }
   },
 
-  async envInstall(tool: InstallTool, send, done) {
+  async envInstall(tool: InstallTool, send, done, signal) {
     const pkgs = tool === 'svn' ? ['subversion'] : tool === 'git' ? ['git'] : ['git', 'subversion'];
     /** 发行版包管理器探测（/etc/os-release）：不同发行版 svn/git 包名与安装命令不同 */
     const distro = detectDistro();
@@ -446,9 +509,21 @@ export const linux: Platform = {
     }
     // 开始安装: {pkgs}…
     send({ line: t('plat.installStart', { pkgs: pkgs.join(' ') }) });
-    const child = spawn(install[0]!, install.slice(1).concat(pkgs), { stdio: ['ignore', 'pipe', 'pipe'] });
-    child.stdout.on('data', (d: Buffer) => send({ line: d.toString() }));
-    child.stderr.on('data', (d: Buffer) => send({ line: d.toString() }));
+    send({ progress: { stage: 'download', label: pkgs.join(' ') } });
+    // apt：加网络超时/重试，避免某个源卡住时界面看起来死掉。
+    // **不替换系统源**——那是用户自己的配置，改坏影响面太大。
+    const args = install.slice(1).concat(
+      distro.manager === 'apt'
+        ? ['-o', 'Acquire::http::Timeout=15', '-o', 'Acquire::https::Timeout=15', '-o', 'Acquire::Retries=2']
+        : [],
+      pkgs,
+    );
+    const child = spawn(install[0]!, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const feed = makeInstallStreamParser(send);
+    child.stdout.on('data', feed);
+    child.stderr.on('data', feed);
+    const onAbort = () => child.kill();
+    signal?.addEventListener('abort', onAbort, { once: true });
     child.on('error', (e) => {
       // 启动失败: {msg}
       send({ line: t('plat.launchFail', { msg: e.message }) });
@@ -456,6 +531,7 @@ export const linux: Platform = {
       done();
     });
     child.on('close', (code) => {
+      signal?.removeEventListener('abort', onAbort);
       // ✅ 安装完成 / ❌ 安装失败（退出码 {code}）
       send({ line: code === 0 ? t('plat.installDone') : t('plat.installFailed', { code: String(code) }) });
       send({ done: true, code: code ?? 1 });

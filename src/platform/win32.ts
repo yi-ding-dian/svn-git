@@ -7,6 +7,7 @@ import path from 'node:path';
 import { run } from '../vcs/exec.js';
 import { t } from '../shared/i18n/index.js';
 import { parseAppCommand, launchDetached, shq } from './util.js';
+import { downloadFromMirrors, rankMirrors, readLimitedText, type Mirror } from './mirror-download.js';
 import type { InstallTool, LaunchResult, OpenWithApp, Platform } from './types.js';
 
 /** reg query 键下所有命名值(解析 REG_ 类型行,值可能含空格保留余下全部) */
@@ -329,6 +330,277 @@ function revealScript(abs: string, select: boolean): string {
   );
 }
 
+// ---------- 环境安装：自下载 + 镜像测速 + 静默安装 ----------
+
+type Send = (data: Record<string, unknown>) => void;
+
+/** Git for Windows 的 GitHub Release 国内镜像（目录结构一致，LatestRelease/ 下就是安装包）。
+ *  顺序只是默认；实际按测速结果选最快的。 */
+const GIT_MIRRORS = [
+  { name: '中科大 USTC', base: 'https://mirrors.ustc.edu.cn/github-release/git-for-windows/git/LatestRelease/' },
+  { name: '北外 BFSU', base: 'https://mirrors.bfsu.edu.cn/github-release/git-for-windows/git/LatestRelease/' },
+  { name: '清华 TUNA', base: 'https://mirrors.tuna.tsinghua.edu.cn/github-release/git-for-windows/git/LatestRelease/' },
+  { name: '南大 NJU', base: 'https://mirror.nju.edu.cn/github-release/git-for-windows/git/LatestRelease/' },
+];
+
+function fmtSpeed(bps: number): string {
+  if (bps >= 1024 * 1024) return `${(bps / 1024 / 1024).toFixed(1)} MB/s`;
+  return `${Math.max(1, Math.round(bps / 1024))} KB/s`;
+}
+
+/** 找 Git for Windows 最新安装包文件名：先试各镜像的 LatestRelease 页面，最后用 GitHub API 兜底 */
+async function resolveGitAsset(send: Send): Promise<{ file: string; mirrors: Mirror[] } | null> {
+  send({ progress: { stage: 'resolve' } });
+  send({ line: t('plat.gitResolve') });
+  for (const m of GIT_MIRRORS) {
+    try {
+      const html = await readLimitedText(m.base, 512 * 1024, 8_000);
+      const f = html.match(/Git-[0-9.]+-64-bit\.exe/);
+      if (f) {
+        const file = f[0];
+        return { file, mirrors: GIT_MIRRORS.map((x) => ({ name: x.name, url: x.base + file })) };
+      }
+    } catch {
+      /* 这个镜像的目录页拿不到：试下一个 */
+    }
+  }
+  // GitHub API 兜底：国内常被限流/超时，只在镜像全失败时试
+  try {
+    const json = await readLimitedText(
+      'https://api.github.com/repos/git-for-windows/git/releases/latest',
+      1024 * 1024,
+      10_000,
+    );
+    const data = JSON.parse(json) as { assets?: { name: string; browser_download_url: string }[] };
+    const asset = data.assets?.find((a) => /-64bit\.exe$/i.test(a.name));
+    if (asset) {
+      return { file: asset.name, mirrors: [{ name: 'GitHub', url: asset.browser_download_url }] };
+    }
+  } catch {
+    /* 网络受限：下方统一返回失败 */
+  }
+  send({ line: t('plat.gitResolveFail') });
+  return null;
+}
+
+/** 运行安装程序并等待结束；返回退出码（-1 = 启动失败/用户取消了 UAC） */
+function runInstaller(exe: string, args: string[], send: Send, signal?: AbortSignal): Promise<number> {
+  return new Promise((resolve) => {
+    const child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const onAbort = () => child.kill();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    child.stdout?.on('data', (d: Buffer) => send({ line: d.toString() }));
+    child.stderr?.on('data', (d: Buffer) => send({ line: d.toString() }));
+    child.on('error', () => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(-1);
+    });
+    child.on('close', (code) => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(code ?? 1);
+    });
+  });
+}
+
+/** 安装后刷新 PATH：系统/用户注册表 PATH 拼回当前进程，再补常见安装目录兜底。
+ *  （Windows 不会把新装的 PATH 推给已经在运行的进程，不刷新就还要重启应用才能识别） */
+async function refreshWindowsPath(): Promise<void> {
+  try {
+    const r = await run(
+      'powershell',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')",
+      ],
+      { timeoutMs: 15_000 },
+    );
+    if (r.code === 0 && r.stdout.trim()) process.env.PATH = r.stdout.trim();
+  } catch {
+    /* 读注册表失败：靠下面的兜底路径 */
+  }
+  const cur = process.env.PATH ?? '';
+  const parts = new Set(cur.split(';'));
+  for (const dir of ['C:\\Program Files\\Git\\cmd', 'C:\\Program Files\\SlikSvn\\bin']) {
+    if (fs.existsSync(dir) && !parts.has(dir)) {
+      process.env.PATH = `${process.env.PATH};${dir}`;
+      parts.add(dir);
+    }
+  }
+}
+
+/** 等命令可用（安装器可能通过 UAC 在另一个进程里继续安装；返回 0 不代表已经落盘）。
+ *  轮询 --version 最多 timeoutMs，期间每秒重读一次 PATH。 */
+async function waitForCommand(cmd: string, timeoutMs = 60_000): Promise<boolean> {
+  const end = Date.now() + timeoutMs;
+  do {
+    const r = await run(cmd, ['--version'], { timeoutMs: 3_000 }).catch(() => null);
+    if (r && r.code === 0) return true;
+    await new Promise((res) => setTimeout(res, 1_000));
+    await refreshWindowsPath();
+  } while (Date.now() < end);
+  return false;
+}
+
+/** 安装 Git for Windows：测速选镜像 → 下载（带进度）→ 静默安装 → 刷新 PATH */
+async function installGitWin(send: Send, signal?: AbortSignal): Promise<boolean> {
+  const asset = await resolveGitAsset(send);
+  if (!asset) return false;
+  send({ line: t('plat.gitFound', { name: asset.file }) });
+
+  send({ progress: { stage: 'probe' } });
+  send({ line: t('plat.mirrorProbing') });
+  const ranked = await rankMirrors(asset.mirrors);
+  for (const r of ranked) {
+    send({
+      line: r.ok
+        ? t('plat.mirrorSpeed', { name: r.mirror.name, speed: fmtSpeed(r.speed) })
+        : t('plat.mirrorFail', { name: r.mirror.name }),
+    });
+  }
+  // 测速失败（网络抖动）的镜像也留在末尾兜底
+  const ordered = [
+    ...ranked.filter((r) => r.ok).map((r) => r.mirror),
+    ...ranked.filter((r) => !r.ok).map((r) => r.mirror),
+  ];
+  if (ordered.length === 0) return false;
+  send({ line: t('plat.mirrorPicked', { name: ordered[0]!.name }) });
+
+  const dir = path.join(os.tmpdir(), 'svngit-install');
+  fs.mkdirSync(dir, { recursive: true });
+  const dest = path.join(dir, asset.file);
+  send({ progress: { stage: 'download', mirror: ordered[0]!.name } });
+  try {
+    const r = await downloadFromMirrors(ordered, dest, {
+      signal,
+      onProgress: (p) =>
+        send({
+          progress: {
+            stage: 'download',
+            percent: p.percent,
+            received: p.received,
+            total: p.total,
+            speed: p.speed,
+            mirror: p.mirror.name,
+          },
+        }),
+      onSwitch: (from, to, reason) =>
+        send({ line: t('plat.mirrorSwitch', { from: from.name, to: to.name, reason }) }),
+    });
+    send({ line: t('plat.downloadDone', { name: path.basename(dest), mirror: r.mirror.name }) });
+  } catch (e) {
+    send({ line: t('plat.downloadFailed', { msg: (e as Error).message }) });
+    return false;
+  }
+
+  send({ progress: { stage: 'install', label: 'Git for Windows' } });
+  // （安装过程可能弹出 UAC 授权窗口，请点「是」允许）
+  send({ line: t('plat.winUacHint') });
+  send({ line: t('plat.installStart', { pkgs: 'Git for Windows' }) });
+  // Inno Setup 静默参数：无界面、不重启、不取消、不显示启动页
+  const code = await runInstaller(dest, ['/VERYSILENT', '/NORESTART', '/NOCANCEL', '/SP-'], send, signal);
+  if (code !== 0) {
+    send({ line: t('plat.installFailed', { code: String(code) }) });
+    return false;
+  }
+  await refreshWindowsPath();
+  await waitForCommand('git');
+  send({ line: t('plat.installDone') });
+  try {
+    fs.rmSync(dest, { force: true });
+  } catch {
+    /* 临时文件删不掉不影响安装 */
+  }
+  return true;
+}
+
+/** 安装 SlikSVN（纯命令行版）：官网只有单一下载源（zip 内含 msi），有进度与续传重试 */
+async function installSvnWin(send: Send, signal?: AbortSignal): Promise<boolean> {
+  send({ progress: { stage: 'resolve' } });
+  send({ line: t('plat.svnResolve') });
+  let url = '';
+  try {
+    const html = await readLimitedText('https://sliksvn.com/download/', 512 * 1024, 10_000);
+    const m = html.match(/\/download\/slik-subversion-[0-9-]+-x64\//);
+    if (m) url = new URL(m[0], 'https://sliksvn.com').toString();
+  } catch {
+    /* 官网访问失败：下方统一提示 */
+  }
+  if (!url) {
+    send({ line: t('plat.svnResolveFail') });
+    return false;
+  }
+
+  const dir = path.join(os.tmpdir(), 'svngit-install');
+  fs.mkdirSync(dir, { recursive: true });
+  const zip = path.join(dir, 'sliksvn-x64.zip');
+  send({ progress: { stage: 'download', mirror: 'sliksvn.com' } });
+  try {
+    await downloadFromMirrors([{ name: 'sliksvn.com', url }], zip, {
+      signal,
+      // 官网是国外单线，阈值放低一点，避免刚慢几秒就放弃
+      idleTimeoutMs: 30_000,
+      lowSpeedBps: 20 * 1024,
+      lowSpeedWindowMs: 8_000,
+      onProgress: (p) =>
+        send({
+          progress: {
+            stage: 'download',
+            percent: p.percent,
+            received: p.received,
+            total: p.total,
+            speed: p.speed,
+            mirror: 'sliksvn.com',
+          },
+        }),
+    });
+  } catch (e) {
+    send({ line: t('plat.downloadFailed', { msg: (e as Error).message }) });
+    return false;
+  }
+
+  // 解压 zip 并找出 msi（Windows 10+ 自带 PowerShell Expand-Archive）
+  const extractDir = path.join(dir, 'sliksvn');
+  fs.rmSync(extractDir, { recursive: true, force: true });
+  const psExtract = `Expand-Archive -LiteralPath ${psq(zip)} -DestinationPath ${psq(extractDir)} -Force; Get-ChildItem -Path ${psq(extractDir)} -Filter *.msi -Recurse | Select-Object -First 1 -ExpandProperty FullName`;
+  const ex = await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', psExtract], {
+    timeoutMs: 120_000,
+  });
+  const msi = ex.stdout.trim().split(/\r?\n/).filter(Boolean).pop() ?? '';
+  if (ex.code !== 0 || !msi) {
+    send({ line: t('plat.svnExtractFail') });
+    return false;
+  }
+
+  send({ progress: { stage: 'install', label: 'SlikSVN' } });
+  // （安装过程可能弹出 UAC 授权窗口，请点「是」允许）
+  send({ line: t('plat.winUacHint') });
+  send({ line: t('plat.installStart', { pkgs: 'SlikSVN' }) });
+  // MSI 写 Program Files 需要管理员：用 Start-Process -Verb RunAs 弹 UAC 并等待退出码
+  const argMsi = `'"${msi.replace(/'/g, "''")}"'`;
+  const psInstall = `$p = Start-Process -FilePath msiexec.exe -ArgumentList @('/i', ${argMsi}, '/qn', '/norestart') -Verb RunAs -PassThru -Wait; Write-Output ('EXIT=' + $p.ExitCode)`;
+  const ins = await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', psInstall], {
+    timeoutMs: 600_000,
+  });
+  const exit = Number(/\bEXIT=(\d+)/.exec(ins.stdout)?.[1] ?? NaN);
+  // 3010 = 安装成功但需要重启（msiexec 常规返回），按成功处理
+  if (ins.code !== 0 || !(exit === 0 || exit === 3010)) {
+    send({ line: t('plat.installFailed', { code: String(Number.isFinite(exit) ? exit : ins.code) }) });
+    return false;
+  }
+  await refreshWindowsPath();
+  await waitForCommand('svn');
+  send({ line: t('plat.installDone') });
+  try {
+    fs.rmSync(extractDir, { recursive: true, force: true });
+    fs.rmSync(zip, { force: true });
+  } catch {
+    /* 临时文件删不掉不影响安装 */
+  }
+  return true;
+}
+
 export const win32: Platform = {
   isWindows: true,
   // PATH 兜底：环境引导自动装完（或用户手动装完）时，系统 PATH 不会刷新到本进程，
@@ -486,71 +758,26 @@ export const win32: Platform = {
     }
   },
 
-  async envInstall(tool: InstallTool, send, done) {
-    // SVN 引导装 SlikSVN（纯命令行版——本工具即图形界面，不需要再来个 GUI）。
-    // 别换回 TortoiseSVN 包：它的 winget 默认清单只装 GUI，装完反而没有 svn.exe 命令行。
-    const svnArgs = ['install', '--id=Slik.Subversion', '-e', '--accept-source-agreements', '--accept-package-agreements'];
-    const gitArgs = ['install', '--id=Git.Git', '-e', '--accept-source-agreements', '--accept-package-agreements'];
-    const targets =
-      tool === 'svn'
-        ? [{ name: 'SlikSVN', args: svnArgs }]
-        : tool === 'git'
-          ? [{ name: 'Git for Windows', args: gitArgs }]
-          : [
-              { name: 'SlikSVN', args: svnArgs },
-              { name: 'Git for Windows', args: gitArgs },
-            ];
-    const manual = targets.map((x) => `winget ${x.args.join(' ')}`).join(' && ');
-    // winget 探测（老系统 / 未装「应用安装程序」）：不可用 → 回退手动命令引导
-    const ok = await run('winget', ['--version'], { timeoutMs: 10_000 }).then(
-      (r) => r.code === 0,
-      () => false,
-    );
-    if (!ok) {
-      // Windows 环境：请在终端以管理员身份执行以下命令安装：
-      send({ line: t('plat.winEnvHint') });
-      for (const x of targets) send({ line: `  winget ${x.args.join(' ')}` });
-      send({ done: true, code: 1, manual });
-      done();
-      return;
-    }
-    // （安装过程可能弹出 UAC 授权窗口，请点「是」允许）
-    send({ line: t('plat.winUacHint') });
-    // winget 一次装一个包：串行执行，输出实时流回弹窗日志（与 Linux 侧同一套流程）
-    let i = 0;
-    const step = () => {
-      const cur = targets[i++];
-      if (!cur) {
-        send({ done: true, code: 0 });
+  async envInstall(tool: InstallTool, send, done, signal) {
+    // 自下载 + 静默安装（winget 只作失败兜底）：winget 固定走 GitHub、进度不可控，
+    // 国内网络下 Git for Windows 经常几十 KB/s 或超时。
+    const tasks: ('git' | 'svn')[] = tool === 'both' ? ['git', 'svn'] : [tool];
+    for (const task of tasks) {
+      const ok = task === 'git' ? await installGitWin(send, signal) : await installSvnWin(send, signal);
+      if (!ok) {
+        const args =
+          task === 'git'
+            ? ['install', '--id=Git.Git', '-e', '--accept-source-agreements', '--accept-package-agreements']
+            : ['install', '--id=Slik.Subversion', '-e', '--accept-source-agreements', '--accept-package-agreements'];
+        send({ line: t('plat.winEnvHint') });
+        send({ line: `  winget ${args.join(' ')}` });
+        send({ done: true, code: 1, manual: `winget ${args.join(' ')}` });
         done();
         return;
       }
-      // 开始安装: {pkgs}…
-      send({ line: t('plat.installStart', { pkgs: cur.name }) });
-      // windowsHide：同上（输出已由管道接进来打给用户，窗口只会挡路）
-      const child = spawn('winget', cur.args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-      child.stdout.on('data', (d: Buffer) => send({ line: d.toString() }));
-      child.stderr.on('data', (d: Buffer) => send({ line: d.toString() }));
-      child.on('error', (e) => {
-        // 启动失败: {msg}
-        send({ line: t('plat.launchFail', { msg: e.message }) });
-        send({ done: true, code: 1, manual });
-        done();
-      });
-      child.on('close', (code) => {
-        if (code === 0) {
-          // ✅ 安装完成
-          send({ line: t('plat.installDone') });
-          step();
-        } else {
-          // ❌ 安装失败（退出码 {code}）
-          send({ line: t('plat.installFailed', { code: String(code) }) });
-          send({ done: true, code: code ?? 1, manual });
-          done();
-        }
-      });
-    };
-    step();
+    }
+    send({ done: true, code: 0 });
+    done();
   },
 
   async portOwnerPids(port: number): Promise<number[]> {

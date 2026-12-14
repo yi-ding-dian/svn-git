@@ -1079,6 +1079,27 @@ body.drag-trash-hot .drag-src {
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
   padding: 8px 12px; font-family: var(--code-font, Consolas, monospace); font-size: 12px; color: var(--text);
 }
+/* 环境安装进度（下载/测速/安装阶段）：解析与安装没有百分比时走不确定型动画，
+   配合「已用 xx」让用户知道不是卡死了 */
+.env-progress { margin-top: 12px; }
+.env-progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.env-progress-head .small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.env-progress-bar {
+  height: 6px; margin-top: 4px; border-radius: 3px; overflow: hidden;
+  background: var(--border);
+}
+.env-progress-bar > div {
+  height: 100%; background: var(--accent); border-radius: 3px;
+  transition: width .2s linear;
+}
+.env-progress-bar.indeterminate > div {
+  width: 35% !important;
+  animation: env-progress-slide 1.2s ease-in-out infinite;
+}
+@keyframes env-progress-slide {
+  from { margin-left: -35%; }
+  to { margin-left: 100%; }
+}
 
 /* ---------- 文件更新提示条 ---------- */
 .stale-tip {

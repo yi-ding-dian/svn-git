@@ -47,4 +47,18 @@ export const plat = {
   'plat.installStart': 'Installing: {pkgs}…',
   'plat.installDone': '✅ Installation complete',
   'plat.installFailed': '❌ Installation failed (exit code {code})',
+  // Windows environment install: mirror speed tests and download progress
+  'plat.gitResolve': 'Fetching the latest Git for Windows version…',
+  'plat.gitFound': 'Found installer: {name}',
+  'plat.gitResolveFail': 'Could not fetch the latest Git for Windows version',
+  'plat.mirrorProbing': 'Testing mirror speeds…',
+  'plat.mirrorSpeed': 'Mirror {name}: {speed}',
+  'plat.mirrorFail': 'Mirror {name}: unavailable or timed out',
+  'plat.mirrorPicked': 'Using mirror: {name}',
+  'plat.mirrorSwitch': 'Mirror {from} interrupted or too slow ({reason}); switching to {to}',
+  'plat.downloadDone': 'Downloaded: {name} (from {mirror})',
+  'plat.downloadFailed': 'Download failed: {msg}',
+  'plat.svnResolve': 'Fetching the SlikSVN download URL…',
+  'plat.svnResolveFail': 'Could not fetch the SlikSVN download URL',
+  'plat.svnExtractFail': 'Failed to extract the SlikSVN installer',
 };

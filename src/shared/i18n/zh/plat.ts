@@ -51,4 +51,18 @@ export const plat = {
   'plat.installStart': '开始安装: {pkgs}…',
   'plat.installDone': '✅ 安装完成',
   'plat.installFailed': '❌ 安装失败（退出码 {code}）',
+  // Windows 环境安装：镜像测速与下载进度
+  'plat.gitResolve': '正在获取 Git for Windows 最新版本…',
+  'plat.gitFound': '找到安装包: {name}',
+  'plat.gitResolveFail': '无法获取 Git for Windows 最新版本信息',
+  'plat.mirrorProbing': '正在测速国内镜像…',
+  'plat.mirrorSpeed': '镜像 {name}: {speed}',
+  'plat.mirrorFail': '镜像 {name}: 不可用或超时',
+  'plat.mirrorPicked': '选用镜像: {name}',
+  'plat.mirrorSwitch': '镜像 {from} 中断或过慢（{reason}），切换到 {to}',
+  'plat.downloadDone': '下载完成: {name}（来自 {mirror}）',
+  'plat.downloadFailed': '下载失败: {msg}',
+  'plat.svnResolve': '正在获取 SlikSVN 下载地址…',
+  'plat.svnResolveFail': '无法获取 SlikSVN 下载地址',
+  'plat.svnExtractFail': 'SlikSVN 安装包解压失败',
 } as const;

@@ -62,7 +62,14 @@ export interface Platform {
   installAppMenu(exePath: string): LaunchResult;
   uninstallAppMenu(): LaunchResult;
   /** 环境安装引导/自动安装（流式 SSE；调用方已设好 SSE 头，send 写事件、done 结束响应） */
-  envInstall(tool: InstallTool, send: (data: Record<string, unknown>) => void, done: () => void): Promise<void>;
+  /** 环境安装：流式把日志/进度发回前端（Windows：自下载+镜像测速；Linux：发行版包管理器）。
+   *  signal 在用户取消/关闭弹窗时触发（中断下载与安装进程）。 */
+  envInstall(
+    tool: InstallTool,
+    send: (data: Record<string, unknown>) => void,
+    done: () => void,
+    signal?: AbortSignal,
+  ): Promise<void>;
   /** 占住本机某端口的进程号（只认 LISTENING；查不到返回空数组）。**只读**，不动任何东西 */
   portOwnerPids(port: number): Promise<number[]>;
   /** 关掉这些进程（Windows 连子进程）。
