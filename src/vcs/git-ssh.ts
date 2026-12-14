@@ -70,5 +70,5 @@ export function buildGitSshEnvironment(keyArgument: string, extra?: Record<strin
 export function isGitAuthenticationError(text: string): boolean {
   // i18n-ignore: 解析 git 输出的匹配表，不是界面文案
   // Repository not found：GitHub 对无权限的私有仓库返回 404，同样算认证类失败
-  return /Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|no such identity|Too many authentication failures|HTTP 401|HTTP 403|Repository not found|repository .{0,200}not found|没有那个设备或地址/i.test(text);
+  return /Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|Permission to [^\s]+ denied to|no such identity|Too many authentication failures|HTTP 401|HTTP 403|Repository not found|repository .{0,200}not found|没有那个设备或地址/i.test(text);
 }

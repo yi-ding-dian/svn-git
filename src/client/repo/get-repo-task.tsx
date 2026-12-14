@@ -24,6 +24,8 @@ export interface GetAuthAsk {
   user?: string;
   /** 地址会被全局 insteadOf 改写成 SSH：认证框里明确提示「令牌不会生效」并给一键关闭 */
   sshRewrite?: { insteadOf: string; base: string };
+  /** SSH 身份与仓库 owner 不一致：提示切换密钥或加协作者 */
+  sshIdentityMismatch?: { repo: string; user: string };
   /** 重试；SVN 可带本次填的临时账号密码（仅本次用；勾选「保存为默认」的在获取成功后才写入）；
    *  Git 可带临时凭据 + 保存方式（saveAs）。 */
   retry: (
@@ -114,6 +116,7 @@ export function startGetRepoTask(
                   // 预填本次实际使用的账号（导入迁移后克隆用的是文件里的账号）
                   user: p.gitCred?.username ?? '',
                   sshRewrite: v.sshRewrite,
+                  sshIdentityMismatch: v.sshIdentityMismatch,
                   // 认证框里重新填的账号：带上保存方式重试（默认沿用本次选择，其次项目专用）
                   retry: (cred, _save, saveAs) =>
                     startGetRepoTask(
@@ -162,6 +165,7 @@ export function startGetRepoTask(
               error: r.message,
               user: p.gitCred?.username ?? '',
               sshRewrite: r.sshRewrite,
+              sshIdentityMismatch: r.sshIdentityMismatch,
               retry: (cred, _save, saveAs) =>
                 startGetRepoTask(
                   {
@@ -239,6 +243,7 @@ export function GetRepoAuthModal(props: { auth: GetAuthAsk; onClose: () => void;
       // 预填本次实际使用的账号（导入迁移后克隆用的是文件里的账号，不是本机全局）
       username={props.auth.user ?? ''}
       sshRewrite={props.auth.sshRewrite}
+      sshIdentityMismatch={props.auth.sshIdentityMismatch}
       error={translateVcsError(props.auth.error)}
       purpose="get"
       onClose={props.onClose}

@@ -597,12 +597,16 @@ export const repo = {
   'repo.auth.sshRewriteDisable': 'Disable “auto SSH” and continue',
   'repo.auth.sshRewriteDisabled': 'Auto SSH disabled',
   'repo.auth.sshRewriteDisableFailed': 'Failed to disable auto SSH',
+  'repo.auth.sshIdentityMismatch':
+    'The current SSH identity is {user}, but this repository belongs to {repo}: add {user} as a collaborator, or switch to a key for that account in “Accounts”.',
   // Generate SSH key
   'repo.sshGen.open': 'Generate SSH key…',
   'repo.sshGen.title': 'Generate SSH key',
   'repo.sshGen.desc': 'Generate an ed25519 key pair. The private key stays in the local app config; copy the public key to GitHub to use SSH.',
   'repo.sshGen.pathHint': 'Saved to: ~/.config/svngit/ssh/id_ed25519',
   'repo.sshGen.terminal': 'Also use for terminal git (write ~/.ssh/config)',
+  'repo.sshGen.terminalWarn':
+    'Enabling this switches the default SSH identity for github.com to this key, affecting terminal pushes for other GitHub accounts.',
   'repo.sshGen.generate': 'Generate',
   'repo.sshGen.generating': 'Generating…',
   'repo.sshGen.done': 'Key generated (not yet set as the app key)',

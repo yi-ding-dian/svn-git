@@ -30,6 +30,16 @@ export function AccountsModal(props: {
   const [sshBusy, setSshBusy] = useState(false);
   const [sshTest, setSshTest] = useState<{ ok: boolean; msg: string } | null>(null);
   const [sshGenOpen, setSshGenOpen] = useState(false);
+  /** github.com 当前 SSH 身份（ssh -T 检测）：身份与仓库 owner 不一致是推送失败最常见原因 */
+  const [sshIdentity, setSshIdentity] = useState<{ checking: boolean; ok: boolean; user: string } | null>(null);
+
+  const loadIdentity = () => {
+    setSshIdentity({ checking: true, ok: false, user: '' });
+    void get
+      .sshIdentity()
+      .then((r) => setSshIdentity({ checking: false, ok: r.ok, user: r.user }))
+      .catch(() => setSshIdentity({ checking: false, ok: false, user: '' }));
+  };
 
   const loadSvn = () => {
     void get
@@ -53,6 +63,7 @@ export function AccountsModal(props: {
   useEffect(() => {
     loadSvn();
     loadSsh();
+    loadIdentity();
   }, []);
 
   const saveSvn = () => {
@@ -145,6 +156,18 @@ export function AccountsModal(props: {
         <input type="checkbox" checked={sshTerminal} onChange={(e) => setSshTerminal(e.target.checked)} />
         <span className="small">{t('ops.gitInfo.sshTerminal')}</span>
       </label>
+      {sshTerminal && (
+        <div className="dim small" style={{ marginTop: 4, color: 'var(--warn)' }}>
+          {t('repo.sshGen.terminalWarn')}
+        </div>
+      )}
+      <div className="dim small" style={{ marginTop: 6 }}>
+        {!sshIdentity || sshIdentity.checking
+          ? t('shell.accounts.sshChecking')
+          : sshIdentity.ok
+            ? t('shell.accounts.sshIdentity', { user: sshIdentity.user })
+            : t('shell.accounts.sshNoIdentity')}
+      </div>
       {sshTest ? (
         <div
           className="small"

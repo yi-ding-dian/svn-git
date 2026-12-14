@@ -22,6 +22,8 @@ export function GitPushAuthModal(props: {
   purpose?: 'push' | 'get';
   /** 该地址会被全局 insteadOf 改写成 SSH（HTTPS 令牌不生效）：显示警告与一键关闭 */
   sshRewrite?: { insteadOf: string; base: string };
+  /** SSH 身份与仓库 owner 不一致（Permission denied to user）：提示切换密钥/加协作者 */
+  sshIdentityMismatch?: { repo: string; user: string };
 }) {
   const purpose = props.purpose ?? 'push';
   const [username, setUsername] = useState(props.username ?? '');
@@ -140,6 +142,25 @@ export function GitPushAuthModal(props: {
               <button className="mini" style={{ marginTop: 6 }} onClick={disableRewrite}>
                 {t('repo.auth.sshRewriteDisable')}
               </button>
+            </div>
+          )}
+          {/* SSH 身份与仓库 owner 不一致：直接说清是谁被拒绝，避免误以为是 token/网络 */}
+          {props.sshIdentityMismatch && (
+            <div
+              style={{
+                marginBottom: 10,
+                padding: '8px 10px',
+                border: '1px solid var(--warn)',
+                borderRadius: 6,
+                background: 'rgba(212,167,50,.12)',
+              }}
+            >
+              <div className="small" style={{ color: 'var(--warn)' }}>
+                {t('repo.auth.sshIdentityMismatch', {
+                  user: props.sshIdentityMismatch.user,
+                  repo: props.sshIdentityMismatch.repo,
+                })}
+              </div>
             </div>
           )}
           {props.type === 'ssh' ? (

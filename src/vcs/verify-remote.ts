@@ -13,7 +13,7 @@ import { run } from './exec.js';
 import { resolveSvnBin } from './svn.js';
 import { createAskPass } from './git.js';
 import { buildGitSshEnvironment } from './git-ssh.js';
-import { classifySvnError, isGitAuthError } from './auth-errors.js';
+import { classifySvnError, isGitAuthError, parseSshPermissionDenied } from './auth-errors.js';
 import { sshRewriteOf, type SshRewrite } from '../git-config.js';
 import { t } from '../shared/i18n/index.js';
 
@@ -25,6 +25,8 @@ export interface VerifyRemoteResult {
   message?: string;
   /** 该地址会被全局 insteadOf 改写成 SSH：HTTPS 令牌不会生效（前端据此明确提示） */
   sshRewrite?: SshRewrite;
+  /** SSH 身份与仓库 owner 不一致（Permission ... denied to ...） */
+  sshIdentityMismatch?: { repo: string; user: string };
 }
 
 /** 本地路径 / file:// 不需要认证预检（git 可指向本地目录，svn 可用 file://） */
@@ -95,12 +97,16 @@ export async function verifyRemote(
     // 全局 insteadOf 把 https 改成 ssh 时，实际走的是 SSH、令牌没用上：
     // 把改写信息带给前端，提示用户关掉「自动走 SSH」，而不是让他怀疑令牌。
     const rewrite = sshRewriteOf(u) ?? undefined;
-    if (isGitAuthError(text)) return { ok: false, code: 'AUTH', message: t('srv.verifyAuthFailed'), sshRewrite: rewrite };
+    const mismatch = parseSshPermissionDenied(text) ?? undefined;
+    if (isGitAuthError(text)) {
+      return { ok: false, code: 'AUTH', message: t('srv.verifyAuthFailed'), sshRewrite: rewrite, sshIdentityMismatch: mismatch };
+    }
     return {
       ok: false,
       code: 'NET',
       message: text.split('\n')[0] || t('srv.verifyConnectFailed'),
       sshRewrite: rewrite,
+      sshIdentityMismatch: mismatch,
     };
   } finally {
     ask?.cleanup();

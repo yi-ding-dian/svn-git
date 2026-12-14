@@ -92,6 +92,8 @@ export interface VcsResult {
   code?: 'AUTH' | 'ABORTED' | 'NO_CHANGES' | 'NO_IDENTITY' | 'TIMEOUT';
   /** 该远程地址会被全局 insteadOf 改写成 SSH（HTTPS 令牌不生效）：前端据此明确提示并给一键关闭 */
   sshRewrite?: { insteadOf: string; base: string };
+  /** SSH 身份与仓库 owner 不一致（Permission to owner/repo denied to user）：前端提示切换密钥/加协作者 */
+  sshIdentityMismatch?: { repo: string; user: string };
   /** 命令输出的警告行（如 svn W205011 外部定义失败），原样保留，便于界面展示 */
   warnings?: string[];
 }

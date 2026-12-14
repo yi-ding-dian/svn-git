@@ -600,12 +600,16 @@ export const repo = {
   'repo.auth.sshRewriteDisable': '关闭「自动走 SSH」并继续',
   'repo.auth.sshRewriteDisabled': '已关闭自动走 SSH',
   'repo.auth.sshRewriteDisableFailed': '关闭自动走 SSH 失败',
+  'repo.auth.sshIdentityMismatch':
+    '当前 SSH 身份是 {user}，但仓库属于 {repo}：请把 {user} 加为该仓库协作者，或在「账户配置」里换成该仓库账号的私钥。',
   // 生成 SSH 密钥
   'repo.sshGen.open': '生成 SSH 密钥…',
   'repo.sshGen.title': '生成 SSH 密钥',
   'repo.sshGen.desc': '生成 ed25519 密钥对。私钥保存在本机应用配置目录，公钥复制后添加到 GitHub 即可使用 SSH。',
   'repo.sshGen.pathHint': '保存位置：~/.config/svngit/ssh/id_ed25519',
   'repo.sshGen.terminal': '同时用于终端 git（写入 ~/.ssh/config）',
+  'repo.sshGen.terminalWarn':
+    '开启会把 github.com 的默认 SSH 身份切到这把 key，影响用其他 GitHub 账号的终端推送。',
   'repo.sshGen.generate': '生成',
   'repo.sshGen.generating': '生成中…',
   'repo.sshGen.done': '已生成密钥（尚未设为应用私钥）',

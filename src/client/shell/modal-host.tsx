@@ -92,7 +92,12 @@ export interface ModalHostProps {
   /** 弹窗状态（含进行中的遮罩） */
   state: {
     modal: Modal;
-    pushAuth: { type: 'github' | 'server' | 'ssh'; error?: string; sshRewrite?: { insteadOf: string; base: string } } | null;
+    pushAuth: {
+      type: 'github' | 'server' | 'ssh';
+      error?: string;
+      sshRewrite?: { insteadOf: string; base: string };
+      sshIdentityMismatch?: { repo: string; user: string };
+    } | null;
     themePop: { x: number; y: number } | null;
     /** 点开过但打不开的项目：路径 → 错误消息（列表项上常驻 ×，悬浮时显示同一条） */
     invalidPaths: Record<string, string>;
@@ -673,6 +678,7 @@ export function ModalHost(props: ModalHostProps) {
           type={pushAuth.type}
           error={translateVcsError(pushAuth.error ?? '')}
           sshRewrite={pushAuth.sshRewrite}
+          sshIdentityMismatch={pushAuth.sshIdentityMismatch}
           onClose={() => setPushAuth(null)}
           onToast={showToast}
           onSaved={() => {

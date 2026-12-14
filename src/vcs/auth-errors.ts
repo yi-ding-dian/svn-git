@@ -9,7 +9,7 @@ export function isGitAuthError(text: string): boolean {
   // GitHub 对「无权限的私有仓库」返回 404 Repository not found（而不是 401/403），
   // 必须按认证失败处理，否则界面只报"克隆失败"，不会引导用户去配 token（用户实报）。
   // i18n-ignore: 解析 git 输出的英文报错
-  return /Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|HTTP 401|HTTP 403|Repository not found|repository .{0,200}not found/i.test(text);
+  return /Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|Permission to [^\s]+ denied to|HTTP 401|HTTP 403|Repository not found|repository .{0,200}not found/i.test(text);
 }
 
 /** svn 认证类错误的分类结果：code = 最内层错误码（svn 错误是层层包裹的栈，最内层才是根因） */
@@ -50,4 +50,22 @@ export function isAuthLike(text: string): boolean {
   // 这行是**解析错误文本**的正则（vcs 层抛出的「认证失败…」/ git 英文输出），不是界面文案，禁止翻译。
   // i18n-ignore: 解析用正则，翻了认证识别失效
   return /认证失败|权限不足|代理要求认证|E170001|E215004|Authentication failed|Authorization failed|proxy authentication/i.test(text);
+}
+
+/** 从 git 的 SSH 报错里解析「当前身份与仓库 owner 不一致」：
+ *  GitHub 的原文形如 `ERROR: Permission to owner/repo.git denied to someone.`，
+ *  用于在推送/克隆失败时直接说明身份问题，而不是让用户猜 token 还是网络。 */
+export function parseSshPermissionDenied(text: string): { repo: string; user: string } | null {
+  const m = /Permission to ([\w.-]+\/[\w.-]+?)(?:\.git)? denied to ([\w-]+)/i.exec(text);
+  return m ? { repo: m[1]!, user: m[2]! } : null;
+}
+
+/** 取 SSH 身份不匹配的原始行（`ERROR: Permission to owner/repo denied to user`）。
+ *  它通常出现在 `fatal: 无法读取远程仓库` 之前；错误清理逻辑默认取最后一条 fatal/error，
+ *  会把这条真正原因丢掉，导致界面只显示无信息量的「无法读取远程仓库」。 */
+export function sshPermissionLine(text: string): string {
+  for (const line of text.split(/[\r\n]+/)) {
+    if (/Permission to [^\s]+ denied to/i.test(line)) return line.trim();
+  }
+  return '';
 }

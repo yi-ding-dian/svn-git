@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import type http from 'node:http';
 import { run, type RunResult } from '../../vcs/exec.js';
 import { createAskPass, authTypeOf } from '../../vcs/git.js';
+import { parseSshPermissionDenied, sshPermissionLine } from '../../vcs/auth-errors.js';
 import { t } from '../../shared/i18n/index.js';
 import { loadConfig, saveConfig, setProjectGitAuth } from '../../config.js';
 import { sshRewriteOf, type SshRewrite } from '../../git-config.js';
@@ -43,6 +44,8 @@ export interface RepoCreateResult {
   authType?: 'github' | 'server' | 'ssh' | 'svn';
   /** 该地址会被全局 insteadOf 改写成 SSH：HTTPS 令牌不生效（前端明确提示） */
   sshRewrite?: SshRewrite;
+  /** SSH 身份与仓库 owner 不一致（Permission ... denied to ...） */
+  sshIdentityMismatch?: { repo: string; user: string };
   /** 本次实际使用的账号（SVN 用；空 = 匿名） */
   user?: string;
   /** commitExisting：是否已把目标目录的现有文件提交到新仓库 */
@@ -63,6 +66,9 @@ export interface RepoCreateResult {
  *  等于把真正的原因（末尾的 `fatal:` / `remote: error:`）截断在界面外——取最后一条错误行；
  *  一条都没有（进程被外部杀掉等）才退回最后一条非空行。中文本地化输出也要认（致命错误：）。 */
 export function summarizeGitFailure(stderr: string): string {
+  // SSH 身份不匹配：优先返回 `ERROR: Permission to X denied to Y`，而不是后面的 fatal 通用行
+  const perm = sshPermissionLine(stderr);
+  if (perm) return perm;
   const lines = stderr
     .split(/[\r\n]+/)
     .map((line) => line.trim())
@@ -119,7 +125,7 @@ export async function createGitRepo(p: GitCreateParams, res: http.ServerResponse
     const isAuthFail = (r: { stderr: string; stdout: string }): boolean =>
       // 解析 git 输出判断认证失败（含中文 locale 的「没有那个设备或地址」），不是界面文案，禁止翻译。
       // Repository not found：GitHub 对无权限的私有仓库返回 404（不是 401），也得引导配置令牌。
-      /Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|HTTP 401|HTTP 403|Repository not found|repository .{0,200}not found|没有那个设备或地址/i.test(r.stderr + r.stdout); // i18n-ignore: 解析 git 输出的匹配表
+      /Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|Permission to [^\s]+ denied to|HTTP 401|HTTP 403|Repository not found|repository .{0,200}not found|没有那个设备或地址/i.test(r.stderr + r.stdout); // i18n-ignore: 解析 git 输出的匹配表
     /** 克隆**开始前**目标是否已存在：
      *  决定失败后能不能清理 —— 只清"这次克隆刚建出来的"，**绝不动用户已有的目录**。
      *  （曾因为不判这个，把用户已有的整个目录连内容一起删了：重复获取同一位置时
@@ -287,6 +293,7 @@ export async function createGitRepo(p: GitCreateParams, res: http.ServerResponse
         authError: authFail || undefined,
         authType: authFail ? authTypeOf(url) : undefined,
         sshRewrite: authFail ? (sshRewriteOf(url) ?? undefined) : undefined,
+        sshIdentityMismatch: parseSshPermissionDenied(r.stderr + r.stdout) ?? undefined,
       };
     }
     askPass?.cleanup(); // 临时 askpass 脚本（含凭据）用完即删

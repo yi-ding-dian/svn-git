@@ -45,6 +45,7 @@ const LOCAL_ONLY_PATHS = new Set([
   // SSH 密钥生成/测试：写本机私钥与 ssh 配置，仅本机
   '/api/ssh-key-generate',
   '/api/ssh-test',
+  '/api/ssh-identity',
 ]);
 const LOCAL_ONLY_PREFIXES = ['/api/local-build'];
 

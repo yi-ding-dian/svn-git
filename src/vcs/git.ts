@@ -9,7 +9,7 @@ import { parseDiff, buildPatch, blobOf, type ParsedDiff } from './hunks.js';
 import { markHunkStaged, hunkStagedOf, clearHunkStaged } from './stage-registry.js';
 import { buildGitSshEnvironment, githubSshKeyArgument } from './git-ssh.js';
 import { GIT_UNMERGED, mapGitCode } from './status-codes.js';
-import { isGitAuthError } from './auth-errors.js';
+import { isGitAuthError, parseSshPermissionDenied, sshPermissionLine } from './auth-errors.js';
 import { gitAuthFor, loadConfig } from '../config.js';
 import { sshRewriteOf } from '../git-config.js';
 import { progressStart, progressDone, progressFromStderr, progressAttachManifest, progressClearManifest } from '../transfer-progress.js';
@@ -169,6 +169,10 @@ function gitSubcommandIndex(args: string[]): number {
  *  直接展示整段 stderr 时用户只看到进度、看不到真正原因（实报：推送失败只显示 Counting objects）。
  *  过滤进度行后优先取最后一条 fatal/error/remote/!, 没有就取最后一条非进度行。 */
 function cleanGitError(text: string): string {
+  // SSH 身份不匹配时，真正原因是 `ERROR: Permission to X denied to Y`，
+  // 而最后的 fatal 行只是「无法读取远程仓库」——优先显示前者。
+  const perm = sshPermissionLine(text);
+  if (perm) return perm;
   const lines = text
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -1112,13 +1116,17 @@ export class GitVcs {
       }
       // 认证失败不再把英文 fatal 直接糊给用户：给出去哪儿改的提示，原始报错附在括号里便于分辨
       // （Token 过期 / 无该仓库权限 / 私有仓库未配凭据）
-      const raw = res.stderr.trim().split('\n')[0]?.trim() ?? '';
+      const raw =
+        sshPermissionLine(res.stderr + res.stdout) ||
+        res.stderr.trim().split('\n')[0]?.trim() ||
+        '';
       return {
         ok: false,
         message: raw ? t('vcs.gitAuthNeedCred', { err: raw }) : t('vcs.gitAuthNeedCredNoDetail'),
         code: 'AUTH',
         authType: authTypeOf(await this.remote()),
         sshRewrite: sshRewriteOf((await this.remote()) ?? '') ?? undefined,
+        sshIdentityMismatch: parseSshPermissionDenied(res.stderr + res.stdout) ?? undefined,
       };
     }
     const out = res.stdout.trim();
@@ -1377,6 +1385,7 @@ export class GitVcs {
         authType: retryAuth ? authTypeOf(await this.remote()) : undefined,
         code: retryAuth ? 'AUTH' : undefined,
         sshRewrite: retryAuth ? (sshRewriteOf((await this.remote()) ?? '') ?? undefined) : undefined,
+        sshIdentityMismatch: retryAuth ? (parseSshPermissionDenied(retryErr) ?? undefined) : undefined,
       };
     }
     return {
@@ -1386,6 +1395,7 @@ export class GitVcs {
       authType: isAuthError ? authTypeOf(await this.remote()) : undefined,
       code: isAuthError ? 'AUTH' : undefined,
       sshRewrite: isAuthError ? (sshRewriteOf((await this.remote()) ?? '') ?? undefined) : undefined,
+      sshIdentityMismatch: isAuthError ? (parseSshPermissionDenied(res.stderr + res.stdout) ?? undefined) : undefined,
     };
   }
 
@@ -1550,6 +1560,7 @@ export class GitVcs {
         authType: authTypeOf(await this.remote()),
         code: 'AUTH',
         sshRewrite: sshRewriteOf((await this.remote()) ?? '') ?? undefined,
+        sshIdentityMismatch: parseSshPermissionDenied(retry.stderr + retry.stdout) ?? undefined,
       };
     }
     return {
@@ -1559,6 +1570,7 @@ export class GitVcs {
       authType: isAuthError ? authTypeOf(await this.remote()) : undefined,
       code: isAuthError ? 'AUTH' : undefined,
       sshRewrite: isAuthError ? (sshRewriteOf((await this.remote()) ?? '') ?? undefined) : undefined,
+      sshIdentityMismatch: isAuthError ? (parseSshPermissionDenied(res.stderr + res.stdout) ?? undefined) : undefined,
     };
   }
 

@@ -465,6 +465,8 @@ export const postRepo = {
         user?: string;
         /** 地址会被全局 insteadOf 改写成 SSH：HTTPS 令牌不生效 */
         sshRewrite?: { insteadOf: string; base: string };
+        /** SSH 身份与仓库 owner 不一致 */
+        sshIdentityMismatch?: { repo: string; user: string };
         committed?: boolean;
         commitError?: string;
         gitignoreWritten?: boolean;
@@ -492,6 +494,8 @@ export const postRepo = {
       message?: string;
       /** 地址会被全局 insteadOf 改写成 SSH（HTTPS 令牌不生效） */
       sshRewrite?: { insteadOf: string; base: string };
+      /** SSH 身份与仓库 owner 不一致 */
+      sshIdentityMismatch?: { repo: string; user: string };
     }>(
       '/api/verify-repo',
       json({ type, url, username: cred?.username, password: cred?.password }, signal),

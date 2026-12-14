@@ -178,7 +178,8 @@ export const ops = {
   'ops.gitInfo.sshKeyPlaceholder': 'Leave empty to use the system default (~/.ssh/id_ed25519)',
   'ops.gitInfo.sshKeyHint': 'Only applies to SSH connections to github.com; run gen-ssh-key.sh in the project root to create a project-local key',
   'ops.gitInfo.sshTerminal': 'Also use this key for git in the terminal',
-  'ops.gitInfo.sshTerminalHint': 'On save, the app writes it to ~/.ssh/config (github.com only), so git in the terminal works too; other settings are left untouched',
+  'ops.gitInfo.sshTerminalHint':
+    'On save, the app writes it to ~/.ssh/config (github.com only), so git in the terminal works too. Enabling this switches the default SSH identity for github.com to this key, affecting terminal pushes for other GitHub accounts',
   'ops.gitInfo.githubSsh': 'Route GitHub URLs over SSH automatically (no per-project changes)',
   'ops.gitInfo.githubSshHint':
     'Writes the global git setting url.insteadOf: remotes still show https, but fetch/push use SSH. When enabled, HTTPS tokens configured in this app are NOT used (an SSH key is required). Unchecking removes only this rule',

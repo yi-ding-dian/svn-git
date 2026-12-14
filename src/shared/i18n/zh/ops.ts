@@ -179,7 +179,8 @@ export const ops = {
   'ops.gitInfo.sshKeyPlaceholder': '留空用系统默认（~/.ssh/id_ed25519）',
   'ops.gitInfo.sshKeyHint': '仅对 github.com 的 SSH 连接生效；可在项目根运行 gen-ssh-key.sh 生成项目内私钥',
   'ops.gitInfo.sshTerminal': '终端 git 也使用此私钥',
-  'ops.gitInfo.sshTerminalHint': '保存后应用自动写入 ~/.ssh/config（仅 github.com），终端里直接 git 也能用；不会改动其他配置',
+  'ops.gitInfo.sshTerminalHint':
+    '保存后应用自动写入 ~/.ssh/config（仅 github.com），终端里直接 git 也能用；开启后 github.com 的默认 SSH 身份会切到该私钥，影响其他 GitHub 账号的终端推送',
   'ops.gitInfo.githubSsh': 'GitHub 地址自动走 SSH（新项目不用逐个改）',
   'ops.gitInfo.githubSshHint':
     '写入全局 git 配置（url.insteadOf）：remote 仍显示 https，实际拉取/推送走 SSH；开启后应用里配置的 HTTPS 令牌不会生效（需要 SSH 密钥）。取消勾选只删除这一条',

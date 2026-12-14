@@ -117,6 +117,8 @@ export interface VcsResult {
   authType?: 'github' | 'server' | 'ssh' | 'svn';
   /** 该远程地址会被全局 insteadOf 改写成 SSH（HTTPS 令牌不生效）：认证框提示并给一键关闭 */
   sshRewrite?: { insteadOf: string; base: string };
+  /** SSH 身份与仓库 owner 不一致：认证框提示切换密钥/加协作者 */
+  sshIdentityMismatch?: { repo: string; user: string };
   /** 目录还原（svn 反向合并）产生的冲突文件：界面提示并交给冲突视图解决 */
   conflicts?: string[];
   /** 系统回收站不可用（gio / trash-put / PowerShell 均失败）：failedPaths 为未删除的路径，前端据此二次确认（force 重发直接删） */

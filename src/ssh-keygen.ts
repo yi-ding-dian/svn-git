@@ -163,3 +163,10 @@ export function hasSystemSshKey(): boolean {
   }
   return false;
 }
+
+/** 当前配置私钥（或缺省时系统默认）在 GitHub 上对应的账号：ssh -T 输出 Hi <user>! */
+export function githubSshIdentity(keyPath?: string): { ok: boolean; user: string; message: string } {
+  const r = testGithubSsh(keyPath ?? '');
+  const m = /Hi ([\w-]+)!/i.exec(r.message);
+  return { ok: r.ok && Boolean(m), user: m ? m[1]! : '', message: r.message };
+}

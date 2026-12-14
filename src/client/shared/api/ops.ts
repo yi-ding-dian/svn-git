@@ -65,6 +65,8 @@ export const getOps = {
   /** SSH 私钥路径 + 是否同时用于终端 git（Git 信息弹窗回显用）：空串 = 用系统默认 ~/.ssh */
   gitSshKey: () =>
     api<{ path: string; useForTerminal: boolean; hasSystemKey?: boolean }>('/api/git-ssh-key'),
+  /** 当前配置的私钥在 GitHub 上对应的账号（ssh -T 输出 Hi <user>!） */
+  sshIdentity: () => api<{ ok: boolean; user: string; message: string }>('/api/ssh-identity'),
   /** GitHub 地址自动走 SSH 的开关状态（全局 git 配置 url.insteadOf） */
   gitGithubSsh: () => api<{ enabled: boolean }>('/api/git-github-ssh'),
   /** git 身份（user.name / user.email 的有效值 + 作用域）：提交失败弹「设置身份」窗与 Git 信息弹窗回显用 */

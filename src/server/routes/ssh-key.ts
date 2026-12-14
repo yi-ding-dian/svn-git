@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import { sendJson, readBody, type Ctx } from '../http/response.js';
 import { loadConfig } from '../../config.js';
-import { generateSshKey, defaultSshKeyPath, testGithubSsh } from '../../ssh-keygen.js';
+import { generateSshKey, defaultSshKeyPath, testGithubSsh, githubSshIdentity } from '../../ssh-keygen.js';
 import { t } from '../../shared/i18n/index.js';
 
 /** 已存在的密钥：返回公钥文本（供「已存在 → 测试连接 → 设为应用私钥」流程使用） */
@@ -54,6 +54,13 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     const keyPath = requested && fs.existsSync(requested) ? requested : (loadConfig().git?.sshKeyPath ?? '');
     const r = testGithubSsh(keyPath);
     sendJson(res, 200, { ok: r.ok, message: r.message });
+    return true;
+  }
+
+  if (p === '/api/ssh-identity' && req.method === 'GET') {
+    // 当前配置私钥在 GitHub 上对应的账号（账户配置里显示，避免身份与仓库 owner 不一致时不明所以）
+    const cfg = loadConfig();
+    sendJson(res, 200, githubSshIdentity(cfg.git?.sshKeyPath ?? ''));
     return true;
   }
 
