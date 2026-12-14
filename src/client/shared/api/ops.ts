@@ -211,12 +211,18 @@ export const postOps = {
   /** 保存 SSH 私钥路径（空串 = 恢复系统默认）；useForTerminal = 同时写入 ~/.ssh/config */
   gitSshKeySave: (path: string, useForTerminal: boolean) =>
     api<VcsResult>('/api/git-ssh-key', json({ path, useForTerminal })),
-  /** 生成 SSH 密钥（ed25519）：只落盘并返回公钥，不修改应用配置；已存在时返回 existing + 公钥 */
-  sshKeyGenerate: () =>
-    api<{ ok: boolean; existing?: boolean; keyPath?: string; publicKey?: string; message?: string }>(
-      '/api/ssh-key-generate',
-      json({}),
-    ),
+  /** 生成 SSH 密钥（ed25519）：只落盘并返回公钥，不修改应用配置；已存在时返回 existing + 公钥。
+   *  regenerate=true（二次确认后）：服务端先备份旧密钥再重新生成，失败自动还原。 */
+  sshKeyGenerate: (regenerate = false) =>
+    api<{
+      ok: boolean;
+      existing?: boolean;
+      keyPath?: string;
+      publicKey?: string;
+      /** regenerate 时旧密钥的备份路径 */
+      backedUp?: string;
+      message?: string;
+    }>('/api/ssh-key-generate', json({ regenerate })),
   /** 测试 SSH 私钥能否登录 GitHub；keyPath 省略时用当前配置的私钥 */
   sshTest: (keyPath?: string) =>
     api<{ ok: boolean; message: string }>('/api/ssh-test', json(keyPath ? { keyPath } : {})),

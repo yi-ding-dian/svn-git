@@ -72,13 +72,60 @@ export interface SshKeyGenResult {
   keyPath?: string;
   /** 公钥文本（ssh-ed25519 AAAA... comment），供用户复制到 GitHub */
   publicKey?: string;
+  /** regenerate 时旧密钥的备份路径（私钥；公钥为同名的 .pub），供界面提示/手动恢复 */
+  backedUp?: string;
   code?: 'EXISTS' | 'NO_KEYGEN' | 'FAILED';
   error?: string;
 }
 
-export function generateSshKey(opts: { path?: string; comment?: string } = {}): SshKeyGenResult {
+/** 把已有密钥挪到带时间戳的备份名（私钥 + .pub）。用 rename：原子且保留权限。
+ *  返回备份路径；挪不动返回 null——调用方据此**放弃覆盖**，绝不能出现
+ *  「旧的挪走了、新的没生成」的状态。 */
+function backupExistingKey(keyPath: string): string | null {
+  // 本地时间（备份路径会显示在界面上，用 UTC 会和用户当前时间对不上）
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  let backup = `${keyPath}.bak-${stamp}`;
+  // 同一秒内重复点「重新生成」：追加序号，不覆盖上一次备份
+  for (let n = 2; fs.existsSync(backup) || fs.existsSync(`${backup}.pub`); n += 1) {
+    backup = `${keyPath}.bak-${stamp}-${n}`;
+  }
+  try {
+    fs.renameSync(keyPath, backup);
+  } catch {
+    return null;
+  }
+  try {
+    if (fs.existsSync(`${keyPath}.pub`)) fs.renameSync(`${keyPath}.pub`, `${backup}.pub`);
+  } catch {
+    /* 公钥没备份成功不影响私钥：重新生成会写入新的 .pub */
+  }
+  return backup;
+}
+
+/** 生成失败时把备份挪回原位（先清掉可能残留的半成品） */
+function restoreBackup(keyPath: string, backup: string): void {
+  for (const ext of ['', '.pub']) {
+    try {
+      fs.rmSync(`${keyPath}${ext}`, { force: true });
+    } catch {
+      /* 忽略 */
+    }
+    try {
+      if (fs.existsSync(`${backup}${ext}`)) fs.renameSync(`${backup}${ext}`, `${keyPath}${ext}`);
+    } catch {
+      /* 还原失败：备份仍在磁盘上，用户可手动恢复 */
+    }
+  }
+}
+
+/** 生成密钥。已存在时默认拒绝（EXISTS，保护正在使用的旧 key）；
+ *  regenerate=true 才备份并替换——旧公钥在 GitHub 上会立即失效。 */
+export function generateSshKey(opts: { path?: string; comment?: string; regenerate?: boolean } = {}): SshKeyGenResult {
   const keyPath = opts.path || defaultSshKeyPath();
-  if (fs.existsSync(keyPath)) return { ok: false, code: 'EXISTS', error: keyPath };
+  const exists = fs.existsSync(keyPath);
+  if (exists && !opts.regenerate) return { ok: false, code: 'EXISTS', error: keyPath };
   const keygen = findSshKeygen();
   if (!keygen) return { ok: false, code: 'NO_KEYGEN' };
   try {
@@ -91,12 +138,18 @@ export function generateSshKey(opts: { path?: string; comment?: string } = {}): 
   } catch (e) {
     return { ok: false, code: 'FAILED', error: (e as Error).message };
   }
+  // regenerate：先备份旧密钥；备份失败就放弃，不动旧 key
+  const backedUp = exists ? (backupExistingKey(keyPath) ?? undefined) : undefined;
+  if (exists && !backedUp) {
+    return { ok: false, code: 'FAILED', error: `backup failed: ${keyPath}` };
+  }
   const r = spawnSync(keygen, ['-t', 'ed25519', '-f', keyPath, '-N', '', '-C', opts.comment || 'svngit'], {
     encoding: 'utf8',
     windowsHide: true,
     timeout: 30_000,
   });
   if (r.status !== 0) {
+    if (backedUp) restoreBackup(keyPath, backedUp);
     if (r.error) return { ok: false, code: 'FAILED', error: r.error.message };
     return { ok: false, code: 'FAILED', error: (r.stderr || r.stdout || `exit ${r.status}`).trim() };
   }
@@ -109,9 +162,10 @@ export function generateSshKey(opts: { path?: string; comment?: string } = {}): 
   try {
     publicKey = fs.readFileSync(`${keyPath}.pub`, 'utf8').trim();
   } catch {
+    if (backedUp) restoreBackup(keyPath, backedUp);
     return { ok: false, code: 'FAILED', error: 'public key not found' };
   }
-  return { ok: true, keyPath, publicKey };
+  return { ok: true, keyPath, publicKey, backedUp };
 }
 
 /** 测试 GitHub SSH 认证：ssh -T git@github.com（成功时 GitHub 返回退出码 1 + "Hi xxx!"） */

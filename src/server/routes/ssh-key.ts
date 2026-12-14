@@ -23,7 +23,9 @@ export async function handle(ctx: Ctx): Promise<boolean> {
   if (p === '/api/ssh-key-generate' && req.method === 'POST') {
     // **不直接修改应用配置**：只生成密钥文件并返回公钥；前端测试连接成功后再存为应用私钥，
     // 避免新 key 还没加到 GitHub 就把原本能用的旧私钥覆盖掉。
-    const r = generateSshKey();
+    // regenerate=true（用户二次确认过的「重新生成」）：服务端先备份旧密钥再替换，失败自动还原。
+    const body = await readBody(req);
+    const r = generateSshKey({ regenerate: body.regenerate === true });
     if (!r.ok) {
       if (r.code === 'EXISTS') {
         const keyPath = r.error ?? defaultSshKeyPath();
@@ -43,7 +45,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       }
       return true;
     }
-    sendJson(res, 200, { ok: true, keyPath: r.keyPath, publicKey: r.publicKey });
+    sendJson(res, 200, { ok: true, keyPath: r.keyPath, publicKey: r.publicKey, backedUp: r.backedUp });
     return true;
   }
 

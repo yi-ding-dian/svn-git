@@ -19,6 +19,10 @@ export function SshKeyGenModal(props: {
   const [useForTerminal, setUseForTerminal] = useState(Boolean(props.terminalDefault));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  /** 「重新生成」二次确认条是否展开（会替换当前正在用的 key，必须用户明确点确认） */
+  const [confirming, setConfirming] = useState(false);
+  /** 重新生成后旧密钥的备份路径（服务端返回，生成失败时不会替换） */
+  const [backedUp, setBackedUp] = useState('');
   const [result, setResult] = useState<{
     keyPath?: string;
     publicKey?: string;
@@ -26,14 +30,18 @@ export function SshKeyGenModal(props: {
   } | null>(null);
   const [testMsg, setTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  /** 生成只落盘：**不修改应用私钥配置**，等测试连接成功后才设置（见 testConnection） */
-  const generate = () => {
+  /** 生成只落盘：**不修改应用私钥配置**，等测试连接成功后才设置（见 testConnection）。
+   *  regenerate=true 会替换默认位置上的旧密钥（服务端先备份）。 */
+  const generate = (regenerate = false) => {
     setErr('');
     setBusy(true);
+    setConfirming(false);
     void post
-      .sshKeyGenerate()
+      .sshKeyGenerate(regenerate)
       .then((r) => {
         setResult({ keyPath: r.keyPath, publicKey: r.publicKey, existing: r.existing });
+        setBackedUp(r.backedUp ?? '');
+        setTestMsg(null);
       })
       .catch((e: Error) => setErr(e.message))
       .finally(() => setBusy(false));
@@ -86,7 +94,7 @@ export function SshKeyGenModal(props: {
             <button className="mini" onClick={props.onClose} disabled={busy}>
               {t('common.cancel')}
             </button>
-            <button className="primary" onClick={generate} disabled={busy}>
+            <button className="primary" onClick={() => generate()} disabled={busy}>
               {busy ? t('repo.sshGen.generating') : t('repo.sshGen.generate')}
             </button>
           </>
@@ -137,14 +145,54 @@ export function SshKeyGenModal(props: {
             onFocus={(e) => e.currentTarget.select()}
             style={{ width: '100%', resize: 'vertical', wordBreak: 'break-all' }}
           />
-          <div className="row" style={{ gap: 8, marginTop: 8 }}>
+          <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
             <button className="mini primary" onClick={copyPublicKey}>
               {t('repo.sshGen.copy')}
             </button>
             <button className="mini" disabled={busy} onClick={testConnection}>
               {busy ? t('repo.sshGen.testing') : t('repo.sshGen.test')}
             </button>
+            <button className="mini" disabled={busy} onClick={() => setConfirming(true)}>
+              {t('repo.sshGen.regenerate')}
+            </button>
           </div>
+          {confirming ? (
+            <div
+              style={{
+                marginTop: 8,
+                border: '1px solid var(--warn)',
+                borderRadius: 6,
+                padding: '8px 10px',
+              }}
+            >
+              <div className="small" style={{ color: 'var(--warn)' }}>
+                {t('repo.sshGen.regenerateWarn')}
+              </div>
+              <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                <button
+                  className="mini"
+                  style={{ color: 'var(--err)' }}
+                  disabled={busy}
+                  onClick={() => generate(true)}
+                >
+                  {t('repo.sshGen.regenerateConfirm')}
+                </button>
+                <button className="mini" disabled={busy} onClick={() => setConfirming(false)}>
+                  {t('common.cancel')}
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {backedUp ? (
+            <div className="dim small" style={{ marginTop: 8, wordBreak: 'break-all' }}>
+              {t('repo.sshGen.backedUp', { path: backedUp })}
+            </div>
+          ) : null}
+          {err ? (
+            <div className="small" style={{ marginTop: 8, color: 'var(--err)', wordBreak: 'break-all' }}>
+              {err}
+            </div>
+          ) : null}
           <label className="row" style={{ gap: 6, marginTop: 8, cursor: 'pointer' }}>
             <input
               type="checkbox"
@@ -153,6 +201,11 @@ export function SshKeyGenModal(props: {
             />
             <span className="small">{t('repo.sshGen.terminal')}</span>
           </label>
+          {useForTerminal && (
+            <div className="dim small" style={{ marginTop: 4, color: 'var(--warn)' }}>
+              {t('repo.sshGen.terminalWarn')}
+            </div>
+          )}
           {testMsg ? (
             <div
               className="small"

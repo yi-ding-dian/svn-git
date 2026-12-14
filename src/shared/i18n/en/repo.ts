@@ -622,6 +622,11 @@ export const repo = {
   'repo.sshGen.testing': 'Testing…',
   'repo.sshGen.testOk': 'Connected — set as the app SSH private key: {msg}',
   'repo.sshGen.testFail': 'Connection failed: {msg} (added the public key to GitHub yet? add it, then test again)',
+  'repo.sshGen.regenerate': 'Regenerate…',
+  'repo.sshGen.regenerateConfirm': 'Regenerate anyway',
+  'repo.sshGen.regenerateWarn':
+    'The old key will be backed up and replaced: its public key stops working on GitHub immediately. Add the new public key there, or pushes/pulls will fail.',
+  'repo.sshGen.backedUp': 'Old key backed up to: {path}',
   'repo.sshGen.hint':
     'Next: add the public key to GitHub, then click “Test connection”. Once set, switch project remotes to SSH, or tick “Use SSH URLs for GitHub projects” when exporting a migration file.',
 
