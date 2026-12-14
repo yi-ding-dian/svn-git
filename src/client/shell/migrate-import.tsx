@@ -14,7 +14,7 @@ import type { GetRepoParams } from '../repo/repo-create.js';
 import type { PickDirRequest } from '../shared/modal-requests.js';
 import { joinPath } from '../shared/utils.js';
 import { useTasks } from '../shared/tasks.js';
-import { formatSize } from '../shared/format-size.js';
+import { findTaskByChan, TaskProgressBlock } from '../ui/task-progress.js';
 
 /** 解密错误 → 用户可读文案 */
 function explain(err: Error): string {
@@ -54,20 +54,45 @@ export function MigrateImportDialog(props: {
   } | null>(null);
   /** 缺失项目克隆到哪个目录（默认用户主目录，可改/可选） */
   const [cloneDir, setCloneDir] = useState(props.home ?? '');
-  /** 已发起克隆的缺失项目（防重复点；任务在后台跑） */
+  /** 已发起克隆的缺失项目（点击后立即禁用；任务状态以 tasks store 为准） */
   const [cloning, setCloning] = useState<Set<string>>(new Set());
-  /** 缺失项目当前克隆对应的后台任务 id（订阅 shared/tasks 显示行内实时进度） */
-  const [cloneTaskIds, setCloneTaskIds] = useState<Record<string, number>>({});
   const tasks = useTasks();
   /** 本机已有全局凭据：预览时提示「导入不会覆盖」 */
   const [localHasGlobal, setLocalHasGlobal] = useState(false);
+  /** 本机开启了「GitHub 地址自动走 SSH」：导入的 HTTPS 令牌不会生效 */
+  const [githubSsh, setGithubSsh] = useState(false);
+  /** 本机是否有可用 SSH 密钥（应用配置的私钥，或系统默认 ~/.ssh / ssh-agent） */
+  const [hasSshKey, setHasSshKey] = useState(false);
 
   useEffect(() => {
     get
       .gitAuth()
       .then((r) => setLocalHasGlobal(Boolean(r.username && r.hasPassword)))
       .catch(() => {});
+    get
+      .gitGithubSsh()
+      .then((r) => setGithubSsh(Boolean(r.enabled)))
+      .catch(() => {});
+    get
+      .gitSshKey()
+      .then((r) => setHasSshKey(Boolean(r.path || r.hasSystemKey)))
+      .catch(() => {});
   }, []);
+
+  /** 一键关闭全局 insteadOf（否则导入的 HTTPS 令牌会被改写走 SSH） */
+  const disableSshRewrite = () => {
+    void post
+      .gitGithubSshSave(false)
+      .then((r) => {
+        if (!r.ok) {
+          props.onToast(r.message || t('migrate.sshRewriteDisabled'), true);
+          return;
+        }
+        setGithubSsh(false);
+        props.onToast(t('migrate.sshRewriteDisabled'));
+      })
+      .catch((e: Error) => props.onToast((e as Error).message, true));
+  };
 
   const onPickFile = (f: File | undefined) => {
     if (!f) return;
@@ -125,6 +150,8 @@ export function MigrateImportDialog(props: {
     if (!item.url) return;
     const name = item.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || 'repo';
     const cred = payload?.credentials.git;
+    // SSH 地址不用 HTTPS 令牌（也不把令牌保存为该项目的专用凭据）
+    const isSsh = /^(git@|ssh:\/\/)/i.test(item.url);
     setCloning((prev) => new Set(prev).add(item.path));
     const onDone = () =>
       setCloning((prev) => {
@@ -138,34 +165,54 @@ export function MigrateImportDialog(props: {
         dir: cloneDir.trim() || props.home || '',
         name,
         url: item.url,
-        gitCred: cred ? { username: cred.username, password: cred.password, saveAs: 'project' } : undefined,
+        gitCred:
+          isSsh || !cred
+            ? undefined
+            : { username: cred.username, password: cred.password, saveAs: 'project' },
       },
       onDone,
     );
-    setCloneTaskIds((prev) => ({ ...prev, [item.path]: taskId }));
+    void taskId;
   };
 
   const sourceName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? p;
 
-  /** 行内克隆状态：运行中显示实时进度（阶段/百分比/大小/速度），结束显示结果 */
+  /** 本机开了「GitHub 自动走 SSH」的警告（预览与导入完成视图都要显示） */
+  const sshRewriteWarn =
+    githubSsh && payload?.credentials.git ? (
+      <div
+        style={{
+          marginBottom: 12,
+          padding: '8px 10px',
+          border: '1px solid var(--warn)',
+          borderRadius: 6,
+          background: 'rgba(212,167,50,.12)',
+        }}
+      >
+        <div className="small" style={{ color: 'var(--warn)' }}>
+          {t('migrate.sshRewriteWarn')}
+        </div>
+        <button className="mini" style={{ marginTop: 6 }} onClick={disableSshRewrite}>
+          {t('migrate.sshRewriteDisable')}
+        </button>
+      </div>
+    ) : null;
+
+  /** 行内克隆状态：运行中显示实时进度（阶段/百分比/大小/速度），结束显示结果。
+   *  按任务的目标路径（chan）匹配——认证失败后点「继续获取」会新建任务（新 id 但同一路径），
+   *  这样前台能自动接上新任务的进度，不需要用户再点一次克隆。 */
+  const taskFor = (path: string) => {
+    const target = joinPath(cloneDir.trim() || props.home || '', sourceName(path));
+    return findTaskByChan(tasks, target);
+  };
+
   const cloneStatus = (path: string): React.ReactNode => {
-    const id = cloneTaskIds[path];
-    const task = id ? tasks.find((x) => x.id === id) : undefined;
+    const task = taskFor(path);
     if (!task) return null;
     if (task.status === 'running') {
-      const p = task.progress;
-      const step = p?.steps?.length ? (p.steps[p.currentStep ?? 0] ?? '') : '';
-      const pct = p?.total ? Math.min(100, Math.round((p.bytes / p.total) * 100)) : null;
-      const parts = [
-        t('migrate.cloneRunning'),
-        step,
-        pct != null ? `${pct}%` : '',
-        p?.bytes ? formatSize(p.bytes) : '',
-        p?.speed ? `${formatSize(p.speed)}/s` : '',
-      ];
       return (
-        <div className="small" style={{ color: 'var(--accent)', marginTop: 2, wordBreak: 'break-all' }}>
-          {parts.filter(Boolean).join(' · ')}
+        <div style={{ marginTop: 4 }}>
+          <TaskProgressBlock task={task} runningLabel={t('migrate.cloneRunning')} />
         </div>
       );
     }
@@ -221,6 +268,7 @@ export function MigrateImportDialog(props: {
           <div className="small" style={{ marginBottom: 10 }}>
             {t('migrate.importDone', { n: done.n })}
           </div>
+          {sshRewriteWarn}
           {done.kept ? (
             <div className="dim small" style={{ marginBottom: 6 }}>
               {t('migrate.credentialsKept')}
@@ -235,10 +283,17 @@ export function MigrateImportDialog(props: {
               <b className="small" style={{ color: 'var(--warn, #b45309)' }}>
                 {t('migrate.missingTitle')}
               </b>
-              {/* 克隆会用迁移文件里的账号（克隆成功后存为该项目的专用凭据，不碰全局） */}
-              {payload?.credentials.git ? (
+              {/* 克隆会用迁移文件里的账号（克隆成功后存为该项目的专用凭据，不碰全局）；SSH 地址不用令牌 */}
+              {payload?.credentials.git &&
+              done.missing.some((m) => !/^(git@|ssh:\/\/)/i.test(m.url ?? '')) ? (
                 <div className="dim small" style={{ marginTop: 4 }}>
                   {t('migrate.cloneWithCred', { user: payload.credentials.git.username })}
+                </div>
+              ) : null}
+              {/* 有 SSH 地址项目但本机没配 SSH 私钥：先提醒，否则克隆必失败 */}
+              {done.missing.some((m) => /^(git@|ssh:\/\/)/i.test(m.url ?? '')) && !hasSshKey ? (
+                <div className="small" style={{ color: 'var(--warn)', marginTop: 4 }}>
+                  {t('migrate.sshKeyMissing')}
                 </div>
               ) : null}
               {/* 克隆位置：默认用户主目录，可手改或点「选择…」 */}
@@ -274,7 +329,11 @@ export function MigrateImportDialog(props: {
                   overflowY: 'auto',
                 }}
               >
-                {done.missing.map((item) => (
+                {done.missing.map((item) => {
+                  // 以任务状态为准：失败/完成即恢复按钮；任务还没出现在 store 的瞬间用点击标记兜底
+                  const task = taskFor(item.path);
+                  const running = task ? task.status === 'running' : cloning.has(item.path);
+                  return (
                   <div
                     key={item.path}
                     className="row"
@@ -307,14 +366,15 @@ export function MigrateImportDialog(props: {
                     {item.url ? (
                       <button
                         className="mini primary"
-                        disabled={cloning.has(item.path)}
+                        disabled={running}
                         onClick={() => doClone(item)}
                       >
-                        {cloning.has(item.path) ? t('migrate.cloneStarted') : t('migrate.clone')}
+                        {running ? t('migrate.cloneStarted') : t('migrate.clone')}
                       </button>
                     ) : null}
                   </div>
-                ))}
+                  );
+                })}
               </div>
               <div className="dim small" style={{ marginTop: 6 }}>
                 {t('migrate.cloneAutoOpen')}
@@ -330,6 +390,7 @@ export function MigrateImportDialog(props: {
           <div className="small dim" style={{ marginBottom: 12 }}>
             {t('migrate.importDesc')}
           </div>
+          {sshRewriteWarn}
 
           <input
             ref={fileRef}

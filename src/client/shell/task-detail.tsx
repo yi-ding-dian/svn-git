@@ -6,7 +6,7 @@ import React, { useEffect, useState } from 'react';
 import { ModalShell } from '../ui/modal-shell.js';
 import { get } from '../shared/api.js';
 import { useTasks, cancelTask, type TaskProgress as TaskProgressInfo } from '../shared/tasks.js';
-import { TaskProgress, formatDuration, formatClock } from './task-progress.js';
+import { TaskProgress, formatDuration, formatClock } from '../ui/task-progress-detail.js';
 import { CancelCheckoutConfirm } from '../repo/checkout-task.js';
 import { t } from '../../shared/i18n/index.js';
 

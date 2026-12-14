@@ -25,7 +25,7 @@ export function GitHubMyReposModal(props: {
   onClose: () => void;
   onToast: (m: string, err?: boolean) => void;
   /** 克隆参数 → 由调用方发起后台获取任务（弹窗随即关闭；进度/取消/通知都归顶栏） */
-  onStartGet: (p: GetRepoParams) => void;
+  onStartGet: (p: GetRepoParams) => number;
 }) {
   const [repos, setRepos] = useState<GitHubMyRepo[]>([]);
   const [hasMore, setHasMore] = useState(false);

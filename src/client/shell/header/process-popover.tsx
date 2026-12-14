@@ -7,7 +7,7 @@ import React, { useEffect, useState } from 'react';
 import { get } from '../../shared/api.js';
 import { t } from '../../../shared/i18n/index.js';
 import type { ProcessSnapshot, ProcessStat } from '../../../shared/process-stats.js';
-import { formatDuration } from '../task-progress.js';
+import { formatDuration } from '../../ui/task-progress-detail.js';
 
 const POLL_MS = 2000;
 /** 单个进程 CPU 达到这个水平（单核百分比）标红 */

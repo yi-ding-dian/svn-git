@@ -14,6 +14,8 @@ import { ResultLine } from '../ui/result-line.js';
 import { Tooltip } from '../ui/tooltip.js';
 import { joinPath, isImeComposing } from '../shared/utils.js';
 import { formatSize } from '../shared/format-size.js';
+import { useTasks, cancelTask } from '../shared/tasks.js';
+import { findTaskByChan, TaskProgressBlock } from '../ui/task-progress.js';
 import { t } from '../../shared/i18n/index.js';
 import { useGitHubCred, GitHubCredBox } from './github-cred.js';
 // ==================== 创建 / 克隆仓库 ====================
@@ -422,7 +424,7 @@ export function GetRepoDialog(props: {
   /** 点「获取」并通过二次确认：把参数交给调用方发起**后台任务**，本弹窗随即关闭。
    *  任务活在 shared/tasks 的 store 里（顶栏沙漏看进度/取消、完成自动打开、失败进铃铛），
    *  认证失败也由调用方弹认证框并重试——所以这里不再持有任何任务状态。 */
-  onStart: (p: GetRepoParams) => void;
+  onStart: (p: GetRepoParams) => number;
 }) {
   const [type, setType] = useState<'git' | 'svn'>('git');
   const [url, setUrl] = useState(props.initialUrl ?? '');
@@ -468,6 +470,13 @@ export function GetRepoDialog(props: {
     if (credMode !== 'other' || !credUser.trim() || !credToken) return undefined;
     return { username: credUser.trim(), password: credToken, saveAs };
   };
+
+  /** 获取任务与进度：确认获取后弹窗不关，切到进度视图（taskId 非空）；完成后宿主关闭并打开项目 */
+  const [taskId, setTaskId] = useState<number | null>(null);
+  const [taskTarget, setTaskTarget] = useState('');
+  const tasks = useTasks();
+  /** 按目标路径（chan）匹配任务：认证失败后重试会产生新任务，同样能接上进度 */
+  const task = taskId == null ? undefined : findTaskByChan(tasks, taskTarget);
 
   /** 浏览：以当前目录输入框为起点；路径不存在时提示，不打开浏览窗 */
   const openPicker = () => {
@@ -600,16 +609,16 @@ export function GetRepoDialog(props: {
     verifyThenConfirm(undefined, false, '', gitCredValue());
   };
 
-  /** 二次确认通过 → 把参数交给调用方发起后台任务，本弹窗立刻关闭。
-   *  **不再在弹窗里等**：进度/取消归顶栏沙漏，结果归顶部横幅 + 铃铛，认证失败由调用方引导重试
-   *  （弹窗一关，任务状态就没地方显示了——留在弹窗里等，用户关窗时又会以为"关了就该停"）。 */
+  /** 二次确认通过 → 发起后台任务并**留在弹窗内显示进度**（任务仍在 shared/tasks 里：
+   *  完成后宿主会关闭弹窗并打开项目；失败时留在本弹窗可返回修改/重试）。 */
   const startGet = () => {
     const cred = pending?.cred;
     const save = pending?.save;
     setPending(null);
     setMsg('');
     setMsgErr(false);
-    props.onStart({
+    setTaskTarget(joinPath(dir.trim(), name.trim()));
+    const id = props.onStart({
       type,
       dir: dir.trim(),
       name: name.trim(),
@@ -618,12 +627,74 @@ export function GetRepoDialog(props: {
       saveSvnCred: save,
       gitCred: pending?.gitCred,
     });
-    props.onClose();
+    setTaskId(id);
   };
 
   // 结果行只承载表单校验消息（任务的结果不在这儿显示——弹窗已经关了）
   const showMsg = msg;
   const showErr = msgErr;
+
+  // ── 进度视图：确认获取后留在本弹窗显示阶段/百分比/速度/已用时间 ──
+  if (taskId != null) {
+    const running = task?.status === 'running';
+    return (
+      <ModalShell
+        icon={<IconDownload size={16} />}
+        title={t('repo.get.progressTitle', { name: name.trim() })}
+        onClose={props.onClose}
+        width={540}
+        closeIcon
+        foot={
+          running || !task ? (
+            <>
+              {/* 关闭弹窗但任务继续跑（顶栏沙漏可看进度/取消） */}
+              <button onClick={props.onClose}>{t('repo.get.progressBg')}</button>
+              <button
+                className="danger"
+                onClick={() => {
+                  if (task) cancelTask(task.id);
+                }}
+              >
+                {t('repo.get.progressCancel')}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                className="mini"
+                onClick={() => {
+                  setTaskId(null);
+                  setTaskTarget('');
+                }}
+              >
+                {t('repo.get.progressBack')}
+              </button>
+              <button className="primary" onClick={props.onClose}>
+                {t('common.close')}
+              </button>
+            </>
+          )
+        }
+      >
+        <div className="dim small mono" style={{ marginBottom: 10, wordBreak: 'break-all' }}>
+          {url.trim()} → {taskTarget}
+        </div>
+        {running || !task ? (
+          <TaskProgressBlock task={task} runningLabel={t('repo.get.progressRunning')} />
+        ) : task.status === 'done' ? (
+          <div className="small" style={{ color: 'var(--ok)' }}>
+            {t('repo.get.progressDone')}
+            {task.message ? `：${task.message}` : ''}
+          </div>
+        ) : (
+          <div className="small" style={{ color: 'var(--err)', wordBreak: 'break-all' }}>
+            {t('repo.get.progressFailed')}
+            {task.message ? `：${task.message}` : task.status === 'cancelled' ? `：${t('repo.get.progressCancelled')}` : ''}
+          </div>
+        )}
+      </ModalShell>
+    );
+  }
 
   return (
     <ModalShell
@@ -742,7 +813,9 @@ export function GetRepoDialog(props: {
                   onChange={(e) => setCredUser(e.target.value)}
                 />
                 <input
-                  type="password"
+                  // Token 明文显示（用户定稿）
+                  type="text"
+                  className="mono"
                   placeholder={t('repo.get.authToken')}
                   value={credToken}
                   onChange={(e) => setCredToken(e.target.value)}

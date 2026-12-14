@@ -8,6 +8,7 @@ import { cmdOfRepo } from '../shared/cmd-preview.js';
 import { isImeComposing } from '../shared/utils.js';
 import { t } from '../../shared/i18n/index.js';
 import { SecureCleanModal } from './secure-clean.js';
+import { SshKeyGenModal } from '../ui/ssh-key-gen.js';
 import { TokenForm } from '../ui/token-form.js';
 
 // ==================== Git 信息与配置 ====================
@@ -39,6 +40,8 @@ export function GitInfoModal(props: {
   const [githubSshBusy, setGithubSshBusy] = useState(false);
   /** 安全清理弹窗（离职/交接前） */
   const [cleanOpen, setCleanOpen] = useState(false);
+  /** 生成 SSH 密钥弹窗 */
+  const [sshGenOpen, setSshGenOpen] = useState(false);
 
   const load = () => {
     get
@@ -225,6 +228,12 @@ export function GitInfoModal(props: {
                   {/* 保存中… / 保存 */}
                   <button className="mini primary" disabled={sshBusy} onClick={saveSshKey}>{sshBusy ? t('ops.gitInfo.saving') : t('common.save')}</button>
                 </div>
+                <div className="row" style={{ gap: 8, marginTop: 6, alignItems: 'center' }}>
+                  <button className="mini" onClick={() => setSshGenOpen(true)}>
+                    {t('repo.sshGen.open')}
+                  </button>
+                  <span className="dim small">{t('repo.sshGen.pathHint')}</span>
+                </div>
                 {/* 仅对 github.com 的 SSH 连接生效；可在项目根运行 gen-ssh-key.sh 生成项目内私钥 */}
                 <div className="dim small" style={{ marginTop: 6 }}>{t('ops.gitInfo.sshKeyHint')}</div>
                 <label className="row small" style={{ gap: 6, marginTop: 8, cursor: 'pointer' }}>
@@ -267,6 +276,24 @@ export function GitInfoModal(props: {
           onClose={() => setCleanOpen(false)}
           onDone={load}
           onToast={props.onToast}
+        />
+      )}
+      {sshGenOpen && (
+        <SshKeyGenModal
+          terminalDefault={sshTerminal}
+          onClose={() => setSshGenOpen(false)}
+          onToast={props.onToast}
+          onDone={() => {
+            // 刷新私钥回显（服务端已写入配置）并通知宿主
+            get
+              .gitSshKey()
+              .then((v) => {
+                setSshKey(v.path);
+                setSshTerminal(v.useForTerminal);
+              })
+              .catch(() => {});
+            props.onChanged?.();
+          }}
         />
       )}
     </div>

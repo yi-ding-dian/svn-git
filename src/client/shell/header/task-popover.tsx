@@ -3,7 +3,7 @@
  *  铃铛通知仍单独保留。 */
 import React, { useEffect, useState } from 'react';
 import { useTasks, cancelTask, removeTask, type BgTask } from '../../shared/tasks.js';
-import { TaskProgress, formatDuration, formatClock } from '../task-progress.js';
+import { TaskProgress, formatDuration, formatClock } from '../../ui/task-progress-detail.js';
 import { t } from '../../../shared/i18n/index.js';
 import { IconHourglassRun } from '../../ui/icons.js';
 
