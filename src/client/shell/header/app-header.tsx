@@ -15,7 +15,7 @@ import { type Modal } from '../modal-types.js';
 import { type View } from '../sidebar.js';
 import { useLang } from '../../shared/use-lang.js';
 import { t } from '../../../shared/i18n/index.js';
-import { IconServer, IconGitHub, IconHourglassRun, IconBell, IconOk, IconErr } from '../../ui/icons.js';
+import { IconServer, IconGitHub, IconHourglassRun, IconBell, IconOk, IconErr, IconGear, IconShare } from '../../ui/icons.js';
 import { GithubIdentityBadge } from './github-identity-badge.js';
 import { NetLight } from './net-light.js';
 import { SystemStats } from './system-stats.js';
@@ -314,14 +314,59 @@ export function AppHeader(props: {
     : [];
   const shownKeys = layout.shown.filter((k) => defs.some((d) => d.key === k));
   const hiddenSet = new Set(layout.hidden);
+  // font（字体设置）不再作为顶层可拖拽项：固定收进「设置」子菜单（key 仍保留在 TOOLS/布局里，
+  // 已被拖到工具栏 shown 时照常显示按钮）。其余工具项维持原有拖拽定制。
   const menuKeys = [
-    ...layout.hidden.filter((k) => defs.some((d) => d.key === k) && k !== 'exit'),
-    ...defs.map((d) => d.key).filter((k) => !shownKeys.includes(k) && !hiddenSet.has(k) && k !== 'exit'),
+    ...layout.hidden.filter((k) => defs.some((d) => d.key === k) && k !== 'exit' && k !== 'font'),
+    ...defs
+      .map((d) => d.key)
+      .filter((k) => !shownKeys.includes(k) && !hiddenSet.has(k) && k !== 'exit' && k !== 'font'),
   ];
   const defOf = (k: string) => TOOLS.find((d) => d.key === k);
 
   /** 我的 GitHub 仓库图标可见性：origin 指向 github.com 的 git 项目（与 TOOLS 的判定同源） */
   const githubRepo = parseGithub(repo?.url ?? '');
+
+  /** 字体设置：取 TOOLS 里的定义渲染成普通子菜单项（点击打开字体弹窗） */
+  const fontEntry = (() => {
+    const d = defOf('font');
+    if (!d) return null;
+    const b = d.render(ctx);
+    return {
+      icon: b.icon,
+      label: typeof b.label === 'string' ? b.label : t('shell.tool.font'),
+      title: b.title,
+      action: () => b.onClick(),
+    };
+  })();
+  /** 迁移与共享子菜单：导出/导入迁移文件 + 局域网共享配置（均仅本机可用） */
+  const migrateShareItems = shareLocal
+    ? [
+        ...migrateEntries({
+          closeMenu: () => setMoreMenu(null),
+          openExport: () => props.setModal({ type: 'migrate-export' }),
+          openImport: () => props.setModal({ type: 'migrate-import' }),
+        }),
+        shareConfigEntry({ closeMenu: () => setMoreMenu(null), openShare: () => props.setModal({ type: 'share' }) }),
+      ]
+    : [];
+  /** 设置子菜单：账户配置 / 项目 Git 凭据 / 字体设置 / 环境检测 / 恢复默认布局 */
+  const settingsItems = [
+    ...(shareLocal
+      ? [accountsEntry({ closeMenu: () => setMoreMenu(null), open: () => props.setModal({ type: 'accounts' }) })]
+      : []),
+    ...(ctx.repoType === 'git'
+      ? [
+          projectGitAuthEntry({
+            closeMenu: () => setMoreMenu(null),
+            open: () => props.setModal({ type: 'project-git-auth' }),
+          }),
+        ]
+      : []),
+    ...(fontEntry ? [fontEntry] : []),
+    environmentCheckEntry({ closeMenu: () => setMoreMenu(null), openEnvironment: () => props.setModal({ type: 'env' }) }),
+    resetLayoutEntry({ closeMenu: () => setMoreMenu(null), resetLayout, onToast: props.onToast }),
+  ];
 
   return (
     <div className="header" style={{ display: props.view === 'diff' ? 'none' : undefined }}>
@@ -517,36 +562,6 @@ export function AppHeader(props: {
                 },
               } as const;
             }),
-            // 局域网共享配置：仅本机显示（远程访问只读，且配置接口只允许本机调用）
-            ...(shareLocal
-              ? [shareConfigEntry({ closeMenu: () => setMoreMenu(null), openShare: () => props.setModal({ type: 'share' }) })]
-              : []),
-            // 工作台迁移：仅本机（导出接口会回传明文 token，远程一律拒绝）
-            ...(shareLocal
-              ? migrateEntries({
-                  closeMenu: () => setMoreMenu(null),
-                  openExport: () => props.setModal({ type: 'migrate-export' }),
-                  openImport: () => props.setModal({ type: 'migrate-import' }),
-                })
-              : []),
-            // 账户配置：全局 Git/SVN 凭据与 SSH 密钥，无项目也能用（仅本机）
-            ...(shareLocal
-              ? [
-                  accountsEntry({
-                    closeMenu: () => setMoreMenu(null),
-                    open: () => props.setModal({ type: 'accounts' }),
-                  }),
-                ]
-              : []),
-            // 项目 Git 凭据：仅 Git 项目（为当前项目单独指定账号/令牌）
-            ...(ctx.repoType === 'git'
-              ? [
-                  projectGitAuthEntry({
-                    closeMenu: () => setMoreMenu(null),
-                    open: () => props.setModal({ type: 'project-git-auth' }),
-                  }),
-                ]
-              : []),
             { sep: true } as const,
             // 系统应用菜单集成：固定项（分隔符上方，不参与拖拽定制；仅 AppImage 显示）
             ...(appMenuState.appImage
@@ -560,8 +575,26 @@ export function AppHeader(props: {
                 })]
               : []),
             separatorEntry({ closeMenu: () => setMoreMenu(null), newSeparatorId: newSepId, beginDrag, onToast: props.onToast }),
-            resetLayoutEntry({ closeMenu: () => setMoreMenu(null), resetLayout, onToast: props.onToast }),
-            environmentCheckEntry({ closeMenu: () => setMoreMenu(null), openEnvironment: () => props.setModal({ type: 'env' }) }),
+            // 迁移与共享：导出/导入迁移文件 + 局域网共享配置（均仅本机）
+            ...(migrateShareItems.length
+              ? [
+                  {
+                    icon: <IconShare size={14} />,
+                    label: t('shell.menu.migrateShare'),
+                    submenu: migrateShareItems,
+                  },
+                ]
+              : []),
+            // 设置：账户配置 / 项目 Git 凭据 / 字体设置 / 环境检测 / 恢复默认布局
+            ...(settingsItems.length
+              ? [
+                  {
+                    icon: <IconGear size={14} />,
+                    label: t('shell.menu.settings'),
+                    submenu: settingsItems,
+                  },
+                ]
+              : []),
             languageEntry({ lang, changeLang }),
             aboutEntry({ updateVersion, openAbout }),
           ]}

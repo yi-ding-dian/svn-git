@@ -200,6 +200,8 @@ export const shell = {
   'shell.toolbar.resetTitle': '重置工具栏布局（按钮重新按默认顺序显示）',
   'shell.toolbar.resetDone': '已恢复默认布局',
   'shell.toolbar.moreTitle': '更多操作（可把常用按钮拖入此菜单，或从这里拖回工具栏）',
+  'shell.menu.migrateShare': '迁移与共享',
+  'shell.menu.settings': '设置',
 
   // ---- 顶栏：系统应用菜单集成（AppImage 方式才有）----
   'shell.appMenu.install': '安装到系统应用菜单…',

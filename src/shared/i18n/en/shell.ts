@@ -198,6 +198,8 @@ export const shell = {
   'shell.toolbar.resetTitle': 'Reset the toolbar layout (buttons return to the default order)',
   'shell.toolbar.resetDone': 'Default layout restored',
   'shell.toolbar.moreTitle': 'More actions (drag buttons into this menu, or drag them back to the toolbar)',
+  'shell.menu.migrateShare': 'Migration & sharing',
+  'shell.menu.settings': 'Settings',
 
   // ---- 顶栏：系统应用菜单集成（AppImage 方式才有）----
   'shell.appMenu.install': 'Install to System App Menu…',
