@@ -146,12 +146,21 @@ export async function createGitRepo(p: GitCreateParams, res: http.ServerResponse
     /** 保存过凭据就**首次请求直接带上**（GIT_ASKPASS），省掉"先 401 失败、再带凭据重试"的往返；
      *  凭据本身错误时 git 会立即报认证失败，由下方 authError 引导用户换凭据。 */
     const askPass = gitCred?.username && gitCred?.password ? createAskPass(gitCred) : null;
+    /** 禁外部凭据弹窗：Windows 的 Git Credential Manager 在没配应用凭据时会弹登录窗（用户实报），
+     *  克隆这种后台操作不能弹系统 UI；禁用后立即返回认证失败，由前端引导配置令牌。 */
+    const noPromptEnv = {
+      GIT_TERMINAL_PROMPT: '0',
+      GCM_INTERACTIVE: 'never',
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'credential.helper',
+      GIT_CONFIG_VALUE_0: '',
+    };
     const runGit = (args: string[], extra?: { cwd?: string; env?: Record<string, string> }) =>
       run('git', args, {
         timeoutMs: CLONE_TIMEOUT_MS,
         signal: ac.signal,
         cwd: extra?.cwd,
-        env: askPass ? { ...extra?.env, GIT_ASKPASS: askPass.path } : extra?.env,
+        env: { ...noPromptEnv, ...(askPass ? { GIT_ASKPASS: askPass.path } : {}), ...extra?.env },
         onStderrLine,
       });
     /** 浅克隆走 init：它不像 clone 那样拒绝非空目录，必须自己拦 */

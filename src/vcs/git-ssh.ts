@@ -43,12 +43,19 @@ export function githubSshKeyArgument(repoRoot: string, origin: string): string {
   return ` -i "${keyPath.replace(/\\/g, '/').replace(/"/g, '')}"`;
 }
 
-/** git 传输环境：禁终端交互 + SSH 非交互，并附带私钥参数。
+/** git 传输环境：禁终端交互 + 禁凭据助手弹窗 + SSH 非交互，并附带私钥参数。
  *  GIT_TERMINAL_PROMPT=0：不让 git 卡在 “Username for …”（后台净检/无终端场景会一直挂着）；
+ *  GCM_INTERACTIVE=never + credential.helper 置空：Windows 的 Git Credential Manager 在
+ *  HTTPS 私有仓库、本机没有凭据时会弹系统登录窗（用户实报）；应用有自己的凭据管理与认证引导，
+ *  这里直接禁用，让 git 立即失败、交给界面提示配置令牌。
  *  BatchMode：SSH 不交互（不卡主机指纹/密码），认证失败快速返回。 */
 export function buildGitSshEnvironment(keyArgument: string, extra?: Record<string, string>): Record<string, string> {
   return {
     GIT_TERMINAL_PROMPT: '0',
+    GCM_INTERACTIVE: 'never',
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'credential.helper',
+    GIT_CONFIG_VALUE_0: '',
     // ConnectTimeout：网络不通时 15s 失败，而不是卡到 10 分钟的推送超时；
     // ServerAlive*：连接建立后若对端无响应，约 60s 内断开（弱网/断流场景）
     GIT_SSH_COMMAND: `ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4${keyArgument}`,
