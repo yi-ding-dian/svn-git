@@ -7,10 +7,11 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { ModalShell } from '../ui/modal-shell.js';
+import { GitHubAvatar } from '../ui/github-avatar.js';
 import { get, type GitHubMyRepo } from '../shared/api.js';
 import { openExternalUrl } from '../shared/open-external.js';
 import { ContextMenu } from '../ui/context-menu.js';
-import { IconGitHub, IconLock, IconUnlock, IconStar, IconClock, IconExternal, IconCopy, IconDownload } from '../ui/icons.js';
+import { IconLock, IconUnlock, IconStar, IconClock, IconExternal, IconCopy, IconDownload } from '../ui/icons.js';
 import { Tooltip } from '../ui/tooltip.js';
 import { GetRepoDialog, type GetRepoParams } from './repo-create.js';
 import { relTime } from './github-repo.js';
@@ -92,7 +93,14 @@ export function GitHubMyReposModal(props: {
   const doClone = (repo: GitHubMyRepo) => setClone(repo);
 
   return (
-    <ModalShell icon={<IconGitHub size={16} />} title={t('repo.githubMyRepos.title')} width={620} onClose={props.onClose} closeIcon hideFoot>
+    <ModalShell
+      icon={<GitHubAvatar url={repos[0]?.avatarUrl} size={18} title={repos[0]?.fullName.split('/')[0]} />}
+      title={t('repo.githubMyRepos.title')}
+      width={620}
+      onClose={props.onClose}
+      closeIcon
+      hideFoot
+    >
       {/* 工具行：搜索 + 数量；数量反映**当前筛选结果**，够用且不会和搜索框打架 */}
       <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 8 }}>
         <input type="text" style={{ flex: 1, fontSize: 12 }} placeholder={t('repo.githubMyRepos.search')} value={q} onChange={(e) => setQ(e.target.value)} />

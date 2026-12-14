@@ -25,6 +25,10 @@ export interface GitHubRepoResult {
     archived: boolean;
     private: boolean;
     htmlUrl: string;
+    /** 仓库 owner 登录名 */
+    ownerLogin?: string;
+    /** 仓库 owner 头像 URL（加载失败前端回退默认头像） */
+    ownerAvatarUrl?: string;
   };
 }
 
@@ -55,6 +59,8 @@ export interface GitHubIdentityResult {
   fullName?: string;
   /** 凭据对应的 GitHub 登录名（ok 时有值） */
   login?: string;
+  /** 当前登录账号头像 URL（加载失败前端回退默认头像） */
+  avatarUrl?: string;
   /** 本人账号下的仓库（login === owner） */
   isOwn?: boolean;
   /** 有无推送（写）权限；null = GitHub 未返回 permissions */
@@ -81,6 +87,8 @@ export interface GitHubMyRepo {
   cloneUrl: string;
   htmlUrl: string;
   defaultBranch: string;
+  /** 仓库 owner 头像 URL（加载失败前端回退默认头像） */
+  avatarUrl?: string;
   /** 最近项目里已有本地副本时的本地路径；空 = 本地没有 */
   localPath: string;
 }
@@ -347,6 +355,9 @@ export const getRepo = {
   /** GitHub 身份（顶栏徽标；只读）：进 GitHub 项目自动查一次，服务端带 30 分钟缓存。
    *  没配凭据时服务端直接返回 hasAuth=false 且**不发请求**。 */
   githubIdentity: () => api<GitHubIdentityResult>('/api/github-identity'),
+  /** 当前全局 Git 凭据对应的 GitHub 账号（账户配置显示头像与登录名；没配凭据 hasAuth=false） */
+  githubUser: () =>
+    api<{ ok: boolean; hasAuth?: boolean; login?: string; avatarUrl?: string }>('/api/github-user'),
   /** 我的 GitHub 仓库列表（顶栏 GitHub 图标；服务端**不缓存**，每次打开现拉）。page 从 1 起。 */
   githubMyRepos: (page = 1) => api<GitHubMyReposResult>(`/api/github-my-repos?page=${page}`),
   /** 传输进度（任务面板每秒轮询；ok=false = 没在跑，或这种操作没有进度信息——如 SVN 检出/更新）。

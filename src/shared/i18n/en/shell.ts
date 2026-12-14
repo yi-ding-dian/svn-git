@@ -509,6 +509,7 @@ export const shell = {
   'shell.accounts.sshIdentity': 'Current SSH identity for github.com: {user}',
   'shell.accounts.sshNoIdentity': 'github.com not authenticated (no usable SSH key)',
   'shell.accounts.sshChecking': 'Detecting SSH identity…',
+  'shell.accounts.githubAccount': 'GitHub account: {login}',
   'shell.accounts.svnSection': 'SVN',
   'shell.accounts.svnUser': 'Username',
   'shell.accounts.svnPassword': 'Password',

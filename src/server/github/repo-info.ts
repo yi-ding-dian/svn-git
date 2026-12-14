@@ -35,6 +35,10 @@ export interface GitHubMeta {
   archived: boolean;
   private: boolean;
   htmlUrl: string;
+  /** 仓库 owner 登录名（取自 /repos 的 owner.login） */
+  ownerLogin: string;
+  /** 仓库 owner 头像 URL（/repos 的 owner.avatar_url；前端加载失败回退默认头像） */
+  ownerAvatarUrl: string;
 }
 
 export interface GitHubResult {
@@ -127,6 +131,7 @@ export async function getRepoInfo(
     ]);
     const m = metaRaw as Record<string, unknown>;
     const license = (m.license as Record<string, unknown> | null)?.spdx_id;
+    const owner = (m.owner ?? {}) as Record<string, unknown>;
     data = {
       ok: true,
       source: 'api',
@@ -147,6 +152,8 @@ export async function getRepoInfo(
         archived: m.archived === true,
         private: m.private === true,
         htmlUrl: String(m.html_url ?? `https://github.com/${key}`),
+        ownerLogin: String(owner.login ?? github.owner),
+        ownerAvatarUrl: String(owner.avatar_url ?? ''),
       },
       languages: (langsRaw ?? {}) as Record<string, number>,
     };

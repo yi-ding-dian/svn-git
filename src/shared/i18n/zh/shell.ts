@@ -518,6 +518,7 @@ export const shell = {
   'shell.accounts.sshIdentity': 'github.com 当前 SSH 身份：{user}',
   'shell.accounts.sshNoIdentity': 'github.com 尚未认证（没有可用 SSH key）',
   'shell.accounts.sshChecking': '正在检测 SSH 身份…',
+  'shell.accounts.githubAccount': 'GitHub 账号：{login}',
   'shell.accounts.svnSection': 'SVN',
   'shell.accounts.svnUser': '用户名',
   'shell.accounts.svnPassword': '密码',

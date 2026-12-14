@@ -6,9 +6,10 @@
 
 import React, { useEffect, useState } from 'react';
 import { ModalShell } from '../ui/modal-shell.js';
+import { GitHubAvatar } from '../ui/github-avatar.js';
 import { get, type GitHubRepoResult, type GitHubIdentityResult } from '../shared/api.js';
 import { openExternalUrl } from '../shared/open-external.js';
-import { IconGitHub, IconStar, IconClock, IconEye, IconRefresh, IconExternal, IconTrash } from '../ui/icons.js';
+import { IconStar, IconClock, IconEye, IconRefresh, IconExternal, IconTrash } from '../ui/icons.js';
 import { t } from '../../shared/i18n/index.js';
 
 /** GitHub 官方语言配色（常见子集）；未收录的语言按兜底色板轮转（顺序稳定） */
@@ -121,7 +122,7 @@ export function GitHubRepoModal(props: { onClose: () => void; onDelete: () => vo
 
   return (
     <ModalShell
-      icon={<IconGitHub size={16} />}
+      icon={<GitHubAvatar url={identity?.avatarUrl} size={16} />}
       title={t('repo.github.title')}
       width={560}
       onClose={props.onClose}
@@ -175,6 +176,7 @@ export function GitHubRepoModal(props: { onClose: () => void; onDelete: () => vo
           {meta && (
             <>
               <div className="row" style={{ alignItems: 'center', gap: 8 }}>
+                <GitHubAvatar url={meta.ownerAvatarUrl} size={24} title={meta.ownerLogin} />
                 <span className="mono" style={{ fontWeight: 600 }}>{meta.fullName}</span>
                 {meta.archived && (
                   <span className="dim small" style={{ border: '1px solid var(--border)', borderRadius: 4, padding: '1px 6px' }}>

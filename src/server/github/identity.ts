@@ -3,7 +3,8 @@
  *    推送失败后判定「无写权限」用（纯读，必须实时，前端据此决定是否引导 Fork）。
  *  - GET /api/github-identity：顶栏「GitHub 身份」徽标（自己的仓库 / 协作者 / 只读 / 无法访问）。
  *    与 permissions 数据同源但**刻意分成两条路由**：本条是常驻显示，**带 30 分钟缓存**。
- *  - GET /api/github-my-repos：本人名下（含私有）仓库列表，供"选中即克隆"；**不缓存**。 */
+ *  - GET /api/github-my-repos：本人名下（含私有）仓库列表，供"选中即克隆"；**不缓存**。
+ *  - GET /api/github-user：当前全局凭据对应的 GitHub 账号（登录名 + 头像，账户配置显示用）。 */
 import { gitAuthFor, loadConfig } from '../../config.js';
 import { parseGithub } from '../../shared/github.js';
 import { t } from '../../shared/i18n/index.js';
@@ -32,6 +33,8 @@ export interface GitHubIdentityResult {
   fullName?: string;
   /** 凭据对应的 GitHub 登录名（ok 时有值） */
   login?: string;
+  /** 当前登录账号头像 URL（/user 的 avatar_url；前端加载失败回退默认头像） */
+  avatarUrl?: string;
   /** 本人账号下的仓库（login === owner） */
   isOwn?: boolean;
   /** 有无推送（写）权限；null = GitHub 未返回 permissions */
@@ -134,6 +137,7 @@ export async function getIdentity(ctx: GithubContext & { signal: AbortSignal }):
     ...base,
     hasAuth: true,
     login,
+    avatarUrl: String((me.data as Record<string, unknown>).avatar_url ?? ''),
     isOwn: login !== '' && login.toLowerCase() === github.owner.toLowerCase(),
     canPush: typeof perms?.push === 'boolean' ? perms.push : null,
     private: rj.private === true,
@@ -196,6 +200,8 @@ export async function getMyRepos(ctx: { page: number; signal: AbortSignal }): Pr
         cloneUrl: String(r.clone_url ?? '') || `https://github.com/${fullName}.git`,
         htmlUrl: String(r.html_url ?? '') || `https://github.com/${fullName}`,
         defaultBranch: String(r.default_branch ?? ''),
+        /** 仓库 owner 头像 URL（列表里都是本人账号头像；加载失败前端回退默认头像） */
+        avatarUrl: String(((r.owner as Record<string, unknown> | undefined)?.avatar_url) ?? ''),
         /** 最近项目里已有本地副本时的本地路径；空 = 本地没有 */
         localPath: localPaths.get(fullName.toLowerCase()) ?? '',
       };
@@ -205,4 +211,20 @@ export async function getMyRepos(ctx: { page: number; signal: AbortSignal }): Pr
     const err = (e as Error).name === 'AbortError' ? t('srv.githubTimeout', { sec: FETCH_TIMEOUT_MS / 1000 }) : (e as Error).message;
     return { status: 200, body: { ok: false, hasAuth: true, message: t('srv.githubMyReposFailed', { msg: err }) } };
   }
+}
+
+/** 当前全局 Git 凭据对应的 GitHub 账号（GET /api/github-user）：账户配置里显示头像与登录名。
+ *  没配 Token 直接返回 hasAuth=false（不发请求）；查询失败（断网/Token 无效）静默返回 ok=false。 */
+export async function getCurrentUser(ctx: { signal: AbortSignal }): Promise<
+  ServiceResult<{ ok: boolean; hasAuth: boolean; login?: string; avatarUrl?: string }>
+> {
+  const token = loadConfig().git?.password ?? '';
+  if (!token) return { status: 200, body: { ok: false, hasAuth: false } };
+  const me = await githubFetchOutcome('/user', ctx.signal, token);
+  if (!me.ok) return { status: 200, body: { ok: false, hasAuth: true } };
+  const d = me.data as Record<string, unknown>;
+  return {
+    status: 200,
+    body: { ok: true, hasAuth: true, login: String(d.login ?? ''), avatarUrl: String(d.avatar_url ?? '') },
+  };
 }

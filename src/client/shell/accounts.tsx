@@ -9,6 +9,7 @@ import React, { useEffect, useState } from 'react';
 import { ModalShell } from '../ui/modal-shell.js';
 import { FormRow } from '../ui/ui.js';
 import { TokenForm } from '../ui/token-form.js';
+import { GitHubAvatar } from '../ui/github-avatar.js';
 import { SshKeyGenModal } from '../ui/ssh-key-gen.js';
 import { get, post } from '../shared/api.js';
 import { t } from '../../shared/i18n/index.js';
@@ -41,6 +42,15 @@ export function AccountsModal(props: {
       .catch(() => setSshIdentity({ checking: false, ok: false, user: '' }));
   };
 
+  /** 当前全局 GitHub 账号（头像 + 登录名）：没配 Token 或查询失败为 null，不显示 */
+  const [githubUser, setGithubUser] = useState<{ login: string; avatarUrl: string } | null>(null);
+  const loadGithubUser = () => {
+    void get
+      .githubUser()
+      .then((r) => setGithubUser(r.ok ? { login: r.login ?? '', avatarUrl: r.avatarUrl ?? '' } : null))
+      .catch(() => setGithubUser(null));
+  };
+
   const loadSvn = () => {
     void get
       .config()
@@ -64,6 +74,7 @@ export function AccountsModal(props: {
     loadSvn();
     loadSsh();
     loadIdentity();
+    loadGithubUser();
   }, []);
 
   const saveSvn = () => {
@@ -120,8 +131,14 @@ export function AccountsModal(props: {
     >
       {/* Git / GitHub */}
       <h4 style={{ margin: '0 0 6px' }}>{t('shell.accounts.gitSection')}</h4>
+      {githubUser ? (
+        <div className="row" style={{ gap: 6, alignItems: 'center', marginBottom: 8 }}>
+          <GitHubAvatar url={githubUser.avatarUrl} size={22} title={githubUser.login} />
+          <span className="small">{t('shell.accounts.githubAccount', { login: githubUser.login })}</span>
+        </div>
+      ) : null}
       <FormRow label={t('ops.gitInfo.authLabel')}>
-        <TokenForm onToast={props.onToast} />
+        <TokenForm onToast={props.onToast} onSaved={loadGithubUser} />
       </FormRow>
       <div className="dim small" style={{ marginBottom: 14 }}>
         {t('shell.accounts.gitHint')}

@@ -10,6 +10,7 @@
  *  - GET  /api/github-permissions       仓库访问权限（Fork 引导用，实时）
  *  - GET  /api/github-identity          顶栏身份徽标（带缓存）
  *  - GET  /api/github-my-repos          本人仓库列表（不缓存）
+ *  - GET  /api/github-user              当前全局凭据对应的 GitHub 账号（头像/登录名）
  *  - POST /api/github-fork              Fork 到自己账号 */
 import type http from 'node:http';
 import { sendJson, readBody, type Ctx } from '../../http/response.js';
@@ -18,7 +19,7 @@ import { FETCH_TIMEOUT_MS, GITHUB_WRITE_TIMEOUT_MS, type ServiceResult } from '.
 import { getRepoInfo } from '../../github/repo-info.js';
 import { getReleases, previewReleaseCleanup, cleanupReleaseAssets } from '../../github/releases.js';
 import { createRepo, deleteRepo, forkRepo } from '../../github/lifecycle.js';
-import { getPermissions, getIdentity, getMyRepos } from '../../github/identity.js';
+import { getPermissions, getIdentity, getMyRepos, getCurrentUser } from '../../github/identity.js';
 
 /** 发送服务层结果；前端已断开时静默丢弃（与原实现各端点的守卫一致）。 */
 function sendResult(res: http.ServerResponse, result: ServiceResult): void {
@@ -140,6 +141,12 @@ export async function handle(ctx: Ctx): Promise<boolean> {
   if (p === '/api/github-my-repos' && req.method === 'GET') {
     const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1);
     const result = await withClientAbort(res, FETCH_TIMEOUT_MS, (signal) => getMyRepos({ page, signal }));
+    sendResult(res, result);
+    return true;
+  }
+
+  if (p === '/api/github-user' && req.method === 'GET') {
+    const result = await withClientAbort(res, FETCH_TIMEOUT_MS, (signal) => getCurrentUser({ signal }));
     sendResult(res, result);
     return true;
   }

@@ -15,7 +15,8 @@ import { type Modal } from '../modal-types.js';
 import { type View } from '../sidebar.js';
 import { useLang } from '../../shared/use-lang.js';
 import { t } from '../../../shared/i18n/index.js';
-import { IconServer, IconGitHub, IconHourglassRun, IconBell, IconOk, IconErr, IconGear, IconShare } from '../../ui/icons.js';
+import { IconServer, IconHourglassRun, IconBell, IconOk, IconErr, IconGear, IconShare } from '../../ui/icons.js';
+import { GitHubAvatar } from '../../ui/github-avatar.js';
 import { GithubIdentityBadge } from './github-identity-badge.js';
 import { NetLight } from './net-light.js';
 import { SystemStats } from './system-stats.js';
@@ -326,6 +327,27 @@ export function AppHeader(props: {
 
   /** 我的 GitHub 仓库图标可见性：origin 指向 github.com 的 git 项目（与 TOOLS 的判定同源） */
   const githubRepo = parseGithub(repo?.url ?? '');
+  /** 顶栏 GitHub 入口图标显示当前账号头像（取当前仓库凭据对应的 GitHub 用户；服务端有 30 分钟缓存） */
+  const [githubAvatar, setGithubAvatar] = useState('');
+  const githubRepoKey = githubRepo ? `${githubRepo.owner}/${githubRepo.repo}`.toLowerCase() : '';
+  useEffect(() => {
+    if (repo?.type !== 'git' || !githubRepoKey) {
+      setGithubAvatar('');
+      return;
+    }
+    let cancelled = false;
+    get
+      .githubIdentity()
+      .then((r) => {
+        if (!cancelled && r.ok) setGithubAvatar(r.avatarUrl ?? '');
+      })
+      .catch(() => {
+        /* 查不到：显示默认头像 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [repo?.type, githubRepoKey]);
 
   /** 字体设置：取 TOOLS 里的定义渲染成普通子菜单项（点击打开字体弹窗） */
   const fontEntry = (() => {
@@ -404,7 +426,7 @@ export function AppHeader(props: {
       {repo?.type === 'git' && githubRepo && (
         <Tooltip content={t('repo.githubMyRepos.entryTip')}>
           <button className="header-icon-btn" onClick={() => props.setModal({ type: 'github-my-repos' })}>
-            <IconGitHub size={14} />
+            <GitHubAvatar url={githubAvatar} size={18} />
           </button>
         </Tooltip>
       )}
