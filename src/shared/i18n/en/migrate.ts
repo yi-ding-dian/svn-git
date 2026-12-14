@@ -62,4 +62,12 @@ export const migrate = {
   'migrate.cloneRunning': 'Cloning',
   'migrate.cloneDoneShort': 'Clone complete',
   'migrate.cloneFailedShort': 'Clone failed',
+  'migrate.sshRewriteWarn':
+    'This computer has “GitHub over SSH” enabled: imported HTTPS tokens will be rewritten to SSH and will not work.',
+  'migrate.sshRewriteDisable': 'Disable auto SSH',
+  'migrate.useSsh': 'Use SSH URLs for GitHub projects',
+  'migrate.useSshHint': 'Recommended when the new computer has an SSH key: clones go over SSH instead of HTTPS',
+  'migrate.sshKeyMissing':
+    'Project URLs are SSH but no SSH private key is configured on this computer: generate/configure one in “Git info & config”, or cloning will fail.',
+  'migrate.sshRewriteDisabled': 'Auto SSH disabled',
 } as const;

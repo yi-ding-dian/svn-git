@@ -64,4 +64,11 @@ export const migrate = {
   'migrate.cloneRunning': '克隆中',
   'migrate.cloneDoneShort': '克隆完成',
   'migrate.cloneFailedShort': '克隆失败',
+  'migrate.sshRewriteDisabled': '已关闭自动走 SSH',
+  'migrate.sshRewriteWarn': '本机开启了「GitHub 地址自动走 SSH」：导入的 HTTPS 令牌会被改写成 SSH，不会生效。',
+  'migrate.sshRewriteDisable': '关闭自动走 SSH',
+  'migrate.useSsh': 'GitHub 项目地址改用 SSH 形式',
+  'migrate.useSshHint': '新电脑已配置 SSH 密钥时推荐：克隆走 SSH，避开 HTTPS 大流量被卡',
+  'migrate.sshKeyMissing':
+    '项目地址是 SSH，但本机未配置 SSH 私钥：请先在「Git 信息与配置」里生成/配置密钥，否则克隆会失败。',
 } as const;

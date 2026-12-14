@@ -42,6 +42,9 @@ const LOCAL_ONLY_PATHS = new Set([
   // 工作台迁移：导出会把 token 明文回传给前端（前端再用口令加密），导入会写凭据
   '/api/migrate-export',
   '/api/migrate-import',
+  // SSH 密钥生成/测试：写本机私钥与 ssh 配置，仅本机
+  '/api/ssh-key-generate',
+  '/api/ssh-test',
 ]);
 const LOCAL_ONLY_PREFIXES = ['/api/local-build'];
 

@@ -52,4 +52,7 @@ export const ui = {
   'ui.dirTree.emptyChild': '（空目录）',
   'ui.dirTree.expand': '展开',
   'ui.dirTree.collapse': '收起',
+  // 任务进度（获取仓库 / 迁移导入共用）
+  'ui.task.preparing': '正在准备…',
+  'ui.task.elapsed': '已用 {time}',
 } as const;

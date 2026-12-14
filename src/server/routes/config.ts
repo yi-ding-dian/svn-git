@@ -6,6 +6,7 @@ import { vcsOf } from '../repo-context.js';
 import { MSG_UNSUPPORTED_OP } from '../errors.js';
 import { loadConfig, saveConfig, getProjectGitAuth, setProjectGitAuth } from '../../config.js';
 import { syncTerminalSshConfig } from '../../ssh-config.js';
+import { hasSystemSshKey } from '../../ssh-keygen.js';
 import { getGithubInsteadOf, setGithubInsteadOf } from '../../git-config.js';
 import { secureClean } from '../../secure-clean.js';
 import fs from 'node:fs';
@@ -75,8 +76,13 @@ export async function handle(ctx: Ctx): Promise<boolean> {
   }
   if (p === '/api/git-ssh-key' && req.method === 'GET') {
     // SSH 私钥路径 + 是否同时用于终端 git（不进凭据弹窗：它是本机文件路径，不是账号密码）
+    // hasSystemKey：系统默认 ~/.ssh 或 ssh-agent 里有可用 key（迁移导入页判断「SSH 地址有没有 key」用）
     const cfg = loadConfig();
-    sendJson(res, 200, { path: cfg.git?.sshKeyPath ?? '', useForTerminal: Boolean(cfg.git?.sshUseForTerminal) });
+    sendJson(res, 200, {
+      path: cfg.git?.sshKeyPath ?? '',
+      useForTerminal: Boolean(cfg.git?.sshUseForTerminal),
+      hasSystemKey: hasSystemSshKey(),
+    });
     return true;
   }
   if (p === '/api/git-ssh-key' && req.method === 'POST') {

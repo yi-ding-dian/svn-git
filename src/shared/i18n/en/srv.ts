@@ -218,7 +218,7 @@ export const srv = {
   'srv.netAuthFailAccount': 'Reachable (authentication failed; check your account)',
   'srv.connectFailed': 'Connection failed',
   // Pre-fetch credential check failed: wrong credentials or no access (leads to the auth dialog)
-  'srv.verifyAuthFailed': 'Authentication failed: wrong username/password, or this account has no access to the repository',
+  'srv.verifyAuthFailed': 'Wrong username/password, or this account has no access to the repository',
   // Pre-fetch check could not reach the URL / server error (an auth dialog would not help)
   'srv.verifyConnectFailed': 'Connection failed: check the repository URL and your network',
   'srv.noRepoUrl': 'Repository URL not configured',
@@ -290,4 +290,9 @@ export const srv = {
   'srv.projectGitAuthSaved': 'Project Git credentials saved',
   'srv.projectGitAuthCleared': 'Reverted to global credentials',
   'srv.projectGitAuthNeedPassword': 'A token is required for the first setup',
+  'srv.sshKeyExists': 'Key file already exists: {path} (delete it first to regenerate)',
+  'srv.sshKeyNoKeygen': 'ssh-keygen not found (install Git for Windows or openssh-client first)',
+  'srv.sshKeyGenFailed': 'Failed to generate SSH key: {msg}',
+  'srv.sshKeyGenerated': 'SSH key generated',
+  'srv.sshKeyGeneratedTermFailed': 'SSH key generated, but updating the terminal SSH config failed: {msg}',
 };

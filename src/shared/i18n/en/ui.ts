@@ -52,4 +52,7 @@ export const ui = {
   'ui.dirTree.emptyChild': '(empty folder)',
   'ui.dirTree.expand': 'Expand',
   'ui.dirTree.collapse': 'Collapse',
+  // Task progress (get repository / migration import)
+  'ui.task.preparing': 'Preparing…',
+  'ui.task.elapsed': 'Elapsed {time}',
 };

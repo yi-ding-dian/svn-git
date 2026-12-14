@@ -1,0 +1,165 @@
+/** 生成 GitHub 用 SSH 密钥（ed25519）：保存到 ~/.config/svngit/ssh/id_ed25519。
+ *
+ *  调用系统 ssh-keygen（Windows 上 Git for Windows 自带 ssh-keygen.exe，可能在 usr\bin 不在 PATH）。
+ *  不覆盖已有密钥；私钥内容不返回给前端（只返回公钥文本供复制）。
+ */
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export function sshKeyDir(): string {
+  return path.join(os.homedir(), '.config', 'svngit', 'ssh');
+}
+
+export function defaultSshKeyPath(): string {
+  return path.join(sshKeyDir(), 'id_ed25519');
+}
+
+/** 在 PATH 里找可执行文件（Windows 用 where） */
+function whichInPath(name: string): string | null {
+  try {
+    const r = spawnSync(process.platform === 'win32' ? 'where' : 'which', [name], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 5_000,
+    });
+    const first = (r.stdout ?? '')
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .find(Boolean);
+    if (r.status === 0 && first && fs.existsSync(first)) return first;
+  } catch {
+    /* 忽略 */
+  }
+  return null;
+}
+
+/** 找 ssh-keygen：PATH 优先；Windows 再找 Git for Windows 安装目录 */
+export function findSshKeygen(): string | null {
+  const inPath = whichInPath('ssh-keygen');
+  if (inPath) return inPath;
+  if (process.platform === 'win32') {
+    for (const p of [
+      'C:\\Program Files\\Git\\usr\\bin\\ssh-keygen.exe',
+      'C:\\Program Files (x86)\\Git\\usr\\bin\\ssh-keygen.exe',
+    ]) {
+      if (fs.existsSync(p)) return p;
+    }
+  }
+  return null;
+}
+
+/** 找 ssh（测试连接用）：与 ssh-keygen 同目录优先，其次 PATH */
+export function findSsh(): string | null {
+  const keygen = findSshKeygen();
+  if (keygen) {
+    const sibling = path.join(path.dirname(keygen), process.platform === 'win32' ? 'ssh.exe' : 'ssh');
+    if (fs.existsSync(sibling)) return sibling;
+  }
+  const inPath = whichInPath('ssh');
+  if (inPath) return inPath;
+  if (process.platform === 'win32') {
+    for (const p of ['C:\\Windows\\System32\\OpenSSH\\ssh.exe']) {
+      if (fs.existsSync(p)) return p;
+    }
+  }
+  return null;
+}
+
+export interface SshKeyGenResult {
+  ok: boolean;
+  keyPath?: string;
+  /** 公钥文本（ssh-ed25519 AAAA... comment），供用户复制到 GitHub */
+  publicKey?: string;
+  code?: 'EXISTS' | 'NO_KEYGEN' | 'FAILED';
+  error?: string;
+}
+
+export function generateSshKey(opts: { path?: string; comment?: string } = {}): SshKeyGenResult {
+  const keyPath = opts.path || defaultSshKeyPath();
+  if (fs.existsSync(keyPath)) return { ok: false, code: 'EXISTS', error: keyPath };
+  const keygen = findSshKeygen();
+  if (!keygen) return { ok: false, code: 'NO_KEYGEN' };
+  try {
+    fs.mkdirSync(path.dirname(keyPath), { recursive: true, mode: 0o700 });
+    try {
+      fs.chmodSync(path.dirname(keyPath), 0o700);
+    } catch {
+      /* Windows 无 POSIX 权限：忽略 */
+    }
+  } catch (e) {
+    return { ok: false, code: 'FAILED', error: (e as Error).message };
+  }
+  const r = spawnSync(keygen, ['-t', 'ed25519', '-f', keyPath, '-N', '', '-C', opts.comment || 'svngit'], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 30_000,
+  });
+  if (r.status !== 0) {
+    if (r.error) return { ok: false, code: 'FAILED', error: r.error.message };
+    return { ok: false, code: 'FAILED', error: (r.stderr || r.stdout || `exit ${r.status}`).trim() };
+  }
+  try {
+    fs.chmodSync(keyPath, 0o600);
+  } catch {
+    /* 同目录权限说明 */
+  }
+  let publicKey = '';
+  try {
+    publicKey = fs.readFileSync(`${keyPath}.pub`, 'utf8').trim();
+  } catch {
+    return { ok: false, code: 'FAILED', error: 'public key not found' };
+  }
+  return { ok: true, keyPath, publicKey };
+}
+
+/** 测试 GitHub SSH 认证：ssh -T git@github.com（成功时 GitHub 返回退出码 1 + "Hi xxx!"） */
+export function testGithubSsh(keyPath: string): { ok: boolean; message: string } {
+  const ssh = findSsh();
+  if (!ssh) return { ok: false, message: 'ssh not found' };
+  const args = [
+    '-T',
+    '-o',
+    'BatchMode=yes',
+    '-o',
+    'StrictHostKeyChecking=accept-new',
+    '-o',
+    'ConnectTimeout=10',
+    // 只验证 -i 指定的这把 key：否则 ssh-agent 里的其他 key 会让「新 key 还没加到 GitHub」也显示成功
+    '-o',
+    'IdentitiesOnly=yes',
+  ];
+  if (keyPath) args.push('-i', keyPath.replace(/\\/g, '/'));
+  args.push('git@github.com');
+  const r = spawnSync(ssh, args, { encoding: 'utf8', windowsHide: true, timeout: 20_000 });
+  const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.trim();
+  // GitHub 认证成功会返回退出码 1（不提供 shell），但要认输出里的 Hi <user>
+  if (/Hi .+! You've successfully authenticated/i.test(out)) {
+    return { ok: true, message: out.split(/\r?\n/).find((l) => /Hi /i.test(l))?.trim() ?? 'ok' };
+  }
+  return { ok: false, message: out.split(/\r?\n/).filter(Boolean).slice(-1)[0] ?? `exit ${r.status}` };
+}
+
+/** 本机是否有可用的 SSH 密钥：应用配置了私钥路径之外，系统默认 ~/.ssh 下的 id_* 或 ssh-agent 里的 key 也算。
+ *  用于迁移导入页「SSH 地址但没配私钥」的提示——只查应用配置会误报（系统默认 key 本来就能用）。 */
+export function hasSystemSshKey(): boolean {
+  try {
+    const dir = path.join(os.homedir(), '.ssh');
+    const names = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+    if (names.some((n) => /^id_(ed25519|rsa|ecdsa|dsa)$/.test(n))) return true;
+  } catch {
+    /* 读不到目录：继续看 agent */
+  }
+  try {
+    const ssh = findSsh();
+    const add = ssh
+      ? path.join(path.dirname(ssh), process.platform === 'win32' ? 'ssh-add.exe' : 'ssh-add')
+      : 'ssh-add';
+    const r = spawnSync(add, ['-l'], { encoding: 'utf8', windowsHide: true, timeout: 5_000 });
+    if (r.status === 0 && (r.stdout ?? '').trim()) return true;
+  } catch {
+    /* 无 agent：视为没有 */
+  }
+  return false;
+}

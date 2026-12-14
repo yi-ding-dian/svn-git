@@ -579,7 +579,47 @@ export const repo = {
   'repo.get.saveAsProject': 'Save as this project’s dedicated credentials (recommended)',
   'repo.get.saveAsNone': 'Use for this clone only, do not save',
   'repo.get.saveAsGlobal': 'Update global credentials',
+  // Get repository: in-dialog progress view
+  'repo.get.progressTitle': 'Fetching · {name}',
+  'repo.get.progressRunning': 'Cloning',
+  'repo.get.progressPreparing': 'Preparing…',
+  'repo.get.progressElapsed': 'Elapsed {time}',
+  'repo.get.progressBg': 'Run in background',
+  'repo.get.progressCancel': 'Cancel task',
+  'repo.get.progressBack': 'Back to edit',
+  'repo.get.progressDone': 'Fetch complete',
+  'repo.get.progressFailed': 'Fetch failed',
+  'repo.get.progressCancelled': 'Cancelled',
   'repo.auth.continueGet': 'Continue',
+  // Global insteadOf rewrites HTTPS to SSH (the token never applies)
+  'repo.auth.sshRewriteWarn':
+    'Global git config rewrites {from} to SSH ({to}): the HTTPS token here will not be used — git actually connects over SSH.',
+  'repo.auth.sshRewriteDisable': 'Disable “auto SSH” and continue',
+  'repo.auth.sshRewriteDisabled': 'Auto SSH disabled',
+  'repo.auth.sshRewriteDisableFailed': 'Failed to disable auto SSH',
+  // Generate SSH key
+  'repo.sshGen.open': 'Generate SSH key…',
+  'repo.sshGen.title': 'Generate SSH key',
+  'repo.sshGen.desc': 'Generate an ed25519 key pair. The private key stays in the local app config; copy the public key to GitHub to use SSH.',
+  'repo.sshGen.pathHint': 'Saved to: ~/.config/svngit/ssh/id_ed25519',
+  'repo.sshGen.terminal': 'Also use for terminal git (write ~/.ssh/config)',
+  'repo.sshGen.generate': 'Generate',
+  'repo.sshGen.generating': 'Generating…',
+  'repo.sshGen.done': 'Key generated (not yet set as the app key)',
+  'repo.sshGen.existing': 'Existing key found (not yet set as the app key)',
+  'repo.sshGen.notApplied':
+    'Copy the public key to GitHub first; the key is set as the app SSH private key only after “Test connection” succeeds (existing config is untouched until then).',
+  'repo.sshGen.applied': 'Set as the app SSH private key',
+  'repo.sshGen.savedTo': 'Private key: {path}',
+  'repo.sshGen.publicKeyLabel': 'Public key (copy and paste to GitHub → Settings → SSH and GPG keys → New SSH key)',
+  'repo.sshGen.copy': 'Copy public key',
+  'repo.sshGen.copied': 'Public key copied',
+  'repo.sshGen.test': 'Test connection',
+  'repo.sshGen.testing': 'Testing…',
+  'repo.sshGen.testOk': 'Connected — set as the app SSH private key: {msg}',
+  'repo.sshGen.testFail': 'Connection failed: {msg} (added the public key to GitHub yet? add it, then test again)',
+  'repo.sshGen.hint':
+    'Next: add the public key to GitHub, then click “Test connection”. Once set, switch project remotes to SSH, or tick “Use SSH URLs for GitHub projects” when exporting a migration file.',
 
   // ---- 备注弹窗 ----
   'repo.remark.title': 'Note',

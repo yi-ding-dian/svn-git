@@ -19,6 +19,7 @@ import { handle as handleGithub } from './routes/github/index.js';
 import { handle as handleSvnAuth } from './routes/svn-auth.js';
 import { handle as handleConfig } from './routes/config.js';
 import { handle as handleMigrate } from './routes/migrate.js';
+import { handle as handleSshKey } from './routes/ssh-key.js';
 import { handle as handleAppUpdate } from './routes/app-update.js';
 import { handle as handleRelease } from './routes/release.js';
 import { handle as handlePackaging } from './routes/packaging.js';
@@ -52,6 +53,7 @@ const HANDLERS: ReadonlyArray<(ctx: Ctx) => Promise<boolean>> = [
   handleSvnAuth,
   handleConfig,
   handleMigrate,
+  handleSshKey,
   handleAppUpdate,
   handleRelease,
   handlePackaging,

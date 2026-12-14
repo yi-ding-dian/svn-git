@@ -62,7 +62,8 @@ export const getOps = {
       globalHasPassword: boolean;
     }>('/api/project-git-auth'),
   /** SSH 私钥路径 + 是否同时用于终端 git（Git 信息弹窗回显用）：空串 = 用系统默认 ~/.ssh */
-  gitSshKey: () => api<{ path: string; useForTerminal: boolean }>('/api/git-ssh-key'),
+  gitSshKey: () =>
+    api<{ path: string; useForTerminal: boolean; hasSystemKey?: boolean }>('/api/git-ssh-key'),
   /** GitHub 地址自动走 SSH 的开关状态（全局 git 配置 url.insteadOf） */
   gitGithubSsh: () => api<{ enabled: boolean }>('/api/git-github-ssh'),
   /** git 身份（user.name / user.email 的有效值 + 作用域）：提交失败弹「设置身份」窗与 Git 信息弹窗回显用 */
@@ -206,6 +207,15 @@ export const postOps = {
   /** 保存 SSH 私钥路径（空串 = 恢复系统默认）；useForTerminal = 同时写入 ~/.ssh/config */
   gitSshKeySave: (path: string, useForTerminal: boolean) =>
     api<VcsResult>('/api/git-ssh-key', json({ path, useForTerminal })),
+  /** 生成 SSH 密钥（ed25519）：只落盘并返回公钥，不修改应用配置；已存在时返回 existing + 公钥 */
+  sshKeyGenerate: () =>
+    api<{ ok: boolean; existing?: boolean; keyPath?: string; publicKey?: string; message?: string }>(
+      '/api/ssh-key-generate',
+      json({}),
+    ),
+  /** 测试 SSH 私钥能否登录 GitHub；keyPath 省略时用当前配置的私钥 */
+  sshTest: (keyPath?: string) =>
+    api<{ ok: boolean; message: string }>('/api/ssh-test', json(keyPath ? { keyPath } : {})),
   /** 开启/关闭「GitHub 地址自动走 SSH」（写全局 git 配置 url.insteadOf） */
   gitGithubSshSave: (enabled: boolean) => api<VcsResult & { enabled?: boolean }>('/api/git-github-ssh', json({ enabled })),
   /** 安全清理（离职/交接前）：按选项删除本机凭据与私钥配置 */
