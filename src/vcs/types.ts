@@ -90,6 +90,8 @@ export interface VcsResult {
    *  NO_IDENTITY=git 身份未配置（user.name/email 缺失，commit 被 git 拒绝）——前端据此弹「设置身份」窗，
    *  而不是把 git 的原始报错糊给用户 */
   code?: 'AUTH' | 'ABORTED' | 'NO_CHANGES' | 'NO_IDENTITY' | 'TIMEOUT';
+  /** 该远程地址会被全局 insteadOf 改写成 SSH（HTTPS 令牌不生效）：前端据此明确提示并给一键关闭 */
+  sshRewrite?: { insteadOf: string; base: string };
   /** 命令输出的警告行（如 svn W205011 外部定义失败），原样保留，便于界面展示 */
   warnings?: string[];
 }

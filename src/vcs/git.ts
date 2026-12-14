@@ -11,6 +11,7 @@ import { buildGitSshEnvironment, githubSshKeyArgument } from './git-ssh.js';
 import { GIT_UNMERGED, mapGitCode } from './status-codes.js';
 import { isGitAuthError } from './auth-errors.js';
 import { gitAuthFor, loadConfig } from '../config.js';
+import { sshRewriteOf } from '../git-config.js';
 import { progressStart, progressDone, progressFromStderr, progressAttachManifest, progressClearManifest } from '../transfer-progress.js';
 import type { UpdateManifest } from '../transfer-progress.js';
 import { parseGithub } from '../shared/github.js';
@@ -1117,6 +1118,7 @@ export class GitVcs {
         message: raw ? t('vcs.gitAuthNeedCred', { err: raw }) : t('vcs.gitAuthNeedCredNoDetail'),
         code: 'AUTH',
         authType: authTypeOf(await this.remote()),
+        sshRewrite: sshRewriteOf((await this.remote()) ?? '') ?? undefined,
       };
     }
     const out = res.stdout.trim();
@@ -1374,6 +1376,7 @@ export class GitVcs {
         message: cleanGitError(retryErr) || t('vcs.gitPushFailed'),
         authType: retryAuth ? authTypeOf(await this.remote()) : undefined,
         code: retryAuth ? 'AUTH' : undefined,
+        sshRewrite: retryAuth ? (sshRewriteOf((await this.remote()) ?? '') ?? undefined) : undefined,
       };
     }
     return {
@@ -1382,6 +1385,7 @@ export class GitVcs {
       message: cleanGitError(res.stderr + res.stdout) || t('vcs.gitPushFailed'),
       authType: isAuthError ? authTypeOf(await this.remote()) : undefined,
       code: isAuthError ? 'AUTH' : undefined,
+      sshRewrite: isAuthError ? (sshRewriteOf((await this.remote()) ?? '') ?? undefined) : undefined,
     };
   }
 
@@ -1540,7 +1544,13 @@ export class GitVcs {
       if (retry.aborted) return { ok: false, message: t('vcs.pushCancelled') };
       if (retry.code === 0) return { ok: true, message: okMsg };
       // git push 失败
-      return { ok: false, message: cleanGitError(retry.stderr + retry.stdout) || t('vcs.gitPushFailed'), authType: authTypeOf(await this.remote()), code: 'AUTH' };
+      return {
+        ok: false,
+        message: cleanGitError(retry.stderr + retry.stdout) || t('vcs.gitPushFailed'),
+        authType: authTypeOf(await this.remote()),
+        code: 'AUTH',
+        sshRewrite: sshRewriteOf((await this.remote()) ?? '') ?? undefined,
+      };
     }
     return {
       ok: false,
@@ -1548,6 +1558,7 @@ export class GitVcs {
       message: cleanGitError(res.stderr + res.stdout) || t('vcs.gitPushFailed'),
       authType: isAuthError ? authTypeOf(await this.remote()) : undefined,
       code: isAuthError ? 'AUTH' : undefined,
+      sshRewrite: isAuthError ? (sshRewriteOf((await this.remote()) ?? '') ?? undefined) : undefined,
     };
   }
 

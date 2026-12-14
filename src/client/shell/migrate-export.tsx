@@ -11,9 +11,15 @@ import { encryptMigratePayload } from '../shared/migrate-crypto.js';
 import { collectMigratePrefs } from '../shared/migrate-prefs.js';
 import type { MigratePayload } from '../../shared/migrate.js';
 
+/** GitHub HTTPS 地址转 SSH：https://github.com/owner/repo(.git) → git@github.com:owner/repo.git */
+function toSshUrl(u?: string): string | undefined {
+  if (!u) return u;
+  const m = /^https?:\/\/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(u.trim());
+  return m ? `git@github.com:${m[1]}/${m[2]}.git` : u;
+}
+
 /** 文件名时间戳：20261211-1745 */
-function stamp(): string {
-  const d = new Date();
+function stamp(): string {  const d = new Date();
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
 }
@@ -30,6 +36,22 @@ export function MigrateExportDialog(props: {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [includeCred, setIncludeCred] = useState(true);
   const [includePrefs, setIncludePrefs] = useState(true);
+  /** GitHub 项目地址改用 SSH 形式（默认关，记住选择） */
+  const [useSsh, setUseSsh] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('svngit-migrate-ssh-urls') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setUseSshPersist = (v: boolean) => {
+    setUseSsh(v);
+    try {
+      localStorage.setItem('svngit-migrate-ssh-urls', v ? '1' : '0');
+    } catch {
+      /* 隐私模式：本次会话生效即可 */
+    }
+  };
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [busy, setBusy] = useState(false);
@@ -89,7 +111,8 @@ export function MigrateExportDialog(props: {
         exportedAt: new Date().toISOString(),
         appVersion: props.appVersion,
         credentials: includeCred ? r.credentials : {},
-        projects: r.projects,
+        // GitHub HTTPS 地址可按选项改成 SSH（git@github.com:owner/repo.git），新电脑有 key 时更稳
+        projects: r.projects.map((p) => ({ ...p, url: useSsh ? toSshUrl(p.url) : p.url })),
         prefs: includePrefs ? collectMigratePrefs() : {},
       };
       const file = await encryptMigratePayload(payload, pw, props.appVersion);
@@ -212,6 +235,18 @@ export function MigrateExportDialog(props: {
           />
           <span className="small">{t('migrate.includePrefs')}</span>
         </label>
+        <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={useSsh}
+            onChange={(e) => setUseSshPersist(e.target.checked)}
+            style={{ width: 'auto' }}
+          />
+          <span className="small">{t('migrate.useSsh')}</span>
+        </label>
+        <div className="dim small" style={{ marginLeft: 22 }}>
+          {t('migrate.useSshHint')}
+        </div>
       </div>
 
       <div style={{ marginTop: 14 }}>

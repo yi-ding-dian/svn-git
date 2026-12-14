@@ -12,6 +12,7 @@ import { run, type RunResult } from '../../vcs/exec.js';
 import { createAskPass, authTypeOf } from '../../vcs/git.js';
 import { t } from '../../shared/i18n/index.js';
 import { loadConfig, saveConfig, setProjectGitAuth } from '../../config.js';
+import { sshRewriteOf, type SshRewrite } from '../../git-config.js';
 import { clearGithubIdentityCache } from '../github/cache.js';
 import { markInflight, clearInflight } from '../../inflight.js';
 import { progressStart, progressSetTotal, progressDone, progressFromStderr } from '../../transfer-progress.js';
@@ -40,6 +41,8 @@ export interface RepoCreateResult {
   /** 克隆因认证失败时带给前端，由它引导用户去设置里填 git 凭据（SVN 同理，authType='svn'） */
   authError?: boolean;
   authType?: 'github' | 'server' | 'ssh' | 'svn';
+  /** 该地址会被全局 insteadOf 改写成 SSH：HTTPS 令牌不生效（前端明确提示） */
+  sshRewrite?: SshRewrite;
   /** 本次实际使用的账号（SVN 用；空 = 匿名） */
   user?: string;
   /** commitExisting：是否已把目标目录的现有文件提交到新仓库 */
@@ -283,6 +286,7 @@ export async function createGitRepo(p: GitCreateParams, res: http.ServerResponse
         errorDetail: r.stderr.trim() || undefined,
         authError: authFail || undefined,
         authType: authFail ? authTypeOf(url) : undefined,
+        sshRewrite: authFail ? (sshRewriteOf(url) ?? undefined) : undefined,
       };
     }
     askPass?.cleanup(); // 临时 askpass 脚本（含凭据）用完即删

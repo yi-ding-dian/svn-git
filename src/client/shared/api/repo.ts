@@ -463,6 +463,8 @@ export const postRepo = {
         authError?: boolean;
         /** SVN 认证失败时本次实际使用的账号（空串 = 匿名） */
         user?: string;
+        /** 地址会被全局 insteadOf 改写成 SSH：HTTPS 令牌不生效 */
+        sshRewrite?: { insteadOf: string; base: string };
         committed?: boolean;
         commitError?: string;
         gitignoreWritten?: boolean;
@@ -484,7 +486,13 @@ export const postRepo = {
   /** 获取仓库前的轻量认证预检：地址可达 + 账号有读权限（svn info / git ls-remote，不取数据）。
    *  cred 省略时用已保存的配置账号；AUTH = 凭据/权限问题，NET = 地址不可达（弹认证框没用） */
   verifyRemote: (type: 'git' | 'svn', url: string, cred?: { username?: string; password?: string }, signal?: AbortSignal) =>
-    api<{ ok: boolean; code?: 'AUTH' | 'NET'; message?: string }>(
+    api<{
+      ok: boolean;
+      code?: 'AUTH' | 'NET';
+      message?: string;
+      /** 地址会被全局 insteadOf 改写成 SSH（HTTPS 令牌不生效） */
+      sshRewrite?: { insteadOf: string; base: string };
+    }>(
       '/api/verify-repo',
       json({ type, url, username: cred?.username, password: cred?.password }, signal),
     ),

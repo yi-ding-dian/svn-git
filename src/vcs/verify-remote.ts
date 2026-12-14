@@ -14,6 +14,7 @@ import { resolveSvnBin } from './svn.js';
 import { createAskPass } from './git.js';
 import { buildGitSshEnvironment } from './git-ssh.js';
 import { classifySvnError, isGitAuthError } from './auth-errors.js';
+import { sshRewriteOf, type SshRewrite } from '../git-config.js';
 import { t } from '../shared/i18n/index.js';
 
 export interface VerifyRemoteResult {
@@ -22,6 +23,8 @@ export interface VerifyRemoteResult {
   /** 失败分类：AUTH = 凭据/权限问题（值得弹认证框）；NET = 地址不可达等（弹认证框没用） */
   code?: 'AUTH' | 'NET';
   message?: string;
+  /** 该地址会被全局 insteadOf 改写成 SSH：HTTPS 令牌不会生效（前端据此明确提示） */
+  sshRewrite?: SshRewrite;
 }
 
 /** 本地路径 / file:// 不需要认证预检（git 可指向本地目录，svn 可用 file://） */
@@ -89,8 +92,16 @@ export async function verifyRemote(
     const res = await run('git', ['ls-remote', '--heads', u], { env, timeoutMs: 8_000, signal, decode: 'auto' });
     if (res.code === 0) return { ok: true };
     const text = (res.stderr + '\n' + res.stdout).trim();
-    if (isGitAuthError(text)) return { ok: false, code: 'AUTH', message: t('srv.verifyAuthFailed') };
-    return { ok: false, code: 'NET', message: text.split('\n')[0] || t('srv.verifyConnectFailed') };
+    // 全局 insteadOf 把 https 改成 ssh 时，实际走的是 SSH、令牌没用上：
+    // 把改写信息带给前端，提示用户关掉「自动走 SSH」，而不是让他怀疑令牌。
+    const rewrite = sshRewriteOf(u) ?? undefined;
+    if (isGitAuthError(text)) return { ok: false, code: 'AUTH', message: t('srv.verifyAuthFailed'), sshRewrite: rewrite };
+    return {
+      ok: false,
+      code: 'NET',
+      message: text.split('\n')[0] || t('srv.verifyConnectFailed'),
+      sshRewrite: rewrite,
+    };
   } finally {
     ask?.cleanup();
   }

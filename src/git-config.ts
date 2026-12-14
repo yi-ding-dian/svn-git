@@ -50,3 +50,35 @@ export function setGithubInsteadOf(enabled: boolean): { ok: boolean; error?: str
   if (r.code === 0) return { ok: true };
   return getGithubInsteadOf() ? { ok: false, error: r.stderr.trim() } : { ok: true };
 }
+
+/** 被 insteadOf 改写到的 SSH 目标（见 sshRewriteOf） */
+export interface SshRewrite {
+  /** git 的 insteadOf 前缀值（如 https://github.com/） */
+  insteadOf: string;
+  /** 被替换成的 SSH 基址（如 git@github.com:） */
+  base: string;
+}
+
+/** 判断某个远程地址是否会被全局 insteadOf 改写成 SSH。
+ *  用于「配置了 HTTPS 令牌但全局开了自动走 SSH」这种冲突的提示：
+ *  此时 git 实际走 SSH，令牌根本用不上，报错却是 Repository not found，很难排查。
+ *  规则与 git 一致：前缀匹配，多个命中取最长；只认「https/http → ssh」方向的改写。 */
+export function sshRewriteOf(url: string): SshRewrite | null {
+  const u = url.trim();
+  if (!/^https?:\/\//i.test(u)) return null;
+  const r = gitGlobal(['--get-regexp', '^url\\..*\\.insteadof$']);
+  if (r.code !== 0) return null;
+  let best: { value: string; base: string } | null = null;
+  for (const line of r.stdout.split('\n')) {
+    const m = /^url\.(.+)\.insteadof\s+(.+)$/i.exec(line.trim());
+    if (!m) continue;
+    const base = m[1]!.trim();
+    const value = m[2]!.trim();
+    if (!/^https?:\/\//i.test(value)) continue; // 只关心把 https 改走的规则
+    if (!/^(git@|ssh:\/\/)/i.test(base)) continue; // 目标必须是 SSH
+    if (u.startsWith(value) && (!best || value.length > best.value.length)) {
+      best = { value, base };
+    }
+  }
+  return best ? { insteadOf: best.value, base: best.base } : null;
+}

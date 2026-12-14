@@ -22,6 +22,8 @@ export interface GetAuthAsk {
   error: string;
   /** SVN：失败时实际使用的账号（空 = 匿名），弹框提示用 */
   user?: string;
+  /** 地址会被全局 insteadOf 改写成 SSH：认证框里明确提示「令牌不会生效」并给一键关闭 */
+  sshRewrite?: { insteadOf: string; base: string };
   /** 重试；SVN 可带本次填的临时账号密码（仅本次用；勾选「保存为默认」的在获取成功后才写入）；
    *  Git 可带临时凭据 + 保存方式（saveAs）。 */
   retry: (
@@ -109,6 +111,9 @@ export function startGetRepoTask(
                 hooks.onAuthNeeded({
                   type: gitAuthTypeOf(p.url),
                   error: message,
+                  // 预填本次实际使用的账号（导入迁移后克隆用的是文件里的账号）
+                  user: p.gitCred?.username ?? '',
+                  sshRewrite: v.sshRewrite,
                   // 认证框里重新填的账号：带上保存方式重试（默认沿用本次选择，其次项目专用）
                   retry: (cred, _save, saveAs) =>
                     startGetRepoTask(
@@ -155,6 +160,8 @@ export function startGetRepoTask(
             hooks.onAuthNeeded({
               type: r.authType,
               error: r.message,
+              user: p.gitCred?.username ?? '',
+              sshRewrite: r.sshRewrite,
               retry: (cred, _save, saveAs) =>
                 startGetRepoTask(
                   {
@@ -229,6 +236,9 @@ export function GetRepoAuthModal(props: { auth: GetAuthAsk; onClose: () => void;
   return (
     <GitPushAuthModal
       type={props.auth.type}
+      // 预填本次实际使用的账号（导入迁移后克隆用的是文件里的账号，不是本机全局）
+      username={props.auth.user ?? ''}
+      sshRewrite={props.auth.sshRewrite}
       error={translateVcsError(props.auth.error)}
       purpose="get"
       onClose={props.onClose}

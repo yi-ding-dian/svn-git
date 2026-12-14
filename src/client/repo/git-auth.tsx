@@ -20,6 +20,8 @@ export function GitPushAuthModal(props: {
   /** 用途（默认 'push' 推送）：'get' = 获取仓库（克隆/检出），否则标题/按钮/提示会说错语境。
    *  传语义枚举而非文案：purpose 要拼进多句句子，各语言的语序/说法由语言包决定 */
   purpose?: 'push' | 'get';
+  /** 该地址会被全局 insteadOf 改写成 SSH（HTTPS 令牌不生效）：显示警告与一键关闭 */
+  sshRewrite?: { insteadOf: string; base: string };
 }) {
   const purpose = props.purpose ?? 'push';
   const [username, setUsername] = useState(props.username ?? '');
@@ -63,6 +65,39 @@ export function GitPushAuthModal(props: {
       .finally(() => setBusy(false));
   };
 
+  /** 一键关闭「GitHub 地址自动走 SSH」：关闭后若已填凭据，直接带着重试 */
+  const disableRewrite = () => {
+    void post
+      .gitGithubSshSave(false)
+      .then((r) => {
+        if (!r.ok) {
+          props.onToast(r.message || t('repo.auth.sshRewriteDisableFailed'), true);
+          return;
+        }
+        props.onToast(t('repo.auth.sshRewriteDisabled'));
+        if (!username.trim() || !password) {
+          props.onClose();
+          return;
+        }
+        if (isGet) {
+          // 获取场景：凭据交给调用方随克隆保存（项目专用/全局/仅本次）
+          props.onSaved({ username: username.trim(), password, saveAs });
+        } else {
+          // 推送场景：先存全局凭据，再重试推送
+          setBusy(true);
+          void post
+            .gitAuthSave(username.trim(), password)
+            .then((sr) => {
+              if (sr.ok) props.onSaved();
+              else props.onToast(sr.message, true);
+            })
+            .catch((e: Error) => props.onToast(t('repo.auth.saveFailed', { msg: e.message }), true))
+            .finally(() => setBusy(false));
+        }
+      })
+      .catch((e: Error) => props.onToast(`${t('repo.auth.sshRewriteDisableFailed')}: ${e.message}`, true));
+  };
+
   return (
     <div className="modal-mask">
       <ResizableModal width={460} minWidth={420} onEsc={props.onClose}>
@@ -84,6 +119,28 @@ export function GitPushAuthModal(props: {
                 <ResultLine msg={t('repo.auth.failed', { msg: props.error })} err />
               </div>
             </>
+          )}
+          {/* 全局 insteadOf 把 HTTPS 改写成 SSH：此时令牌根本用不上，明确告知并可一键关闭 */}
+          {props.sshRewrite && (
+            <div
+              style={{
+                marginBottom: 10,
+                padding: '8px 10px',
+                border: '1px solid var(--warn)',
+                borderRadius: 6,
+                background: 'rgba(212,167,50,.12)',
+              }}
+            >
+              <div className="small" style={{ color: 'var(--warn)' }}>
+                {t('repo.auth.sshRewriteWarn', {
+                  from: props.sshRewrite.insteadOf,
+                  to: props.sshRewrite.base,
+                })}
+              </div>
+              <button className="mini" style={{ marginTop: 6 }} onClick={disableRewrite}>
+                {t('repo.auth.sshRewriteDisable')}
+              </button>
+            </div>
           )}
           {props.type === 'ssh' ? (
             <HelpNote>
@@ -111,7 +168,8 @@ export function GitPushAuthModal(props: {
                 {/* Personal Access Token / 密码 / Token */}
                 <label>{isGithub ? t('repo.auth.patLabel') : t('repo.auth.passLabel')}</label>
                 <input
-                  type="password"
+                  // GitHub Token 明文显示（用户定稿：方便核对粘贴）；服务器密码仍用圆点
+                  type={isGithub ? 'text' : 'password'}
                   // ghp_xxx（Settings → Developer settings → Tokens） / 密码或访问令牌
                   placeholder={isGithub ? t('repo.auth.patPlaceholder') : t('repo.auth.passPlaceholder')}
                   value={password}
