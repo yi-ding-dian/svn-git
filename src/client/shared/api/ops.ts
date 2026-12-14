@@ -5,7 +5,8 @@ import type { AppUpdateStatus } from '../../../shared/app-update.js';
 import type { TransferPhase, UpdateManifest } from '../../../transfer-progress.js';
 
 export const getOps = {
-  config: () => api<{ username: string; trustServerCert: boolean }>('/api/config'),
+  config: () =>
+    api<{ username: string; trustServerCert: boolean; hasPassword?: boolean }>('/api/config'),
   /** 界面语言（主进程现值）：本地无偏好时用它对齐 */
   lang: () => api<{ lang: string }>('/api/lang'),
   envCheck: () => api<{ svn: { installed: boolean; version: string }; git: { installed: boolean; version: string } }>('/api/env-check'),
@@ -193,7 +194,8 @@ export const postOps = {
     ),
   /** 清除系统凭据缓存中匹配该 URL 的条目（退出登录/切换账号用；**前端必须二次确认**——影响其他 svn 客户端） */
   svnForgetCache: (url: string) => api<{ ok: boolean; cleared: string[] }>('/api/svn-forget-cache', json({ url })),
-  config: (cfg: { username: string; password: string; trustServerCert: boolean }) => api<{ ok: boolean }>('/api/config', json(cfg)),
+  config: (cfg: { username: string; password: string; trustServerCert: boolean; keepPassword?: boolean }) =>
+    api<{ ok: boolean }>('/api/config', json(cfg)),
   /** 切换界面语言：主进程随即 setLang，server / vcs / main 的消息语言一并跟上 */
   lang: (lang: Lang) => api<{ ok: boolean }>('/api/lang', json({ lang })),
   gitConfig: (remoteUrl: string) => api<VcsResult>('/api/git-config', json({ remoteUrl })),

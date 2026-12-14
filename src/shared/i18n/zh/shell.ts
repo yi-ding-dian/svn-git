@@ -502,4 +502,22 @@ export const shell = {
   // ---- CPU 高负载提醒（所有在线人员）----
   'shell.sysLoad.banner': '⚠ 当前 CPU 占用 {p}%，处于高负载状态；构建、终端等操作可能变慢',
   'shell.sysLoad.bannerWith': '⚠ 当前 CPU 占用 {p}%，主要是 {name}（PID {pid}）；构建、终端等操作可能变慢',
+  // ---- 账户配置（无项目也能打开的全局凭据入口）----
+  'shell.accounts.menu': '账户配置…',
+  'shell.accounts.menuTip': '配置 Git/SVN 全局凭据与 SSH 密钥（不需要打开项目）',
+  'shell.accounts.title': '账户配置',
+  'shell.accounts.gitSection': 'Git / GitHub',
+  'shell.accounts.gitHint': 'HTTPS 推送/拉取与 GitHub API 使用这里的令牌；单个项目可在「项目 Git 凭据」里覆盖',
+  'shell.accounts.sshSection': 'SSH 密钥',
+  'shell.accounts.sshPath': '私钥路径',
+  'shell.accounts.sshTest': '测试连接',
+  'shell.accounts.sshTestOk': '连接成功：{msg}',
+  'shell.accounts.sshTestFail': '连接失败：{msg}',
+  'shell.accounts.svnSection': 'SVN',
+  'shell.accounts.svnUser': '用户名',
+  'shell.accounts.svnPassword': '密码',
+  'shell.accounts.svnPasswordKeep': '留空表示保持已保存的密码',
+  'shell.accounts.svnTrust': '信任自签名证书',
+  'shell.accounts.saveSvn': '保存 SVN 账号',
+  'shell.accounts.svnSaved': 'SVN 账号已保存',
 } as const;

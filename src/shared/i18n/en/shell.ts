@@ -493,4 +493,22 @@ export const shell = {
   // ---- CPU high-load notice (every online viewer) ----
   'shell.sysLoad.banner': '⚠ CPU usage is at {p}% (high load); builds and terminal commands may be slow',
   'shell.sysLoad.bannerWith': '⚠ CPU usage is at {p}%, mainly {name} (PID {pid}); builds and terminal commands may be slow',
+  // ---- Account settings (global credentials, usable without an open project) ----
+  'shell.accounts.menu': 'Accounts…',
+  'shell.accounts.menuTip': 'Configure global Git/SVN credentials and SSH keys (no project needed)',
+  'shell.accounts.title': 'Accounts',
+  'shell.accounts.gitSection': 'Git / GitHub',
+  'shell.accounts.gitHint': 'HTTPS push/pull and GitHub API use this token; a single project can override it in “Project Git credentials”',
+  'shell.accounts.sshSection': 'SSH key',
+  'shell.accounts.sshPath': 'Private key path',
+  'shell.accounts.sshTest': 'Test connection',
+  'shell.accounts.sshTestOk': 'Connected: {msg}',
+  'shell.accounts.sshTestFail': 'Connection failed: {msg}',
+  'shell.accounts.svnSection': 'SVN',
+  'shell.accounts.svnUser': 'Username',
+  'shell.accounts.svnPassword': 'Password',
+  'shell.accounts.svnPasswordKeep': 'Leave blank to keep the saved password',
+  'shell.accounts.svnTrust': 'Trust self-signed certificates',
+  'shell.accounts.saveSvn': 'Save SVN account',
+  'shell.accounts.svnSaved': 'SVN account saved',
 };

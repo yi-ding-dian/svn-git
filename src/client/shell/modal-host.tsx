@@ -24,6 +24,7 @@ import { GitHubRepoModal } from '../repo/github-repo.js';
 import { ReleaseHubModal } from '../release/index.js';
 import { GitHubMyReposModal } from '../repo/github-my-repos.js';
 import { ProjectGitAuthModal } from '../repo/project-git-auth.js';
+import { AccountsModal } from './accounts.js';
 import { MigrateExportDialog } from './migrate-export.js';
 import { MigrateImportDialog } from './migrate-import.js';
 import { GitIdentityModal } from '../ops/git-identity.js';
@@ -666,6 +667,7 @@ export function ModalHost(props: ModalHostProps) {
           onSaved={refreshInfo}
         />
       )}
+      {modal?.type === 'accounts' && <AccountsModal onClose={() => setModal(null)} onToast={showToast} />}
       {pushAuth && (
         <GitPushAuthModal
           type={pushAuth.type}

@@ -28,6 +28,7 @@ import type { ToolCtx } from './menu/types.js';
 // 固定菜单项（⋯ 菜单里不参与拖拽定制的项）
 import { shareConfigEntry } from './menu/tools/share-config.js';
 import { migrateEntries } from './menu/tools/migrate.js';
+import { accountsEntry } from './menu/tools/accounts.js';
 import { projectGitAuthEntry } from './menu/tools/project-auth.js';
 import { systemAppMenuEntry } from './menu/tools/system-app-menu.js';
 import { environmentCheckEntry } from './menu/tools/environment-check.js';
@@ -527,6 +528,15 @@ export function AppHeader(props: {
                   openExport: () => props.setModal({ type: 'migrate-export' }),
                   openImport: () => props.setModal({ type: 'migrate-import' }),
                 })
+              : []),
+            // 账户配置：全局 Git/SVN 凭据与 SSH 密钥，无项目也能用（仅本机）
+            ...(shareLocal
+              ? [
+                  accountsEntry({
+                    closeMenu: () => setMoreMenu(null),
+                    open: () => props.setModal({ type: 'accounts' }),
+                  }),
+                ]
               : []),
             // 项目 Git 凭据：仅 Git 项目（为当前项目单独指定账号/令牌）
             ...(ctx.repoType === 'git'

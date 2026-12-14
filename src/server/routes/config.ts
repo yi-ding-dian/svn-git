@@ -204,7 +204,12 @@ export async function handle(ctx: Ctx): Promise<boolean> {
 
   if (p === '/api/config' && req.method === 'GET') {
     const cfg = loadConfig();
-    sendJson(res, 200, { username: cfg.svn.username, trustServerCert: cfg.svn.trustServerCert });
+    sendJson(res, 200, {
+      username: cfg.svn.username,
+      trustServerCert: cfg.svn.trustServerCert,
+      // 只告知是否已保存密码，不回显（账户配置弹窗「留空保持」用）
+      hasPassword: Boolean(cfg.svn.password),
+    });
     return true;
   }
 
@@ -212,7 +217,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     const body = await readBody(req);
     const cfg = loadConfig();
     cfg.svn.username = String(body.username ?? '');
-    cfg.svn.password = String(body.password ?? '');
+    // keepPassword：账户配置里密码留空表示保持已保存的密码（退出登录/其它入口仍传空=清除）
+    if (!body.keepPassword) cfg.svn.password = String(body.password ?? '');
     cfg.svn.trustServerCert = Boolean(body.trustServerCert ?? cfg.svn.trustServerCert);
     saveConfig(cfg);
     sendJson(res, 200, { ok: true });

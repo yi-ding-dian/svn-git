@@ -15,6 +15,7 @@ import type { PickDirRequest } from '../shared/modal-requests.js';
 import { joinPath } from '../shared/utils.js';
 import { useTasks } from '../shared/tasks.js';
 import { findTaskByChan, TaskProgressBlock } from '../ui/task-progress.js';
+import { SshKeyGenModal } from '../ui/ssh-key-gen.js';
 
 /** 解密错误 → 用户可读文案 */
 function explain(err: Error): string {
@@ -63,6 +64,8 @@ export function MigrateImportDialog(props: {
   const [githubSsh, setGithubSsh] = useState(false);
   /** 本机是否有可用 SSH 密钥（应用配置的私钥，或系统默认 ~/.ssh / ssh-agent） */
   const [hasSshKey, setHasSshKey] = useState(false);
+  /** 从导入页直接生成 SSH 密钥（生成并测试成功后警告消失，可立即克隆） */
+  const [sshGenOpen, setSshGenOpen] = useState(false);
 
   useEffect(() => {
     get
@@ -290,10 +293,15 @@ export function MigrateImportDialog(props: {
                   {t('migrate.cloneWithCred', { user: payload.credentials.git.username })}
                 </div>
               ) : null}
-              {/* 有 SSH 地址项目但本机没配 SSH 私钥：先提醒，否则克隆必失败 */}
+              {/* 有 SSH 地址项目但本机没配 SSH 私钥：先提醒，否则克隆必失败；可直接生成 */}
               {done.missing.some((m) => /^(git@|ssh:\/\/)/i.test(m.url ?? '')) && !hasSshKey ? (
-                <div className="small" style={{ color: 'var(--warn)', marginTop: 4 }}>
-                  {t('migrate.sshKeyMissing')}
+                <div style={{ marginTop: 4 }}>
+                  <div className="small" style={{ color: 'var(--warn)' }}>
+                    {t('migrate.sshKeyMissing')}
+                  </div>
+                  <button className="mini" style={{ marginTop: 6 }} onClick={() => setSshGenOpen(true)}>
+                    {t('repo.sshGen.open')}
+                  </button>
                 </div>
               ) : null}
               {/* 克隆位置：默认用户主目录，可手改或点「选择…」 */}
@@ -467,6 +475,16 @@ export function MigrateImportDialog(props: {
             </div>
           ) : null}
         </>
+      )}
+
+      {/* 从导入页直接生成 SSH 密钥：测试成功会设为应用私钥，警告消失后可立即克隆 */}
+      {sshGenOpen && (
+        <SshKeyGenModal
+          terminalDefault={false}
+          onClose={() => setSshGenOpen(false)}
+          onToast={props.onToast}
+          onDone={() => setHasSshKey(true)}
+        />
       )}
     </ModalShell>
   );

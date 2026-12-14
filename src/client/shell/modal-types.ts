@@ -29,6 +29,8 @@ export type Modal =
   | { type: 'github-my-repos' }
   /** 项目专用 Git 凭据（仅 Git 项目） */
   | { type: 'project-git-auth' }
+  /** 账户配置（全局 Git/SVN 凭据与 SSH 密钥，无项目也能打开） */
+  | { type: 'accounts' }
   /** 工作台迁移：导出 / 导入 .svnmig（仅本机） */
   | { type: 'migrate-export' }
   | { type: 'migrate-import' }
