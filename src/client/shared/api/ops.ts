@@ -51,6 +51,16 @@ export const getOps = {
       '/api/git-info',
     ),
   gitAuth: () => api<{ username: string; hasPassword: boolean }>('/api/git-auth'),
+  /** 当前项目的专用 Git 凭据（own=false 表示继承全局） */
+  projectGitAuth: () =>
+    api<{
+      own: boolean;
+      username: string;
+      hasPassword: boolean;
+      sshKeyPath: string;
+      globalUsername: string;
+      globalHasPassword: boolean;
+    }>('/api/project-git-auth'),
   /** SSH 私钥路径 + 是否同时用于终端 git（Git 信息弹窗回显用）：空串 = 用系统默认 ~/.ssh */
   gitSshKey: () => api<{ path: string; useForTerminal: boolean }>('/api/git-ssh-key'),
   /** GitHub 地址自动走 SSH 的开关状态（全局 git 配置 url.insteadOf） */
@@ -190,6 +200,9 @@ export const postOps = {
   gitIdentitySave: (name: string, email: string, scope: 'repo' | 'global') =>
     api<VcsResult>('/api/git-identity', json({ name, email, scope })),
   gitAuthSave: (username: string, password: string) => api<VcsResult>('/api/git-auth', json({ username, password })),
+  /** 保存/清除当前项目的专用 Git 凭据（mode=inherit 清除项目级，恢复全局） */
+  projectGitAuthSave: (p: { mode: 'inherit' | 'project'; username?: string; password?: string; sshKeyPath?: string }) =>
+    api<VcsResult>('/api/project-git-auth', json(p)),
   /** 保存 SSH 私钥路径（空串 = 恢复系统默认）；useForTerminal = 同时写入 ~/.ssh/config */
   gitSshKeySave: (path: string, useForTerminal: boolean) =>
     api<VcsResult>('/api/git-ssh-key', json({ path, useForTerminal })),

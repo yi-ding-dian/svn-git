@@ -40,6 +40,10 @@ export const migrate = {
   'migrate.errNewerVersion': 'This file was exported by a newer version; please upgrade the app first',
   'migrate.errBadPassword': 'Wrong password, or the file is corrupted',
   'migrate.importDone': 'Import complete: {n} project(s) merged; UI preferences take effect after reload',
+  // Existing global credentials are never overwritten
+  'migrate.credentialsWillKeep': 'This computer already has global credentials; import will not overwrite them',
+  'migrate.credentialsKept': 'Kept this computer’s existing global credentials (not overwritten)',
+  'migrate.credentialsImported': 'Global credentials imported',
   'migrate.reloadNow': 'Reload now',
   'migrate.missingTitle': 'These projects were not found on this computer (no auto-clone)',
   'migrate.missingHint':
@@ -52,4 +56,10 @@ export const migrate = {
   'migrate.cloneStarted': 'Cloning…',
   'migrate.cloneDone': 'Cloned and added: {name}',
   'migrate.noUrl': 'No clone URL (fetch manually)',
+  'migrate.cloneWithCred': 'Clones use the account from the migration file: {user} (saved as this project’s dedicated credentials)',
+  'migrate.clonePreview': 'Will clone: {url} → {path}',
+  'migrate.cloneAutoOpen': 'Opens automatically after git clone',
+  'migrate.cloneRunning': 'Cloning',
+  'migrate.cloneDoneShort': 'Clone complete',
+  'migrate.cloneFailedShort': 'Clone failed',
 } as const;

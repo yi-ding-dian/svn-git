@@ -73,6 +73,8 @@ export interface MigrateImportResponse {
   ok: boolean;
   /** 是否写入了 git 凭据 */
   credentialsImported: boolean;
+  /** 本机已有全局凭据：保留了本机的，没有用文件里的覆盖 */
+  credentialsKept?: boolean;
   /** 合并进最近项目的条数 */
   projectsImported: number;
   /** 本机还不存在的项目（导入不自动克隆，前端列出让用户逐项克隆） */

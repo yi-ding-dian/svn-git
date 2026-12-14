@@ -94,6 +94,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     const cred = (body.credentials ?? {}) as MigrateCredentials;
     const cfg = loadConfig();
     let credentialsImported = false;
+    let credentialsKept = false;
     if (
       cred.git &&
       typeof cred.git.username === 'string' &&
@@ -101,14 +102,21 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       cred.git.username &&
       cred.git.password
     ) {
-      // 只换账号密码：本机的 SSH 私钥路径、终端使用开关等保留
-      cfg.git = {
-        ...cfg.git,
-        username: cred.git.username,
-        password: cred.git.password,
-        sshKeyPath: cfg.git?.sshKeyPath ?? '',
-      };
-      credentialsImported = true;
+      // **不覆盖本机已有的全局凭据**（用户定稿）：本机配过就继续用本机的，
+      // 导入的项目也走本机凭据；只有本机没配（用户名/令牌缺一）时才拿文件里的补上。
+      const hasGlobal = Boolean(cfg.git?.username && cfg.git?.password);
+      if (hasGlobal) {
+        credentialsKept = true;
+      } else {
+        // 只换账号密码：本机的 SSH 私钥路径、终端使用开关等保留
+        cfg.git = {
+          ...cfg.git,
+          username: cred.git.username,
+          password: cred.git.password,
+          sshKeyPath: cfg.git?.sshKeyPath ?? '',
+        };
+        credentialsImported = true;
+      }
     }
     if (cred.update && typeof cred.update === 'object') {
       cfg.update = {
@@ -128,7 +136,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     }
     saveConfig(cfg);
     // 凭据变了：顶栏 GitHub 身份缓存作废，否则可能拿旧身份顶 30 分钟
-    clearGithubIdentityCache();
+    if (credentialsImported) clearGithubIdentityCache();
 
     const projects = cleanProjects(body.projects);
     const projectsImported = importHistory(projects as HistoryItem[]);
@@ -137,6 +145,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     sendJson(res, 200, {
       ok: true,
       credentialsImported,
+      credentialsKept,
       projectsImported,
       missing,
       // 导入完成提示（服务端统一文案出口，前端直接展示）

@@ -14,7 +14,8 @@ export function GitPushAuthModal(props: {
   /** 上次推送失败的认证错误（显示在窗口内提示用户检查） */
   error?: string;
   onClose: () => void;
-  onSaved: () => void;
+  /** 保存成功（推送场景：已写入全局凭据）或确认使用本次凭据（获取场景：带 saveAs 交给调用方处理） */
+  onSaved: (info?: { username: string; password: string; saveAs: 'none' | 'project' | 'global' }) => void;
   onToast: (m: string, err?: boolean) => void;
   /** 用途（默认 'push' 推送）：'get' = 获取仓库（克隆/检出），否则标题/按钮/提示会说错语境。
    *  传语义枚举而非文案：purpose 要拼进多句句子，各语言的语序/说法由语言包决定 */
@@ -24,6 +25,8 @@ export function GitPushAuthModal(props: {
   const [username, setUsername] = useState(props.username ?? '');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  /** 获取仓库场景：本次凭据克隆成功后的保存方式（默认项目专用，不碰全局） */
+  const [saveAs, setSaveAs] = useState<'none' | 'project' | 'global'>('project');
 
   const isGithub = props.type === 'github';
   const isGet = purpose === 'get';
@@ -40,6 +43,12 @@ export function GitPushAuthModal(props: {
     if (!username.trim() || !password) {
       // 请填写用户名和密码
       props.onToast(t('repo.auth.needUserPass'), true);
+      return;
+    }
+    // 获取仓库：不直接写全局（否则会覆盖已有账号）；把凭据与保存方式交给调用方，
+    // 由它在克隆成功后才写入（项目专用/全局/仅本次）。
+    if (isGet) {
+      props.onSaved({ username: username.trim(), password, saveAs });
       return;
     }
     setBusy(true);
@@ -119,6 +128,31 @@ export function GitPushAuthModal(props: {
                   {t('repo.auth.patHint1')}<b>repo</b>{isGet ? t('repo.auth.patHint2Get') : t('repo.auth.patHint2Push')}
                 </div>
               )}
+              {/* 获取仓库：克隆成功后的保存方式（不再默认覆盖全局） */}
+              {isGet && (
+                <div style={{ marginTop: 10 }}>
+                  <div className="small" style={{ marginBottom: 4 }}>
+                    {t('repo.get.saveAsLabel')}
+                  </div>
+                  {(
+                    [
+                      ['project', t('repo.get.saveAsProject')],
+                      ['none', t('repo.get.saveAsNone')],
+                      ['global', t('repo.get.saveAsGlobal')],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <label key={value} className="row" style={{ gap: 6, cursor: 'pointer' }}>
+                      <input
+                        type="radio"
+                        checked={saveAs === value}
+                        onChange={() => setSaveAs(value)}
+                        style={{ width: 'auto' }}
+                      />
+                      <span className="small">{label}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -127,8 +161,8 @@ export function GitPushAuthModal(props: {
           <button onClick={props.onClose}>{t('common.cancel')}</button>
           {props.type !== 'ssh' && (
             <button className="primary" disabled={busy} onClick={save}>
-              {/* 保存中… / 保存并获取仓库 / 保存并推送 */}
-              {busy ? t('repo.saving') : isGet ? t('repo.auth.saveAndGet') : t('repo.auth.saveAndPush')}
+              {/* 保存中… / 继续获取 / 保存并推送 */}
+              {busy ? t('repo.saving') : isGet ? t('repo.auth.continueGet') : t('repo.auth.saveAndPush')}
             </button>
           )}
         </div>

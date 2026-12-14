@@ -6,6 +6,14 @@ import path from 'node:path';
 import { isLang, DEFAULT_LANG, t, type Lang } from './shared/i18n/index.js';
 import { DEFAULT_SHARE, type ShareConfig, type ShareMode } from './shared/share.js';
 
+/** 单个项目的专用 Git 凭据：只对该项目的 git 操作生效，其他项目继续用全局凭据 */
+export interface ProjectGitAuth {
+  username: string;
+  password: string;
+  /** 项目专用 SSH 私钥（相对路径按项目根解析；空 = 沿用全局） */
+  sshKeyPath?: string;
+}
+
 export interface AppConfig {
   svn: {
     username: string;
@@ -40,6 +48,9 @@ export interface AppConfig {
   };
   /** 局域网共享（监听地址 / IP 白名单 / 在线人数上限），见 shared/share.ts */
   share: ShareConfig;
+  /** 项目专用 Git 凭据（key = 规范化后的项目根路径）：项目级优先于全局，
+   *  用于同一台机器上不同仓库使用不同 GitHub 账号/token 的场景 */
+  projectGitAuth?: Record<string, ProjectGitAuth>;
 }
 
 /** 配置目录（inflight.ts 的获取登记文件也放这里，同样属于「本机工具状态」） */
@@ -53,6 +64,7 @@ const DEFAULTS: AppConfig = {
   update: { githubDownloadProxy: true, githubDownloadProxyUrl: '' },
   lang: DEFAULT_LANG,
   share: { ...DEFAULT_SHARE, allow: [] },
+  projectGitAuth: {},
 };
 
 /** 共享配置的容错解析：手改 config.json 写出非法值时回退默认，不让脏数据把服务卡在未知状态 */
@@ -131,6 +143,23 @@ function decode(stored: string): string {
   }
 }
 
+/** 项目级凭据的容错解析：只保留结构完整的条目；密码与全局凭据一样解码 */
+function readProjectGitAuth(raw: unknown): Record<string, ProjectGitAuth> {
+  const out: Record<string, ProjectGitAuth> = {};
+  if (raw && typeof raw === 'object') {
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      const item = value as { username?: unknown; password?: unknown; sshKeyPath?: unknown } | null;
+      if (!item || typeof item.username !== 'string' || !item.username) continue;
+      out[key] = {
+        username: item.username,
+        password: typeof item.password === 'string' && item.password ? decode(item.password) : '',
+        sshKeyPath: typeof item.sshKeyPath === 'string' ? item.sshKeyPath : '',
+      };
+    }
+  }
+  return out;
+}
+
 export function loadConfig(): AppConfig {
   try {
     if (!fs.existsSync(CONFIG_PATH)) return { ...DEFAULTS, update: { ...DEFAULTS.update } };
@@ -159,6 +188,7 @@ export function loadConfig(): AppConfig {
       // 非法值（手改 config.json）一律回退默认，不让脏数据把界面搞成未知语言
       lang: isLang(data?.lang) ? data.lang : DEFAULT_LANG,
       share: readShare(data?.share),
+      projectGitAuth: readProjectGitAuth(data?.projectGitAuth),
     };
   } catch {
     return { ...DEFAULTS, update: { ...DEFAULTS.update } };
@@ -189,6 +219,16 @@ export function saveConfig(cfg: AppConfig): void {
       },
       lang: isLang(cfg.lang) ? cfg.lang : DEFAULT_LANG,
       share: readShare(cfg.share),
+      projectGitAuth: Object.fromEntries(
+        Object.entries(cfg.projectGitAuth ?? {}).map(([key, item]) => [
+          key,
+          {
+            username: item.username,
+            password: item.password ? encode(item.password) : '',
+            sshKeyPath: item.sshKeyPath ?? '',
+          },
+        ]),
+      ),
     };
     fs.writeFileSync(CONFIG_PATH, JSON.stringify(out, null, 2));
     fs.chmodSync(CONFIG_PATH, 0o600); // 仅本人可读写
@@ -200,4 +240,49 @@ export function saveConfig(cfg: AppConfig): void {
 
 export function configPath(): string {
   return CONFIG_PATH;
+}
+
+/** 项目凭据的存储键：realpath 归一（软链/bind mount 指向同一目录），
+ *  Windows 再转小写（路径大小写不敏感，避免同一项目存出两条）。 */
+export function projectAuthKey(root: string): string {
+  let p = root;
+  try {
+    p = fs.realpathSync.native(root);
+  } catch {
+    p = path.resolve(root);
+  }
+  return process.platform === 'win32' ? p.toLowerCase() : p;
+}
+
+/** 读某个项目的专用凭据（没有返回 null）。写入时已归一化 key，这里再按路径归一兜底一次。 */
+export function getProjectGitAuth(root: string): ProjectGitAuth | null {
+  const map = loadConfig().projectGitAuth ?? {};
+  const key = projectAuthKey(root);
+  if (map[key]) return map[key]!;
+  for (const [k, v] of Object.entries(map)) {
+    if (projectAuthKey(k) === key) return v;
+  }
+  return null;
+}
+
+/** 设置/清除项目专用凭据（null = 恢复使用全局） */
+export function setProjectGitAuth(root: string, auth: ProjectGitAuth | null): void {
+  const cfg = loadConfig();
+  const map = { ...(cfg.projectGitAuth ?? {}) };
+  const key = projectAuthKey(root);
+  // 同一项目的旧 key（大小写/软链差异）一并清掉，避免留下两条
+  for (const k of Object.keys(map)) {
+    if (projectAuthKey(k) === key) delete map[k];
+  }
+  if (auth) map[key] = auth;
+  cfg.projectGitAuth = map;
+  saveConfig(cfg);
+}
+
+/** git 传输实际使用的凭据：项目专用（用户名+令牌都齐全）优先，否则回退全局 */
+export function gitAuthFor(root: string): { username: string; password: string } | null {
+  const own = getProjectGitAuth(root);
+  if (own && own.username && own.password) return { username: own.username, password: own.password };
+  const g = loadConfig().git;
+  return g?.username && g?.password ? { username: g.username, password: g.password } : null;
 }

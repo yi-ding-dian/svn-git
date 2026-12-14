@@ -3,15 +3,18 @@
  *  导入**不会自动克隆代码**：本机缺失的项目清单会列出来，由用户自己用「获取仓库」或
  *  GitHub 同步面板处理。界面偏好写入 localStorage 后需要刷新页面才生效。
  */
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ModalShell } from '../ui/modal-shell.js';
-import { post } from '../shared/api.js';
+import { get, post } from '../shared/api.js';
 import { t } from '../../shared/i18n/index.js';
 import { decryptMigrateFile } from '../shared/migrate-crypto.js';
 import { applyMigratePrefs } from '../shared/migrate-prefs.js';
 import type { MigratePayload } from '../../shared/migrate.js';
 import type { GetRepoParams } from '../repo/repo-create.js';
 import type { PickDirRequest } from '../shared/modal-requests.js';
+import { joinPath } from '../shared/utils.js';
+import { useTasks } from '../shared/tasks.js';
+import { formatSize } from '../shared/format-size.js';
 
 /** 解密错误 → 用户可读文案 */
 function explain(err: Error): string {
@@ -29,8 +32,9 @@ export function MigrateImportDialog(props: {
   onImported: () => void;
   /** 克隆位置默认值（用户主目录） */
   home?: string;
-  /** 发起克隆：走宿主统一的「获取仓库」后台任务（进度/认证/收录都在宿主） */
-  onClone: (p: GetRepoParams) => void;
+  /** 克隆缺失项目：直接用迁移文件里的账号（gitCred 已带上），后台任务由宿主托管。
+   *  返回任务 id；onDone 在任务结束（成功/失败/认证引导）后回调，用于恢复行内按钮状态。 */
+  onClone: (p: GetRepoParams, onDone: () => void) => number;
   /** 选择克隆位置：宿主注入目录选择器 */
   onPickDir: (req: PickDirRequest) => void;
 }) {
@@ -42,11 +46,28 @@ export function MigrateImportDialog(props: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   /** 导入完成后的结果（非 null = 显示完成视图） */
-  const [done, setDone] = useState<{ n: number; missing: { path: string; url?: string }[] } | null>(null);
+  const [done, setDone] = useState<{
+    n: number;
+    missing: { path: string; url?: string }[];
+    kept: boolean;
+    imported: boolean;
+  } | null>(null);
   /** 缺失项目克隆到哪个目录（默认用户主目录，可改/可选） */
   const [cloneDir, setCloneDir] = useState(props.home ?? '');
   /** 已发起克隆的缺失项目（防重复点；任务在后台跑） */
   const [cloning, setCloning] = useState<Set<string>>(new Set());
+  /** 缺失项目当前克隆对应的后台任务 id（订阅 shared/tasks 显示行内实时进度） */
+  const [cloneTaskIds, setCloneTaskIds] = useState<Record<string, number>>({});
+  const tasks = useTasks();
+  /** 本机已有全局凭据：预览时提示「导入不会覆盖」 */
+  const [localHasGlobal, setLocalHasGlobal] = useState(false);
+
+  useEffect(() => {
+    get
+      .gitAuth()
+      .then((r) => setLocalHasGlobal(Boolean(r.username && r.hasPassword)))
+      .catch(() => {});
+  }, []);
 
   const onPickFile = (f: File | undefined) => {
     if (!f) return;
@@ -83,7 +104,12 @@ export function MigrateImportDialog(props: {
     try {
       const r = await post.importData(payload.credentials, payload.projects);
       applyMigratePrefs(payload.prefs);
-      setDone({ n: r.projectsImported, missing: r.missing ?? [] });
+      setDone({
+        n: r.projectsImported,
+        missing: r.missing ?? [],
+        kept: r.credentialsKept === true,
+        imported: r.credentialsImported === true,
+      });
       props.onImported();
     } catch (e) {
       setErr((e as Error).message);
@@ -92,15 +118,70 @@ export function MigrateImportDialog(props: {
     }
   };
 
-  /** 克隆一个缺失项目到 cloneDir（目录名取原仓库目录名；任务在宿主后台跑） */
+  /** 克隆缺失项目：**直接用迁移文件里的账号**（不弹窗、不再填），
+   *  克隆成功后由服务端把这组凭据保存为该新项目的专用凭据（不碰全局）。
+   *  文件里没带凭据时才回退本机全局。 */
   const doClone = (item: { path: string; url?: string }) => {
-    if (!item.url || !cloneDir.trim()) return;
+    if (!item.url) return;
     const name = item.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || 'repo';
+    const cred = payload?.credentials.git;
     setCloning((prev) => new Set(prev).add(item.path));
-    props.onClone({ type: 'git', dir: cloneDir.trim(), name, url: item.url });
+    const onDone = () =>
+      setCloning((prev) => {
+        const next = new Set(prev);
+        next.delete(item.path);
+        return next;
+      });
+    const taskId = props.onClone(
+      {
+        type: 'git',
+        dir: cloneDir.trim() || props.home || '',
+        name,
+        url: item.url,
+        gitCred: cred ? { username: cred.username, password: cred.password, saveAs: 'project' } : undefined,
+      },
+      onDone,
+    );
+    setCloneTaskIds((prev) => ({ ...prev, [item.path]: taskId }));
   };
 
   const sourceName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? p;
+
+  /** 行内克隆状态：运行中显示实时进度（阶段/百分比/大小/速度），结束显示结果 */
+  const cloneStatus = (path: string): React.ReactNode => {
+    const id = cloneTaskIds[path];
+    const task = id ? tasks.find((x) => x.id === id) : undefined;
+    if (!task) return null;
+    if (task.status === 'running') {
+      const p = task.progress;
+      const step = p?.steps?.length ? (p.steps[p.currentStep ?? 0] ?? '') : '';
+      const pct = p?.total ? Math.min(100, Math.round((p.bytes / p.total) * 100)) : null;
+      const parts = [
+        t('migrate.cloneRunning'),
+        step,
+        pct != null ? `${pct}%` : '',
+        p?.bytes ? formatSize(p.bytes) : '',
+        p?.speed ? `${formatSize(p.speed)}/s` : '',
+      ];
+      return (
+        <div className="small" style={{ color: 'var(--accent)', marginTop: 2, wordBreak: 'break-all' }}>
+          {parts.filter(Boolean).join(' · ')}
+        </div>
+      );
+    }
+    if (task.status === 'done') {
+      return (
+        <div className="small" style={{ color: 'var(--ok)', marginTop: 2 }}>
+          {t('migrate.cloneDoneShort')}
+        </div>
+      );
+    }
+    return (
+      <div className="small" style={{ color: 'var(--err)', marginTop: 2, wordBreak: 'break-all' }}>
+        {task.message ?? t('migrate.cloneFailedShort')}
+      </div>
+    );
+  };
 
   return (
     <ModalShell
@@ -140,11 +221,26 @@ export function MigrateImportDialog(props: {
           <div className="small" style={{ marginBottom: 10 }}>
             {t('migrate.importDone', { n: done.n })}
           </div>
+          {done.kept ? (
+            <div className="dim small" style={{ marginBottom: 6 }}>
+              {t('migrate.credentialsKept')}
+            </div>
+          ) : done.imported ? (
+            <div className="dim small" style={{ marginBottom: 6 }}>
+              {t('migrate.credentialsImported')}
+            </div>
+          ) : null}
           {done.missing.length > 0 ? (
             <div style={{ marginTop: 6 }}>
               <b className="small" style={{ color: 'var(--warn, #b45309)' }}>
                 {t('migrate.missingTitle')}
               </b>
+              {/* 克隆会用迁移文件里的账号（克隆成功后存为该项目的专用凭据，不碰全局） */}
+              {payload?.credentials.git ? (
+                <div className="dim small" style={{ marginTop: 4 }}>
+                  {t('migrate.cloneWithCred', { user: payload.credentials.git.username })}
+                </div>
+              ) : null}
               {/* 克隆位置：默认用户主目录，可手改或点「选择…」 */}
               <div className="row" style={{ gap: 8, alignItems: 'center', marginTop: 8 }}>
                 <span className="small nowrap">{t('migrate.cloneTo')}</span>
@@ -197,11 +293,21 @@ export function MigrateImportDialog(props: {
                       <div className="dim mono" style={{ wordBreak: 'break-all' }}>
                         {item.url ?? t('migrate.noUrl')}
                       </div>
+                      {/* 克隆位置预览：与获取仓库弹窗同一句，随「克隆到」输入实时变化 */}
+                      {item.url ? (
+                        <div className="dim small" style={{ wordBreak: 'break-all', marginTop: 2 }}>
+                          {t('migrate.clonePreview', {
+                            url: item.url,
+                            path: joinPath(cloneDir.trim() || props.home || '', sourceName(item.path)),
+                          })}
+                        </div>
+                      ) : null}
+                      {cloneStatus(item.path)}
                     </span>
                     {item.url ? (
                       <button
                         className="mini primary"
-                        disabled={cloning.has(item.path) || !cloneDir.trim()}
+                        disabled={cloning.has(item.path)}
                         onClick={() => doClone(item)}
                       >
                         {cloning.has(item.path) ? t('migrate.cloneStarted') : t('migrate.clone')}
@@ -209,6 +315,9 @@ export function MigrateImportDialog(props: {
                     ) : null}
                   </div>
                 ))}
+              </div>
+              <div className="dim small" style={{ marginTop: 6 }}>
+                {t('migrate.cloneAutoOpen')}
               </div>
               <div className="dim small" style={{ marginTop: 6 }}>
                 {t('migrate.missingHint')}
@@ -270,6 +379,11 @@ export function MigrateImportDialog(props: {
                   ? t('migrate.previewCredentials', { user: payload.credentials.git.username })
                   : t('migrate.previewNoCredentials')}
               </span>
+              {payload.credentials.git && localHasGlobal ? (
+                <span className="small" style={{ color: 'var(--warn, #b45309)' }}>
+                  {t('migrate.credentialsWillKeep')}
+                </span>
+              ) : null}
               <span className="small dim">{t('migrate.previewProjects', { n: payload.projects.length })}</span>
               <span className="small dim">
                 {t('migrate.previewPrefs', { n: Object.keys(payload.prefs ?? {}).length })}

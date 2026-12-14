@@ -10,7 +10,7 @@ import { markHunkStaged, hunkStagedOf, clearHunkStaged } from './stage-registry.
 import { buildGitSshEnvironment, githubSshKeyArgument } from './git-ssh.js';
 import { GIT_UNMERGED, mapGitCode } from './status-codes.js';
 import { isGitAuthError } from './auth-errors.js';
-import { loadConfig } from '../config.js';
+import { gitAuthFor, loadConfig } from '../config.js';
 import { progressStart, progressDone, progressFromStderr, progressAttachManifest, progressClearManifest } from '../transfer-progress.js';
 import type { UpdateManifest } from '../transfer-progress.js';
 import { parseGithub } from '../shared/github.js';
@@ -1080,7 +1080,7 @@ export class GitVcs {
     // 没有这段时 pull 永远带不上设置里存的 Token：https 远程只会报
     // "could not read Username ... terminal prompts disabled"（用户实报：推送正常、更新必失败）
     let authFailed = res.code !== 0 && isGitAuthError(res.stderr + res.stdout);
-    const cred = loadConfig().git;
+    const cred = gitAuthFor(this.repo.root);
     if (authFailed && cred?.username && cred?.password) {
       const ask = createAskPass(cred);
       try {
@@ -1324,7 +1324,7 @@ export class GitVcs {
     const remotes = await this.remoteList();
     // 此仓库未配置远程（origin），无法推送。
     if (remotes.length === 0) return { ok: false, message: t('vcs.noRemotePush') };
-    const cred = loadConfig().git;
+    const cred = gitAuthFor(this.repo.root);
     let res = await this.exec(['push'], { timeoutMs: 600_000, signal });
     // 推送已取消（code=ABORTED：前端据此区分"用户主动取消"与"失败"，取消不走 Fork 引导等后续判断）
     if (res.aborted) return { ok: false, message: t('vcs.pushCancelled'), code: 'ABORTED' };
@@ -1525,7 +1525,7 @@ export class GitVcs {
   /** 推送指定分支到远程（分支管理"推送到远程"）：无上游自动 git push -u origin <名字>；认证失败按保存凭据(GIT_ASKPASS)重试 */
   /** push 类操作通用：认证失败时用保存的凭据(GIT_ASKPASS)自动重试；仍失败返回 authType 供前端引导认证 */
   private async pushWithAuth(args: string[], okMsg: string, signal?: AbortSignal): Promise<VcsResult & { authType?: 'github' | 'server' | 'ssh' }> {
-    const cred = loadConfig().git;
+    const cred = gitAuthFor(this.repo.root);
     const res = await this.exec(args, { timeoutMs: 600_000, signal });
     // 推送已取消
     if (res.aborted) return { ok: false, message: t('vcs.pushCancelled') };
@@ -1565,7 +1565,7 @@ export class GitVcs {
     // 获取已取消
     if (res.aborted) return { ok: false, message: t('vcs.fetchCancelled') };
     if (res.code !== 0) {
-      const cred = loadConfig().git;
+      const cred = gitAuthFor(this.repo.root);
       const isAuthError = isGitAuthError(res.stderr + res.stdout);
       if (isAuthError && cred?.username && cred?.password) {
         const ask = createAskPass(cred);

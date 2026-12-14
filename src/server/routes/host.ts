@@ -10,6 +10,8 @@ import { platform } from '../../platform/index.js';
 import { BINARY_EXTS, compareName } from '../../shared/types.js';
 import { run } from '../../vcs/exec.js';
 import { buildGitSshEnvironment, githubSshKeyArgument, isGitAuthenticationError } from '../../vcs/git-ssh.js';
+import { createAskPass } from '../../vcs/git.js';
+import { gitAuthFor } from '../../config.js';
 import { resolveSvnBin } from '../../vcs/svn.js';
 import { isAuthLike } from '../../vcs/auth-errors.js';
 import { inRepoRoot } from '../path-safety.js';
@@ -417,11 +419,15 @@ export async function handle(ctx: Ctx): Promise<boolean> {
               // 与 GitVcs.exec 走同一套私钥解析（git-ssh.ts）：裸跑 ls-remote 不带 -i，
               // 配了项目私钥的用户会把"认证失败"误显示成红灯「连不上」
               const keyArg = githubSshKeyArgument(repo.root, u.stdout.trim());
+              // 项目专用凭据：远程检查也按项目取，否则专用账号的私有库会被误判成"认证失败"
+              const auth = gitAuthFor(repo.root);
+              const ask = auth ? createAskPass(auth) : null;
               const r = await run('git', ['ls-remote', 'origin'], {
                 cwd: repo.root,
                 timeoutMs: 8_000,
-                env: buildGitSshEnvironment(keyArg),
+                env: { ...buildGitSshEnvironment(keyArg), ...(ask ? { GIT_ASKPASS: ask.path } : {}) },
               });
+              ask?.cleanup();
               const errText = (r.stderr + '\n' + r.stdout).trim();
               if (r.code === 0) {
                 ok = true; reason = ''; // 一切正常：不返回文本（前端按空串判断"无可说"；返回固定文案会因语言切换导致比较失效）

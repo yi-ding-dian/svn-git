@@ -452,6 +452,9 @@ export const postRepo = {
       /** SVN 本次临时凭据（获取前/认证失败后弹框填写；后端只本次用、不落盘） */
       username?: string;
       password?: string;
+      /** Git 本次临时凭据 + 保存方式：project = 克隆成功存为该项目专用凭据（默认），
+       *  global = 更新全局，none = 仅本次。缺省 = 用全局凭据。 */
+      gitCred?: { username: string; password: string; saveAs: 'none' | 'project' | 'global' };
     },
   ) =>
     api<

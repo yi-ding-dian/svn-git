@@ -287,4 +287,7 @@ export const srv = {
   'srv.practiceCreated': 'Practice repository created: {dir}',
   'srv.practiceFailed': 'Failed to create the practice repository',
   'srv.migrateImported': 'Imported {n} project(s)',
+  'srv.projectGitAuthSaved': 'Project Git credentials saved',
+  'srv.projectGitAuthCleared': 'Reverted to global credentials',
+  'srv.projectGitAuthNeedPassword': 'A token is required for the first setup',
 };

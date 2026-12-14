@@ -303,4 +303,7 @@ export const srv = {
   'srv.practiceCreated': '练习仓库已创建：{dir}',
   'srv.practiceFailed': '创建练习仓库失败',
   'srv.migrateImported': '已导入 {n} 个项目',
+  'srv.projectGitAuthSaved': '项目 Git 凭据已保存',
+  'srv.projectGitAuthCleared': '已恢复使用全局凭据',
+  'srv.projectGitAuthNeedPassword': '首次设置需要填写令牌',
 } as const;

@@ -6,8 +6,10 @@
  *  （含 no such identity / Too many authentication failures / 中文文案），
  *  这里逐字保留原 git.ts 三处正则的匹配范围。 */
 export function isGitAuthError(text: string): boolean {
+  // GitHub 对「无权限的私有仓库」返回 404 Repository not found（而不是 401/403），
+  // 必须按认证失败处理，否则界面只报"克隆失败"，不会引导用户去配 token（用户实报）。
   // i18n-ignore: 解析 git 输出的英文报错
-  return /Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|HTTP 401|HTTP 403/i.test(text);
+  return /Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|HTTP 401|HTTP 403|Repository not found|repository .{0,200}not found/i.test(text);
 }
 
 /** svn 认证类错误的分类结果：code = 最内层错误码（svn 错误是层层包裹的栈，最内层才是根因） */

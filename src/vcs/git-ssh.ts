@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadConfig } from '../config.js';
+import { getProjectGitAuth, loadConfig } from '../config.js';
 
 /** origin 是否为 GitHub（只有 GitHub 才注入项目私钥） */
 export function isGithubRemoteAddress(origin: string): boolean {
@@ -24,7 +24,9 @@ export function isGithubRemoteAddress(origin: string): boolean {
  *  文件不存在时返回空串而不是把路径交给 ssh：ssh 只会打一句
  *  `Identity file ... not accessible` 然后回落到默认钥匙，配错了也看不出问题。 */
 export function resolveSshPrivateKeyPath(repoRoot: string): string {
-  const raw = loadConfig().git?.sshKeyPath?.trim();
+  // 项目专用私钥优先（同一台机器上不同仓库用不同 GitHub 账号时，SSH 也要分开）；
+  // 没配才回退全局。相对路径一律按项目根解析。
+  const raw = getProjectGitAuth(repoRoot)?.sshKeyPath?.trim() || loadConfig().git?.sshKeyPath?.trim();
   if (!raw) return '';
   let p = raw;
   if (p === '~') p = os.homedir();
@@ -67,5 +69,6 @@ export function buildGitSshEnvironment(keyArgument: string, extra?: Record<strin
  *  用于区分“网络断”“无权限”与“需引导用户去配置认证”。 */
 export function isGitAuthenticationError(text: string): boolean {
   // i18n-ignore: 解析 git 输出的匹配表，不是界面文案
-  return /Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|no such identity|Too many authentication failures|HTTP 401|HTTP 403|没有那个设备或地址/i.test(text);
+  // Repository not found：GitHub 对无权限的私有仓库返回 404，同样算认证类失败
+  return /Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|no such identity|Too many authentication failures|HTTP 401|HTTP 403|Repository not found|repository .{0,200}not found|没有那个设备或地址/i.test(text);
 }

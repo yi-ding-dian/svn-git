@@ -1,5 +1,5 @@
 /** 新建 / 获取仓库弹窗：新建仓库（CreateRepoDialog，git init / svnadmin create）+ 获取仓库（GetRepoDialog，git clone / svn checkout） */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { post, get, type RepoCheck } from '../shared/api.js';
 import { launchMagicFlight } from '../animations/index.js';
 import { ModalShell } from '../ui/modal-shell.js';
@@ -405,6 +405,8 @@ export interface GetRepoParams {
   svnCred?: { username: string; password: string };
   /** 获取成功后把 svnCred 保存为默认 SVN 账号（用户勾选时） */
   saveSvnCred?: boolean;
+  /** Git 本次临时使用的凭据与保存方式（未填 = 用全局凭据） */
+  gitCred?: { username: string; password: string; saveAs: 'none' | 'project' | 'global' };
   /** 任务标题覆盖（标签检出显示「检出标签 · v1」） */
   title?: string;
 }
@@ -414,6 +416,8 @@ export function GetRepoDialog(props: {
   /** 预填地址 / 本地名称（「我的 GitHub 仓库」列表选中一个仓库时传入，省得手输） */
   initialUrl?: string;
   initialName?: string;
+  /** 预填落地目录（迁移导入结果页的「克隆」按钮传当前选择的根目录） */
+  initialDir?: string;
   onClose: () => void;
   /** 点「获取」并通过二次确认：把参数交给调用方发起**后台任务**，本弹窗随即关闭。
    *  任务活在 shared/tasks 的 store 里（顶栏沙漏看进度/取消、完成自动打开、失败进铃铛），
@@ -422,22 +426,48 @@ export function GetRepoDialog(props: {
 }) {
   const [type, setType] = useState<'git' | 'svn'>('git');
   const [url, setUrl] = useState(props.initialUrl ?? '');
-  const [dir, setDir] = useState(props.home ?? '');
+  const [dir, setDir] = useState(props.initialDir ?? props.home ?? '');
   const [name, setName] = useState(props.initialName ?? '');
   const [msg, setMsg] = useState('');
   const [msgErr, setMsgErr] = useState(false);
+  /** 全局 Git 凭据（显示用；不显示令牌本体） */
+  const [globalUser, setGlobalUser] = useState('');
+  /** 认证身份：global = 用全局凭据；other = 本次临时填写的账号 */
+  const [credMode, setCredMode] = useState<'global' | 'other'>('global');
+  const [credUser, setCredUser] = useState('');
+  const [credToken, setCredToken] = useState('');
+  /** 临时账号克隆成功后的保存方式（默认存为项目专用，不碰全局） */
+  const [saveAs, setSaveAs] = useState<'none' | 'project' | 'global'>('project');
   /** 前置检测中（repoCheck——几百毫秒）：按钮禁用 +「获取中…」文案 */
   const [checkBusy, setCheckBusy] = useState(false);
   /** 获取前认证预检进行中（账号框里的「获取」按钮显示「验证中…」并禁用） */
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [picker, setPicker] = useState(false);
-  /** 二次确认数据（SVN 时附带本次临时凭据：确认后随任务带走） */
+  /** 二次确认数据（SVN 时附带本次临时凭据；Git 时附带临时账号与保存方式） */
   const [pending, setPending] = useState<
-    (RepoCheck & { cred?: { username: string; password: string }; save?: boolean }) | null
+    (RepoCheck & {
+      cred?: { username: string; password: string };
+      save?: boolean;
+      gitCred?: GetRepoParams['gitCred'];
+    }) | null
   >(null);
   /** SVN 账号预弹框：工具配置和系统凭据缓存都没有账号时弹出（认证失败后的重试框在任务侧，见 get-repo-task）。
    *  error = 预检失败原因（账号不对/没权限），直接显示在框里，不用等跑一次检出 */
   const [svnAsk, setSvnAsk] = useState<{ user: string; error?: string } | null>(null);
+
+  // 全局 Git 凭据（显示「使用全局凭据（账号）」；令牌不回显）
+  useEffect(() => {
+    get
+      .gitAuth()
+      .then((r) => setGlobalUser(r.username ?? ''))
+      .catch(() => {});
+  }, []);
+
+  /** 本表单选择的 Git 临时凭据（null = 用全局） */
+  const gitCredValue = (): GetRepoParams['gitCred'] | undefined => {
+    if (credMode !== 'other' || !credUser.trim() || !credToken) return undefined;
+    return { username: credUser.trim(), password: credToken, saveAs };
+  };
 
   /** 浏览：以当前目录输入框为起点；路径不存在时提示，不打开浏览窗 */
   const openPicker = () => {
@@ -455,12 +485,17 @@ export function GetRepoDialog(props: {
       });
   };
 
-  /** 前置风险检测 → 二次确认；cred/save 是 SVN 弹框里填的账号与「保存为默认」勾选 */
-  const checkAndConfirm = (cred?: { username: string; password: string }, save = false) => {
+  /** 前置风险检测 → 二次确认；cred/save 是 SVN 弹框里填的账号与「保存为默认」勾选，
+   *  gitCred 是 Git「使用其他账号」填的临时凭据与保存方式 */
+  const checkAndConfirm = (
+    cred?: { username: string; password: string },
+    save = false,
+    gitCred?: GetRepoParams['gitCred'],
+  ) => {
     setCheckBusy(true);
     void post
       .repoCheck(type, dir.trim(), name.trim(), url.trim())
-      .then((r) => setPending({ ...r, cred, save }))
+      .then((r) => setPending({ ...r, cred, save, gitCred }))
       .catch((e) => {
         setMsg((e as Error).message);
         setMsgErr(true);
@@ -482,6 +517,7 @@ export function GetRepoDialog(props: {
     cred?: { username: string; password: string },
     save = false,
     presetUser = '',
+    gitCred?: GetRepoParams['gitCred'],
   ) => {
     let began = false;
     // 验证期间先清掉上一次的失败原因（弹窗里的错误条已手动关闭/开始输入时也会先消失；
@@ -489,13 +525,20 @@ export function GetRepoDialog(props: {
     setSvnAsk((cur) => (cur ? { ...cur, error: undefined } : cur));
     setVerifyBusy(true);
     setCheckBusy(true);
+    // Git 用表单里的临时凭据（「使用其他账号」）预检；没填则用全局
+    const verifyCred =
+      type === 'git'
+        ? gitCred
+          ? { username: gitCred.username, password: gitCred.password }
+          : undefined
+        : cred;
     void post
-      .verifyRemote(type, url.trim(), cred)
+      .verifyRemote(type, url.trim(), verifyCred)
       .then((v) => {
         if (v.ok) {
           began = true;
           setSvnAsk(null);
-          checkAndConfirm(cred, save); // 内部自己管理 checkBusy
+          checkAndConfirm(cred, save, gitCred); // 内部自己管理 checkBusy
           return;
         }
         if (v.code === 'AUTH' && type === 'svn') {
@@ -532,8 +575,8 @@ export function GetRepoDialog(props: {
       return;
     }
     if (!isRemoteUrl(url.trim())) {
-      // 本地路径 / file://：不需要认证预检，直接二次确认
-      checkAndConfirm();
+      // 本地路径 / file://：不需要认证预检，直接二次确认（仍带上用户选的临时凭据与保存方式）
+      checkAndConfirm(undefined, false, gitCredValue());
       return;
     }
     // SVN（网络仓库）：先查有没有可用身份——工具配置和 svn 官方凭据缓存都为空才预弹账号框；
@@ -553,8 +596,8 @@ export function GetRepoDialog(props: {
         });
       return;
     }
-    // Git：用已保存凭据先验证（没有凭据时公开仓库也能通过；私有仓库失败直接在表单提示）
-    verifyThenConfirm();
+    // Git：用表单选择的账号（未选 = 全局）先验证；没有凭据时公开仓库也能通过，私有仓库失败直接在表单提示
+    verifyThenConfirm(undefined, false, '', gitCredValue());
   };
 
   /** 二次确认通过 → 把参数交给调用方发起后台任务，本弹窗立刻关闭。
@@ -573,6 +616,7 @@ export function GetRepoDialog(props: {
       url: url.trim(),
       svnCred: cred,
       saveSvnCred: save,
+      gitCred: pending?.gitCred,
     });
     props.onClose();
   };
@@ -665,6 +709,69 @@ export function GetRepoDialog(props: {
           }}
         />
       </FormRow>
+      {/* 认证身份（Git）：默认用全局凭据；也可以本次临时换账号，克隆成功后按选择保存 */}
+      {type === 'git' && (
+        <FormRow label={t('repo.get.authLabel')}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <label className="row" style={{ gap: 6, cursor: 'pointer' }}>
+              <input
+                type="radio"
+                checked={credMode === 'global'}
+                onChange={() => setCredMode('global')}
+                style={{ width: 'auto' }}
+              />
+              <span className="small">
+                {globalUser ? t('repo.get.authGlobalUser', { user: globalUser }) : t('repo.get.authGlobalNone')}
+              </span>
+            </label>
+            <label className="row" style={{ gap: 6, cursor: 'pointer' }}>
+              <input
+                type="radio"
+                checked={credMode === 'other'}
+                onChange={() => setCredMode('other')}
+                style={{ width: 'auto' }}
+              />
+              <span className="small">{t('repo.get.authOther')}</span>
+            </label>
+            {credMode === 'other' && (
+              <div style={{ marginLeft: 22, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <input
+                  type="text"
+                  placeholder={t('repo.get.authUser')}
+                  value={credUser}
+                  onChange={(e) => setCredUser(e.target.value)}
+                />
+                <input
+                  type="password"
+                  placeholder={t('repo.get.authToken')}
+                  value={credToken}
+                  onChange={(e) => setCredToken(e.target.value)}
+                />
+                <div className="small" style={{ marginTop: 2 }}>
+                  {t('repo.get.saveAsLabel')}
+                </div>
+                {(
+                  [
+                    ['project', t('repo.get.saveAsProject')],
+                    ['none', t('repo.get.saveAsNone')],
+                    ['global', t('repo.get.saveAsGlobal')],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value} className="row" style={{ gap: 6, cursor: 'pointer' }}>
+                    <input
+                      type="radio"
+                      checked={saveAs === value}
+                      onChange={() => setSaveAs(value)}
+                      style={{ width: 'auto' }}
+                    />
+                    <span className="small">{label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        </FormRow>
+      )}
       <div className="dim small" style={{ whiteSpace: 'pre-line' }}>
         {(() => {
           // 分隔符按「所在目录」的形态统一（joinPath）：Windows 上父目录是反斜杠、这里又按 `/` 拼，

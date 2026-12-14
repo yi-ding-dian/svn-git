@@ -14,8 +14,9 @@ export type Modal =
   | { type: 'worktrees' }
   | { type: 'stash' }
   | { type: 'create-repo' }
-  /** url/name 有值 = 预填（「我的 GitHub 仓库」列表选中一个仓库后走克隆） */
-  | { type: 'get-repo'; url?: string; name?: string }
+  /** url/name 有值 = 预填（「我的 GitHub 仓库」列表选中一个仓库后走克隆）；
+   *  dir = 预填落地目录（迁移导入结果页选好根目录后克隆） */
+  | { type: 'get-repo'; url?: string; name?: string; dir?: string }
   | { type: 'git-info' }
   /** Git 身份（user.name / user.email）未配置：提交被 git 拒绝时弹出，而不是糊原始报错。
    *  retry 有值 = 保存成功后自动重试这次提交（原样重放路径/消息/部分暂存）；returnTo 有值 = 关闭后回退到该弹窗 */
@@ -26,6 +27,8 @@ export type Modal =
   | { type: 'github-repo' }
   | { type: 'release-hub' }
   | { type: 'github-my-repos' }
+  /** 项目专用 Git 凭据（仅 Git 项目） */
+  | { type: 'project-git-auth' }
   /** 工作台迁移：导出 / 导入 .svnmig（仅本机） */
   | { type: 'migrate-export' }
   | { type: 'migrate-import' }

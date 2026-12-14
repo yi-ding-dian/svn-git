@@ -4,7 +4,7 @@
 import { sendJson, readBody } from '../http/response.js';
 import { vcsOf } from '../repo-context.js';
 import { MSG_UNSUPPORTED_OP } from '../errors.js';
-import { loadConfig, saveConfig } from '../../config.js';
+import { loadConfig, saveConfig, getProjectGitAuth, setProjectGitAuth } from '../../config.js';
 import { syncTerminalSshConfig } from '../../ssh-config.js';
 import { getGithubInsteadOf, setGithubInsteadOf } from '../../git-config.js';
 import { secureClean } from '../../secure-clean.js';
@@ -230,6 +230,60 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     }
     sendJson(res, 200, await vcs.setRemote?.(url));
     return true;
+  }
+
+  if (p === '/api/project-git-auth') {
+    // 项目专用 Git 凭据：只对当前项目生效（项目级优先于全局，见 config.gitAuthFor）。
+    // 一个项目一个账号，其他项目继续用全局——不影响提交作者（那是仓库级 git 配置）。
+    const { repo } = vcsOf();
+    if (repo.type !== 'git') {
+      // 非 Git 仓库
+      sendJson(res, 400, { error: t('srv.notGitRepo') });
+      return true;
+    }
+    if (req.method === 'GET') {
+      const cfg = loadConfig();
+      const own = getProjectGitAuth(repo.root);
+      sendJson(res, 200, {
+        own: Boolean(own),
+        username: own?.username ?? '',
+        hasPassword: Boolean(own?.password),
+        sshKeyPath: own?.sshKeyPath ?? '',
+        globalUsername: cfg.git?.username ?? '',
+        globalHasPassword: Boolean(cfg.git?.password),
+      });
+      return true;
+    }
+    if (req.method === 'POST') {
+      const body = await readBody(req);
+      const mode = body.mode === 'project' ? 'project' : 'inherit';
+      if (mode === 'inherit') {
+        setProjectGitAuth(repo.root, null);
+        clearGithubIdentityCache();
+        // 已恢复使用全局凭据
+        sendJson(res, 200, { ok: true, message: t('srv.projectGitAuthCleared') });
+        return true;
+      }
+      const username = String(body.username ?? '').trim();
+      const password = String(body.password ?? '');
+      const sshKeyPath = String(body.sshKeyPath ?? '').trim();
+      if (!username) {
+        sendJson(res, 400, { error: t('srv.gitAuthEmpty') });
+        return true;
+      }
+      const prev = getProjectGitAuth(repo.root);
+      // 没填密码 = 沿用已保存的令牌（只改用户名/私钥时不用重贴 token）
+      const effectivePassword = password || prev?.password || '';
+      if (!effectivePassword) {
+        sendJson(res, 400, { error: t('srv.projectGitAuthNeedPassword') });
+        return true;
+      }
+      setProjectGitAuth(repo.root, { username, password: effectivePassword, sshKeyPath });
+      clearGithubIdentityCache();
+      // 项目 Git 凭据已保存
+      sendJson(res, 200, { ok: true, message: t('srv.projectGitAuthSaved') });
+      return true;
+    }
   }
 
   if (p === '/api/git-identity') {

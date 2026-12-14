@@ -22,8 +22,13 @@ export interface GetAuthAsk {
   error: string;
   /** SVN：失败时实际使用的账号（空 = 匿名），弹框提示用 */
   user?: string;
-  /** 重试；SVN 可带本次填的临时账号密码（仅本次用；勾选「保存为默认」的在获取成功后才写入） */
-  retry: (cred?: { username: string; password: string }, save?: boolean) => void;
+  /** 重试；SVN 可带本次填的临时账号密码（仅本次用；勾选「保存为默认」的在获取成功后才写入）；
+   *  Git 可带临时凭据 + 保存方式（saveAs）。 */
+  retry: (
+    cred?: { username: string; password: string },
+    save?: boolean,
+    saveAs?: 'none' | 'project' | 'global',
+  ) => void;
 }
 
 /** 预检失败时弹哪个 git 认证框：按 URL 判断（与后端 authTypeOf 同口径） */
@@ -37,13 +42,12 @@ function gitAuthTypeOf(url: string): 'github' | 'ssh' | 'server' {
 export function startGetRepoTask(
   p: GetRepoParams,
   hooks: {
-    /** 获取成功 → 打开落地的目录（各入口的打开方式不同：切仓库 / 打开项目） */
-    onCreated: (dir: string) => void;
+    /** 获取成功 → 打开落地的目录（各入口的打开方式不同：切仓库 / 打开项目） */    onCreated: (dir: string) => void;
     /** 认证失败 → 由调用方弹认证框（状态在它那边） */
     onAuthNeeded: (a: GetAuthAsk) => void;
     onToast: (m: string, err?: boolean) => void;
   },
-): void {
+): number {
   const target = joinPath(p.dir, p.name);
   /** 进度轮询的停止函数（预检通过、真正开始获取时才挂上） */
   let stopPoll: (() => void) | null = null;
@@ -80,7 +84,16 @@ export function startGetRepoTask(
         // 通过才真正克隆/检出。密码错/无权限时直接引导认证框，不再"先跑一半检出才报错"（用户实报）。
         // worktree 模式在当前仓库内建共享工作树，不访问远程，跳过。
         if (p.mode !== 'worktree') {
-          const v = await post.verifyRemote(p.type, p.url, p.svnCred, signal);
+          const v = await post.verifyRemote(
+            p.type,
+            p.url,
+            p.type === 'svn'
+              ? p.svnCred
+              : p.gitCred
+                ? { username: p.gitCred.username, password: p.gitCred.password }
+                : undefined,
+            signal,
+          );
           if (!v.ok) {
             const message = v.message ?? t('srv.verifyConnectFailed');
             // 只有认证/权限类才弹账号框；地址不可达/服务器错误弹了也没用，交给铃铛展示原因
@@ -96,7 +109,21 @@ export function startGetRepoTask(
                 hooks.onAuthNeeded({
                   type: gitAuthTypeOf(p.url),
                   error: message,
-                  retry: () => startGetRepoTask(p, hooks),
+                  // 认证框里重新填的账号：带上保存方式重试（默认沿用本次选择，其次项目专用）
+                  retry: (cred, _save, saveAs) =>
+                    startGetRepoTask(
+                      {
+                        ...p,
+                        gitCred: cred
+                          ? {
+                              username: cred.username,
+                              password: cred.password,
+                              saveAs: saveAs ?? p.gitCred?.saveAs ?? 'project',
+                            }
+                          : p.gitCred,
+                      },
+                      hooks,
+                    ),
                 });
               }
             }
@@ -112,6 +139,7 @@ export function startGetRepoTask(
           repoRoot: p.repoRoot,
           username: p.svnCred?.username,
           password: p.svnCred?.password,
+          gitCred: p.gitCred,
         });
         // 认证失败：不在这里报错了事——弹认证框，保存后自动重试
         // （git = 存账号/Token；svn = 只本次用，勾选保存的在获取成功后才写入配置）
@@ -124,7 +152,24 @@ export function startGetRepoTask(
               retry: (cred, save) => startGetRepoTask({ ...p, svnCred: cred, saveSvnCred: save }, hooks),
             });
           } else {
-            hooks.onAuthNeeded({ type: r.authType, error: r.message, retry: () => startGetRepoTask(p, hooks) });
+            hooks.onAuthNeeded({
+              type: r.authType,
+              error: r.message,
+              retry: (cred, _save, saveAs) =>
+                startGetRepoTask(
+                  {
+                    ...p,
+                    gitCred: cred
+                      ? {
+                          username: cred.username,
+                          password: cred.password,
+                          saveAs: saveAs ?? p.gitCred?.saveAs ?? 'project',
+                        }
+                      : p.gitCred,
+                  },
+                  hooks,
+                ),
+            });
           }
           // 原始输出随任务走（任务详情窗展示失败原因；认证框只关心 message）
           return { ok: false, message: r.message, data: { kind: 'get', target, errorDetail: r.errorDetail } };
@@ -159,6 +204,8 @@ export function startGetRepoTask(
   setStep(0);
   // 弹窗刚关，给一句"去哪儿找它"（顶栏沙漏 = 进度与取消入口）
   hooks.onToast(t('repo.get.started', { name: p.name }));
+  // 返回任务 id：发起方（如迁移导入结果页）可以订阅 shared/tasks 显示行内进度
+  return taskId;
 }
 
 /** 认证失败引导框（`purpose='get'` 让文案说"获取"而不是"推送"）：
@@ -186,10 +233,12 @@ export function GetRepoAuthModal(props: { auth: GetAuthAsk; onClose: () => void;
       purpose="get"
       onClose={props.onClose}
       onToast={props.onToast}
-      onSaved={() => {
+      onSaved={(info) => {
         const retry = props.auth.retry;
         props.onClose();
-        retry(); // 存好凭据直接重试（后端会带 GIT_ASKPASS）
+        // 获取场景：带上本次填的凭据与保存方式重试（不再直接写全局）
+        if (info) retry({ username: info.username, password: info.password }, undefined, info.saveAs);
+        else retry();
       }}
     />
   );
@@ -197,7 +246,7 @@ export function GetRepoAuthModal(props: { auth: GetAuthAsk; onClose: () => void;
 
 /** 入口侧一行接好：拿到发起器 + 认证框状态（渲染见 GetRepoAuthModal） */
 export function useGetRepoTask(opts: { onCreated: (dir: string) => void; onToast: (m: string, err?: boolean) => void }): {
-  start: (p: GetRepoParams) => void;
+  start: (p: GetRepoParams) => number;
   auth: GetAuthAsk | null;
   closeAuth: () => void;
 } {

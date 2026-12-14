@@ -43,6 +43,10 @@ export const migrate = {
   'migrate.errNewerVersion': '该文件由更新版本的应用导出，请先升级本应用',
   'migrate.errBadPassword': '口令错误，或文件已损坏',
   'migrate.importDone': '导入完成：{n} 个项目已合并；界面偏好将在页面刷新后生效',
+  // 全局凭据不覆盖已有配置
+  'migrate.credentialsWillKeep': '本机已有全局凭据，导入不会覆盖它',
+  'migrate.credentialsKept': '已保留本机全局凭据（未覆盖）',
+  'migrate.credentialsImported': '已导入全局凭据',
   'migrate.reloadNow': '立即刷新',
   'migrate.missingTitle': '以下项目在本机未找到（导入不自动克隆）',
   'migrate.missingHint': '可以先用「获取仓库」或 GitHub 同步面板手动克隆，或把代码放到相同路径后再打开。',
@@ -54,4 +58,10 @@ export const migrate = {
   'migrate.cloneStarted': '正在克隆…',
   'migrate.cloneDone': '已克隆并收录：{name}',
   'migrate.noUrl': '无克隆地址（请手动获取）',
+  'migrate.cloneWithCred': '克隆将使用迁移文件中的账号：{user}（成功后保存为此项目的专用凭据）',
+  'migrate.clonePreview': '将克隆：{url} → {path}',
+  'migrate.cloneAutoOpen': 'git clone 后自动打开',
+  'migrate.cloneRunning': '克隆中',
+  'migrate.cloneDoneShort': '克隆完成',
+  'migrate.cloneFailedShort': '克隆失败',
 } as const;

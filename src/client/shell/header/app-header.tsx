@@ -28,6 +28,7 @@ import type { ToolCtx } from './menu/types.js';
 // 固定菜单项（⋯ 菜单里不参与拖拽定制的项）
 import { shareConfigEntry } from './menu/tools/share-config.js';
 import { migrateEntries } from './menu/tools/migrate.js';
+import { projectGitAuthEntry } from './menu/tools/project-auth.js';
 import { systemAppMenuEntry } from './menu/tools/system-app-menu.js';
 import { environmentCheckEntry } from './menu/tools/environment-check.js';
 import { separatorEntry } from './menu/application/separator.js';
@@ -526,6 +527,15 @@ export function AppHeader(props: {
                   openExport: () => props.setModal({ type: 'migrate-export' }),
                   openImport: () => props.setModal({ type: 'migrate-import' }),
                 })
+              : []),
+            // 项目 Git 凭据：仅 Git 项目（为当前项目单独指定账号/令牌）
+            ...(ctx.repoType === 'git'
+              ? [
+                  projectGitAuthEntry({
+                    closeMenu: () => setMoreMenu(null),
+                    open: () => props.setModal({ type: 'project-git-auth' }),
+                  }),
+                ]
               : []),
             { sep: true } as const,
             // 系统应用菜单集成：固定项（分隔符上方，不参与拖拽定制；仅 AppImage 显示）

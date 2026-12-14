@@ -23,6 +23,7 @@ import { GitHubForkModal } from '../repo/github-fork.js';
 import { GitHubRepoModal } from '../repo/github-repo.js';
 import { ReleaseHubModal } from '../release/index.js';
 import { GitHubMyReposModal } from '../repo/github-my-repos.js';
+import { ProjectGitAuthModal } from '../repo/project-git-auth.js';
 import { MigrateExportDialog } from './migrate-export.js';
 import { MigrateImportDialog } from './migrate-import.js';
 import { GitIdentityModal } from '../ops/git-identity.js';
@@ -37,7 +38,7 @@ import { WorktreeManageDialog } from '../repo/worktree-manage.js';
 import { CheckoutAuthModal, useCheckoutTask } from '../repo/checkout-task.js';
 import { TagCheckoutDialog, type GitTagCheckoutParams } from '../repo/tag-checkout.js';
 import { PickDirModal } from '../repo/pick-dir.js';
-import { CreateRepoDialog, GetRepoDialog, type GitHubSetupOpts } from '../repo/repo-create.js';
+import { CreateRepoDialog, GetRepoDialog, type GetRepoParams, type GitHubSetupOpts } from '../repo/repo-create.js';
 import { RevertModal } from '../filesystem/revert.js';
 import { RenameModal } from '../filesystem/rename.js';
 import { ConfirmModal } from '../ui/prompt.js';
@@ -64,7 +65,7 @@ import { pathAutoWidth, baseName } from '../shared/utils.js';
 import { translateVcsError } from '../shared/vcs/errors.js';
 import { renderMarkdown } from '../shared/markdown.js';
 import { clearCommitDraft } from '../ops/commit-draft.js';
-import { useGetRepoTask, GetRepoAuthModal } from '../repo/get-repo-task.js';
+import { useGetRepoTask, GetRepoAuthModal, startGetRepoTask, type GetAuthAsk } from '../repo/get-repo-task.js';
 import type { View } from './sidebar.js';
 import { t } from '../../shared/i18n/index.js';
 
@@ -267,29 +268,38 @@ export function ModalHost(props: ModalHostProps) {
   };
 
   /** 获取仓库：后台任务发起器 + 认证失败引导框（实现在 repo/get-repo-task，三个入口共用一套） */
-  const { start: startGetRepoTask, auth: getAuth, closeAuth: closeGetAuth } = useGetRepoTask({
+  const { start: startGetRepo, auth: getAuth, closeAuth: closeGetAuth } = useGetRepoTask({
     onCreated: openClonedRepo,
     onToast: showToast,
   });
 
-  /** 迁移导入结果页的逐项克隆：任务在后台跑，**不关闭导入弹窗、不切换当前项目**，
-   *  只把克隆结果收录进最近项目并提示（用户可能连着克隆多个）。 */
-  const {
-    start: startMigrateClone,
-    auth: migrateCloneAuth,
-    closeAuth: closeMigrateCloneAuth,
-  } = useGetRepoTask({
-    onCreated: (dir) => {
-      void post
-        .history(dir, 'git')
-        .then(() => loadHistory())
-        .catch(() => {
-          /* 收录失败不打扰（仓库本身已克隆成功） */
-        });
-      showToast(t('migrate.cloneDone', { name: baseName(dir) }));
-    },
-    onToast: showToast,
-  });
+  /** 迁移导入结果页的逐项克隆：任务在后台跑，**不关闭导入弹窗、不切换当前项目**。
+   *  凭据由迁移文件带进参数（gitCred），克隆成功按 saveAs=project 存为该新项目的专用凭据。
+   *  onDone 用于把行内「正在克隆…」恢复成可点状态（成功/失败/需要认证时都回调）。 */
+  const [migrateCloneAuth, setMigrateCloneAuth] = useState<GetAuthAsk | null>(null);
+  const startMigrateClone = (p: GetRepoParams, onDone: () => void): number => {
+    return startGetRepoTask(p, {
+      onCreated: (dir) => {
+        void post
+          .history(dir, 'git')
+          .then(() => loadHistory())
+          .catch(() => {
+            /* 收录失败不打扰（仓库本身已克隆成功） */
+          });
+        showToast(t('migrate.cloneDone', { name: baseName(dir) }));
+        onDone();
+      },
+      onAuthNeeded: (a) => {
+        setMigrateCloneAuth(a);
+        onDone();
+      },
+      onToast: (m, err) => {
+        showToast(m, err);
+        if (err) onDone();
+      },
+    });
+  };
+  const closeMigrateCloneAuth = () => setMigrateCloneAuth(null);
 
   /** 标签检出：后台任务 + 认证失败引导框。完成后不切换当前项目（与仓库浏览检出同一定稿），只收录「最近项目」 */
   const { start: startSvnCheckout, auth: tagCheckoutAuth, closeAuth: closeTagCheckoutAuth } = useCheckoutTask({
@@ -625,7 +635,7 @@ export function ModalHost(props: ModalHostProps) {
           home={info?.home}
           onClose={() => setModal(null)}
           onToast={showToast}
-          onStartGet={startGetRepoTask}
+          onStartGet={startGetRepo}
         />
       )}
       {modal?.type === 'migrate-export' && (
@@ -645,6 +655,15 @@ export function ModalHost(props: ModalHostProps) {
           home={info?.home}
           onClone={startMigrateClone}
           onPickDir={setPickDir}
+        />
+      )}
+      {modal?.type === 'project-git-auth' && (
+        <ProjectGitAuthModal
+          repoRoot={props.ctx.info?.root ?? ''}
+          onClose={() => setModal(null)}
+          onToast={showToast}
+          // 保存后刷新顶栏项目信息（身份缓存服务端已清）
+          onSaved={refreshInfo}
         />
       )}
       {pushAuth && (
@@ -712,8 +731,9 @@ export function ModalHost(props: ModalHostProps) {
           home={info?.home}
           initialUrl={modal.url}
           initialName={modal.name}
+          initialDir={modal.dir}
           onClose={() => setModal(null)}
-          onStart={startGetRepoTask}
+          onStart={startGetRepo}
         />
       )}
       {/* 获取仓库的认证失败引导（克隆/检出弹窗已关，认证框在这里弹） */}

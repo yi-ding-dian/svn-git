@@ -4,7 +4,7 @@
  *  - GET /api/github-identity：顶栏「GitHub 身份」徽标（自己的仓库 / 协作者 / 只读 / 无法访问）。
  *    与 permissions 数据同源但**刻意分成两条路由**：本条是常驻显示，**带 30 分钟缓存**。
  *  - GET /api/github-my-repos：本人名下（含私有）仓库列表，供"选中即克隆"；**不缓存**。 */
-import { loadConfig } from '../../config.js';
+import { gitAuthFor, loadConfig } from '../../config.js';
 import { parseGithub } from '../../shared/github.js';
 import { t } from '../../shared/i18n/index.js';
 import {
@@ -57,7 +57,8 @@ export async function getPermissions(ctx: GithubContext & { signal: AbortSignal 
     return { status: 200, body: { ok: true, isGithub: false } };
   }
   const base = { isGithub: true, owner: github.owner, repo: github.repo, fullName: `${github.owner}/${github.repo}` };
-  const token = loadConfig().git?.password ?? '';
+  // 项目专用凭据优先：不同项目用不同 GitHub 账号时，权限徽标要跟项目走
+  const token = gitAuthFor(repo.root)?.password ?? '';
   if (!token) {
     // 没凭据：查不了权限（canPush=null），前端按"不引导 Fork"处理
     return { status: 200, body: { ok: true, ...base, canPush: null, login: '', isOwn: false, defaultBranch: '' } };
@@ -103,11 +104,13 @@ export async function getIdentity(ctx: GithubContext & { signal: AbortSignal }):
   const fullName = `${github.owner}/${github.repo}`;
   const base = { isGithub: true, owner: github.owner, repo: github.repo, fullName };
   const cfg = loadConfig();
-  const token = cfg.git?.password ?? '';
+  // 项目专用凭据优先；缓存键带上实际使用的账号，避免两个项目不同账号之间串身份
+  const own = gitAuthFor(repo.root);
+  const token = own?.password ?? '';
   if (!token) {
     return { status: 200, body: { ok: false, ...base, hasAuth: false } };
   }
-  const cacheKey = `${fullName.toLowerCase()}::${cfg.git?.username ?? ''}`;
+  const cacheKey = `${fullName.toLowerCase()}::${own?.username ?? cfg.git?.username ?? ''}`;
   const hit = getIdentityCache(cacheKey);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
     return { status: 200, body: hit.data };

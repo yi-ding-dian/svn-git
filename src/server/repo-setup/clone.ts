@@ -11,7 +11,8 @@ import type http from 'node:http';
 import { run, type RunResult } from '../../vcs/exec.js';
 import { createAskPass, authTypeOf } from '../../vcs/git.js';
 import { t } from '../../shared/i18n/index.js';
-import { loadConfig } from '../../config.js';
+import { loadConfig, saveConfig, setProjectGitAuth } from '../../config.js';
+import { clearGithubIdentityCache } from '../github/cache.js';
 import { markInflight, clearInflight } from '../../inflight.js';
 import { progressStart, progressSetTotal, progressDone, progressFromStderr } from '../../transfer-progress.js';
 import { githubRepoBytes } from '../github/repo-info.js';
@@ -113,8 +114,9 @@ export async function createGitRepo(p: GitCreateParams, res: http.ServerResponse
      *  不必靠短超时兜底。 */
     const CLONE_TIMEOUT_MS = 30 * 60_000;
     const isAuthFail = (r: { stderr: string; stdout: string }): boolean =>
-      // 解析 git 输出判断认证失败（含中文 locale 的「没有那个设备或地址」），不是界面文案，禁止翻译
-      /Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|HTTP 401|HTTP 403|没有那个设备或地址/i.test(r.stderr + r.stdout); // i18n-ignore: 解析 git 输出的匹配表
+      // 解析 git 输出判断认证失败（含中文 locale 的「没有那个设备或地址」），不是界面文案，禁止翻译。
+      // Repository not found：GitHub 对无权限的私有仓库返回 404（不是 401），也得引导配置令牌。
+      /Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|HTTP 401|HTTP 403|Repository not found|repository .{0,200}not found|没有那个设备或地址/i.test(r.stderr + r.stdout); // i18n-ignore: 解析 git 输出的匹配表
     /** 克隆**开始前**目标是否已存在：
      *  决定失败后能不能清理 —— 只清"这次克隆刚建出来的"，**绝不动用户已有的目录**。
      *  （曾因为不判这个，把用户已有的整个目录连内容一起删了：重复获取同一位置时
@@ -142,7 +144,43 @@ export async function createGitRepo(p: GitCreateParams, res: http.ServerResponse
     progressStart(target);
     if (!depth) void githubRepoBytes(cloneUrl).then((n) => progressSetTotal(target, n));
     const onStderrLine = (line: string) => progressFromStderr(target, line);
-    const gitCred = loadConfig().git;
+    /** 本次克隆临时指定的账号（获取仓库弹窗里「使用其他账号」）：只用于这次，成功后才按 saveAs 保存。
+     *  saveAs: project = 存为该项目的专用凭据（默认，不碰全局）；global = 更新全局；none = 不保存。 */
+    const rawCred = p.body.gitCred as { username?: unknown; password?: unknown; saveAs?: unknown } | undefined;
+    const tempCred =
+      rawCred &&
+      typeof rawCred.username === 'string' &&
+      rawCred.username &&
+      typeof rawCred.password === 'string' &&
+      rawCred.password
+        ? {
+            username: rawCred.username,
+            password: rawCred.password,
+            saveAs: rawCred.saveAs === 'global' ? 'global' : rawCred.saveAs === 'none' ? 'none' : 'project',
+          }
+        : null;
+    const gitCred = tempCred ?? loadConfig().git;
+    /** 克隆成功后才保存临时凭据（token 错时不污染配置） */
+    const saveTempCred = () => {
+      if (!tempCred) return;
+      try {
+        if (tempCred.saveAs === 'project') {
+          setProjectGitAuth(target, { username: tempCred.username, password: tempCred.password });
+        } else if (tempCred.saveAs === 'global') {
+          const cfg = loadConfig();
+          cfg.git = {
+            ...cfg.git,
+            username: tempCred.username,
+            password: tempCred.password,
+            sshKeyPath: cfg.git?.sshKeyPath ?? '',
+          };
+          saveConfig(cfg);
+          clearGithubIdentityCache();
+        }
+      } catch {
+        /* 保存失败不影响克隆结果（用户仍可用本次身份操作） */
+      }
+    };
     /** 保存过凭据就**首次请求直接带上**（GIT_ASKPASS），省掉"先 401 失败、再带凭据重试"的往返；
      *  凭据本身错误时 git 会立即报认证失败，由下方 authError 引导用户换凭据。 */
     const askPass = gitCred?.username && gitCred?.password ? createAskPass(gitCred) : null;
@@ -231,6 +269,8 @@ export async function createGitRepo(p: GitCreateParams, res: http.ServerResponse
     } else if (r.code === 0) {
       // 已克隆到 {path}
       result = { ok: true, message: t('srv.clonedTo', { path: target }) + (cleanedRemnant ? t('srv.remnantCleaned') : ''), repoDir: target };
+      // 克隆成功：按用户选的方式保存本次使用的临时凭据（全局/项目专用/不保存）
+      saveTempCred();
     } else {
       cleanupTarget(); // 失败也别留半个仓库，否则下次重试会撞"目录已存在"
       // 原因提炼成一行（进度输出也在 stderr 里，整段当消息等于把原因藏在末尾看不到）；
