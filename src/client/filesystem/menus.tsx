@@ -178,13 +178,15 @@ function remoteTerminalItem(s: MenuServices, dir: string, run?: string): CtxMenu
   }];
 }
 
-/** SSH 终端项：真正的 PTY，支持 sudo / vim 等交互程序；本机与允许远程终端的访客都可见。
+/** SSH 终端项：真正的 PTY，支持 sudo / vim 等交互程序；**仅远程共享访客可见**
+ *  （本机有自己的系统终端/「打开系统终端」，绕 SSH 登录本机没有意义）。
  *  prefill = 可执行脚本的预输入命令（不自动回车，用户确认后执行）。 */
 function sshTerminalItem(s: MenuServices, dir: string, prefill?: string): CtxMenuItem[] {
   if (!s.openSshTerminal) return [];
-  // 本机没有 SSH 服务就不给入口：Windows 默认不装 sshd，点了必然 ECONNREFUSED（用户实报）
+  // 仅远程 + 共享明确允许远程终端时出现：访客没有本机终端，Web SSH 才是刚需
+  if (!s.remote || !s.remoteTerminalAllowed) return [];
+  // 服务端没探测到 SSH 服务也不给入口（点了必然 ECONNREFUSED）
   if (!s.sshAvailable) return [];
-  if (s.remote && !s.remoteTerminalAllowed) return [];
   return [{
     icon: <IconTerminal />,
     label: t('fs.ssh.entry'),
