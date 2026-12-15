@@ -1275,6 +1275,8 @@ export function PreviewPane(props: Props) {
         <MdTocDock
           items={tocItems}
           activeId={tocActiveId}
+          // 目录栏跟随 md 阅读主题（变量与正文那层同源）：背景保持栏的 panel 材质、文字用主题的 text
+          style={mdVars ? { ...mdVars, background: 'var(--panel)' } : undefined}
           // 点目录跳转时作废「编辑→预览」的延迟定位，避免它稍后把位置拉回编辑前章节
           onJump={(id) => {
             mdExitScrollIdxRef.current = null;

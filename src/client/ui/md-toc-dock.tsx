@@ -50,10 +50,12 @@ export function MdTocDock(props: {
   activeId?: string | null;
   onJump: (id: string) => void;
   onClose: () => void;
+  /** 外层样式：全屏阅读时传入 md 阅读主题变量，让目录栏跟随文档主题（「跟随界面」时为 undefined） */
+  style?: React.CSSProperties;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="pv-toc-dock" ref={boxRef}>
+    <div className="pv-toc-dock" ref={boxRef} style={props.style}>
       <div className="pv-toc-dock-head">
         <span className="small dim">
           {/* 目录 ({n}) */}
