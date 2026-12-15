@@ -24,7 +24,7 @@ import { useProjectHistory } from '../repo/use-project-history.js';
 import { ModalHost, onboardText } from './modal-host.js';
 import { Sidebar, type View } from './sidebar.js';
 import { IconOk, IconErr } from '../ui/icons.js';
-import { pathAutoWidth, isBinaryFile, isImageFile, isKnownTextFile } from '../shared/utils.js';
+import { pathAutoWidth, isBinaryFile, isImageFile, isKnownTextFile, officeKindOf } from '../shared/utils.js';
 import { translateVcsError } from '../shared/vcs/errors.js';
 import { useToast } from './use-toast.js';
 import { useAppShortcuts } from './use-app-shortcuts.js';
@@ -676,8 +676,8 @@ export function App() {
           // 目录书签 / 已知二进制 / 未知扩展名探测为二进制 → 不进预览，在父目录里选中它并刷新一次
           // （点条目才进入）。二进制当文本读会把大文件拖死——用户实报：右键二进制「稍后看」后
           // 点胶囊直接卡死。图片有自己的预览（applySession 会带 img），不算在这一类。
-          let locate = s.kind === 'dir' || (!isImageFile(s.rel) && isBinaryFile(s.rel));
-          if (!locate && !isImageFile(s.rel) && !isKnownTextFile(s.rel)) {
+          let locate = s.kind === 'dir' || (!isImageFile(s.rel) && !officeKindOf(s.rel) && isBinaryFile(s.rel));
+          if (!locate && !isImageFile(s.rel) && !officeKindOf(s.rel) && !isKnownTextFile(s.rel)) {
             if (info?.root && s.root === info.root) {
               // 未知扩展名（如自定义 .tgg、无扩展名文件）：读文件头探测，二进制就只定位
               const k = await get.fileKind(s.rel).catch(() => null);

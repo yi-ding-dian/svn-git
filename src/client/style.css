@@ -2495,3 +2495,46 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 .fs-list-head .fs-list-col-mtime, .tree-row .fs-col-mtime { width: 120px; flex-shrink: 0; text-align: right; }
 .fs-list-head .fs-list-col-size .fs-list-th,
 .fs-list-head .fs-list-col-mtime .fs-list-th { width: 100%; justify-content: flex-end; }
+
+/* ---------- 办公文档预览（PDF / Word .docx / Excel .xlsx） ---------- */
+.office-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 0; }
+.office-error { padding: 12px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.office-download { text-decoration: none; }
+.office-toolbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 8px; padding: 4px 0;
+}
+.pdf-view { display: flex; flex-direction: column; }
+.pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 6px 0 20px; }
+.pdf-page { background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .18); border-radius: 2px; line-height: 0; }
+.pdf-page canvas { display: block; border-radius: 2px; }
+/* docx-preview 自带灰底 wrapper → 改成页面居中白纸 + 阴影的阅读样式 */
+.office-docx { padding: 4px 0 16px; }
+.office-docx .docx-wrapper {
+  background: transparent !important; padding: 8px 0 20px !important;
+  display: flex; flex-direction: column; align-items: center;
+}
+.office-docx .docx-wrapper > section.docx { box-shadow: 0 2px 10px rgba(0, 0, 0, .18); margin-bottom: 14px; }
+.office-xlsx { padding-bottom: 16px; }
+.xlsx-tabs { gap: 4px; position: static; }
+.xlsx-table { border-collapse: collapse; table-layout: fixed; font-size: 12.5px; background: var(--panel); color: var(--text); }
+.xlsx-td {
+  border: 1px solid var(--border); padding: 3px 6px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 520px;
+}
+.xlsx-td.align-r { text-align: right; }
+.xlsx-td.align-c { text-align: center; }
+
+/* Word 目录跳转定位：标题上方留一点间距 */
+.office-docx section.docx [id^="docx-h-"] { scroll-margin-top: 12px; }
+
+/* ---------- 办公文档悬浮页码（预览区底部居中、半透明不遮内容） ---------- */
+.office-page-indicator {
+  position: fixed; transform: translateX(-50%);
+  z-index: 20; pointer-events: none;
+  padding: 2px 10px; border-radius: 999px;
+  font-size: 12px; line-height: 1.6;
+  color: var(--dim);
+  background: rgba(128, 128, 128, 0.14);
+  backdrop-filter: blur(2px);
+}

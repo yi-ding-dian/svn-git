@@ -53,7 +53,7 @@ import { startTask, pollTransferProgress } from '../shared/tasks.js';
 /** 重命名菜单项：不在版本库（?/I）→ 磁盘改名（无命令预览）；版本化 → svn/git move（占位预览，新名弹窗输入） */
 import { IgnoreModal } from './ignore-modal.js';
 import { FavDirsModal } from './fav-dirs.js';
-import { isBinaryFile, isImageFile, isKnownTextFile, isImeComposing } from '../shared/utils.js';
+import { isBinaryFile, isImageFile, isKnownTextFile, isImeComposing, officeKindOf } from '../shared/utils.js';
 import { formatFileSize } from '../shared/format-size.js';
 import { cmdOfRepo } from '../shared/cmd-preview.js';
 /** 命令预览: 多路径缩写（前 3 个 + …） */
@@ -218,7 +218,7 @@ export function FsView(props: Props) {
       keepPreviewRef.current = true;
       // 兜底：二进制（pdf/zip/音视频等）不能内嵌预览——当文本读会把大文件拖死。
       // 胶囊点击已在 app 层改走「定位并选中」，这里再拦一道，防其他恢复入口漏进来
-      if (!isImageFile(p.rel) && isBinaryFile(p.rel)) return;
+      if (!isImageFile(p.rel) && !officeKindOf(p.rel) && isBinaryFile(p.rel)) return;
       setPreview({
         name: p.name,
         rel: p.rel,
@@ -717,6 +717,11 @@ export function FsView(props: Props) {
       // 图片文件：双击直接看图（不读文本/diff,避免二进制乱码与"不支持文本对比"提示）
       if (isImageFile(rel)) {
         setPreview({ name, rel, img: true });
+        return;
+      }
+      // 办公文档（PDF / Word .docx / Excel .xlsx）：进专用预览（不走文本读取/diff，预览组件自行取文件）
+      if (officeKindOf(rel)) {
+        setPreview({ name, rel, code });
         return;
       }
       // 办公文档/压缩包等二进制：双击不打开（diff 无意义、原文会乱码、大文件拖死界面），提示走「打开方式…」

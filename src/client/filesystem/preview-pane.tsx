@@ -23,6 +23,9 @@ import { loadMdTheme, saveMdTheme, mdThemeVars, mdThemeName } from '../shared/md
 import { loadMdLayout, saveMdLayout, loadFullMdLayout, saveFullMdLayout, loadMdGutter, saveMdGutter, type MdLayout, type MdGutter } from '../shared/md-layout.js';
 import { MdTocPopover } from '../ui/md-toc.js';
 import { MdTocDock, setMdTocDock, useMdTocDock } from '../ui/md-toc-dock.js';
+import type { TocItem } from '../ui/md-toc.js';
+import { officeKindOf, type OfficeFileKind } from '../shared/utils.js';
+import { OfficeView } from './views/office-view.js';
 import { useMdToc } from '../ui/use-md-toc.js';
 import { useSourceToc } from '../ui/use-source-toc.js';
 import { useSourceOutline } from '../ui/use-source-outline.js';
@@ -87,8 +90,45 @@ interface Props {
   remote?: boolean;
 }
 
+/** Word 目录跳转：与 md 目录同一策略（长距离直接到位；短距离平滑并在结束后校正，避免图片/字体加载导致偏移） */
+function scrollToDocxHeading(id: string): void {
+  const el = document.getElementById(id);
+  if (!el) return;
+  let sc: HTMLElement | null = null;
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const s = getComputedStyle(p);
+    if (s.overflowY === 'auto' || s.overflowY === 'scroll') {
+      sc = p;
+      break;
+    }
+  }
+  if (!sc) {
+    el.scrollIntoView({ block: 'start' });
+    return;
+  }
+  const container: HTMLElement = sc;
+  const relTop = (): number => el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+  const target = Math.max(0, relTop() - 12);
+  const fix = (): void => {
+    const top = Math.max(0, relTop() - 12);
+    if (Math.abs(top - container.scrollTop) > 2) container.scrollTop = top;
+  };
+  if (Math.abs(target - container.scrollTop) > container.clientHeight * 1.5) {
+    container.scrollTop = target;
+    requestAnimationFrame(fix);
+    return;
+  }
+  const done = (): void => fix();
+  if ('onscrollend' in container) container.addEventListener('scrollend', done, { once: true });
+  else setTimeout(done, 600);
+  container.scrollTo({ top: target, behavior: 'smooth' });
+}
+
 export function PreviewPane(props: Props) {
   const { target } = props;
+  /** 办公文档预览类型（PDF / Word .docx / Excel .xlsx；null = 非办公文件）。
+   *  按扩展名判定：双击进入专用预览，不走文本读取（二进制会失败）也不再拦截 */
+  const officeKind: OfficeFileKind | null = officeKindOf(target.name);
   /** 原文内容（null = 加载中；img 目标不使用） */
   const [text, setText] = useState<string | null>(null);
   /** 内容搜索跳入的定位行（1-based；渲染高亮 + 文本就绪后滚动居中） */
@@ -309,6 +349,13 @@ export function PreviewPane(props: Props) {
   const tocPinned = useTocPinned();
   /** 全屏阅读的左侧目录栏是否展开（默认开；关闭偏好存 localStorage） */
   const tocDockOpen = useMdTocDock();
+  /** Word 文档标题目录（DocxView 解析并映射好锚点后上报；用于左侧目录栏） */
+  const [docxToc, setDocxToc] = useState<TocItem[]>([]);
+  /** Word 当前阅读到的标题（滚动跟随高亮，逻辑与 md 目录一致） */
+  const [docxActiveId, setDocxActiveId] = useState<string | null>(null);
+  /** 办公文档当前页/总页数（预览区底部中央悬浮页码指示；null = 不显示） */
+  const [officePage, setOfficePage] = useState<{ cur: number; total: number } | null>(null);
+  const [indicatorPos, setIndicatorPos] = useState<{ left: number; bottom: number } | null>(null);
   /** 右键目录按钮：展开时弹固定菜单；未展开只吞掉浏览器默认菜单（不提供功能） */
   const onTocButtonContext = (e: React.MouseEvent, open: boolean) => {
     e.preventDefault();
@@ -409,7 +456,9 @@ export function PreviewPane(props: Props) {
     setCursorLine(undefined);
     restoreDone.current = false;
     setImgViewer(null);
-    if (target.img) {
+    setDocxToc([]);
+    setOfficePage(null);
+    if (target.img || officeKind) {
       setText(null);
       return;
     }
@@ -735,6 +784,72 @@ export function PreviewPane(props: Props) {
   editingRef.current = editing;
   const editDirtyRef = useRef(editDirty);
   editDirtyRef.current = editDirty;
+  /** Word 目录滚动跟随：当前阅读到的标题（最后一个越过滚动容器顶部的；滚到底归最后一节），
+   *  与 md 目录同一套判定逻辑（use-md-toc 的 computeActive） */
+  useEffect(() => {
+    if (officeKind !== 'docx' || docxToc.length === 0) {
+      setDocxActiveId(null);
+      return;
+    }
+    const sc = diffRef.current;
+    if (!sc) return;
+    const heads = Array.from(sc.querySelectorAll<HTMLElement>('[id^="docx-h-"]'));
+    if (heads.length === 0) return;
+    const compute = (): void => {
+      if (sc.clientHeight === 0) return; // 视图隐藏时不判（rect 全是 0 会误判）
+      const limit = sc.getBoundingClientRect().top + 12; // 留一点余量：标题贴顶即算已到
+      let act = heads[0]!;
+      for (const h of heads) {
+        if (h.getBoundingClientRect().top > limit) break;
+        act = h;
+      }
+      if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 8) act = heads[heads.length - 1]!;
+      setDocxActiveId(act.id);
+    };
+    let raf = 0;
+    const onScroll = (): void => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        compute();
+      });
+    };
+    compute();
+    sc.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      sc.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [officeKind, docxToc]);
+
+  /** 页码浮层位置：跟随预览区域（.diff）底部中央（窗口缩放/目录栏开合导致区域变宽时重算） */
+  const showPageIndicator = Boolean(officeKind && officePage);
+  useEffect(() => {
+    if (!showPageIndicator) return;
+    const el = diffRef.current;
+    if (!el) return;
+    const update = (): void => {
+      const r = el.getBoundingClientRect();
+      setIndicatorPos({
+        left: Math.round(r.left + r.width / 2),
+        bottom: Math.round(window.innerHeight - r.bottom + 10),
+      });
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener('resize', update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [showPageIndicator]);
+
+  /** 办公文档：键盘「/」搜索不适用（正文不是文本行） */
+  const officeKindRef = useRef<OfficeFileKind | null>(null);
+  officeKindRef.current = officeKind;
   useEffect(() => {
     if (!props.active) return; // 视图隐藏时键盘不响应（防止穿透到其他视图）
     const onKey = (e: KeyboardEvent) => {
@@ -780,6 +895,7 @@ export function PreviewPane(props: Props) {
         return;
       }
       if (e.key === '/') {
+        if (officeKindRef.current) return;
         e.preventDefault();
         setSearchActive(true);
         setSearchQ('');
@@ -865,6 +981,15 @@ export function PreviewPane(props: Props) {
 
   return (
     <div className={full ? 'pv-full' : undefined} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      {/* 办公文档悬浮页码（底部居中、半透明；滚动时跟随当前页更新） */}
+      {showPageIndicator && indicatorPos && officePage ? (
+        <div
+          className="office-page-indicator"
+          style={{ left: indicatorPos.left, bottom: indicatorPos.bottom }}
+        >
+          {t('fs.office.pageIndicator', { cur: officePage.cur, total: officePage.total })}
+        </div>
+      ) : null}
       <div className="row" style={{ marginBottom: full ? 0 : 8, flexWrap: 'wrap' }}>
         <span className="dim">{target.name}</span>
         {note && <span className="small" style={{ color: 'var(--accent)' }}>ℹ {note}</span>}
@@ -877,7 +1002,7 @@ export function PreviewPane(props: Props) {
             </span>
           </Tooltip>
         )}
-        {searchActive ? (
+        {!officeKind && (searchActive ? (
           <span className="row" style={{ gap: 6 }}>
             <input
               autoFocus
@@ -906,7 +1031,7 @@ export function PreviewPane(props: Props) {
         ) : (
           // 🔍 搜索 (/)
           <button className="mini" onClick={() => setSearchActive(true)}>{t('fs.pv.searchBtn')}</button>
-        )}
+        ))}
         {/* 编辑态「稍后看」：紧挨搜索按钮（与浏览态的位置习惯一致） */}
         {editing && (
           <Tooltip content={t('fs.pv.laterTip')}>
@@ -916,7 +1041,7 @@ export function PreviewPane(props: Props) {
         {!editing && (
           <>
         {/* 代码大纲（非 md）：函数 / 类 / 方法，点一条滚到对应行 */}
-        {!isMd && !target.img && outlineItems.length > 0 && (
+        {!isMd && !target.img && !officeKind && outlineItems.length > 0 && (
           <Tooltip content={t('fs.pv.outlineTitle')}>
             <button
               className={`mini${outlinePop ? ' primary' : ''}`}
@@ -932,7 +1057,7 @@ export function PreviewPane(props: Props) {
         )}
         {/* 追溯：只给有版本历史的文件。DIR 项目（无版本控制）以及未版本化（?）/ 忽略（I）
             的文件都没有提交记录，不显示这个入口（而不是显示一个禁用按钮——整目录都是灰按钮） */}
-        {props.repoType !== 'dir' && target.code !== '?' && target.code !== 'I' && (
+        {props.repoType !== 'dir' && target.code !== '?' && target.code !== 'I' && !officeKind && (
           <button
             className={`mini ${blameMode ? 'primary' : ''}`}
             onClick={() => void toggleBlame()}
@@ -1058,11 +1183,22 @@ export function PreviewPane(props: Props) {
             </button>
           </Tooltip>
         )}
+        {officeKind === 'docx' && docxToc.length > 0 && (
+          // Word 文档目录：开关左侧目录栏（同 md 全屏预览的目录栏）
+          <Tooltip content={tocDockOpen ? t('fs.pv.tocDockHide') : t('fs.pv.tocDockShow')}>
+            <button
+              className={`mini${tocDockOpen ? ' primary' : ''}`}
+              onClick={() => setMdTocDock(!tocDockOpen)}
+            >
+              ☰ {t('fs.pv.tocCount', { n: docxToc.length })}
+            </button>
+          </Tooltip>
+        )}
         {/* 编辑：用系统默认程序打开（openWith 传空 exec = 默认程序）。
             **只给文本**：图片这类没有"文本编辑"的意义（二进制文档更进不到预览——双击时就被拦下了）。
             改完不回读内容：文件在别的程序手里、什么时候保存我们不知道；用户自己按「刷新」即可。
             **预览态不显示**（用户要求）：目录按钮占这个位置，且看渲染稿时想编辑本就该先切回原文。 */}
-        {!target.img && !mdPreview && (
+        {!target.img && !mdPreview && !officeKind && (
           // 选择用哪个程序打开来编辑这个文件；改完回到这里按「刷新」即可看到变更
           <Tooltip content={t('fs.pv.editTitle')}>
             <button
@@ -1285,6 +1421,15 @@ export function PreviewPane(props: Props) {
           onClose={() => setMdTocDock(false)}
         />
       )}
+      {/* Word 文档标题目录：同 md 全屏预览的左侧常驻目录栏（默认开、可关、点标题跳转、滚动跟随高亮） */}
+      {!editing && officeKind === 'docx' && tocDockOpen && docxToc.length > 0 && (
+        <MdTocDock
+          items={docxToc}
+          activeId={docxActiveId}
+          onJump={scrollToDocxHeading}
+          onClose={() => setMdTocDock(false)}
+        />
+      )}
       {editing ? (
         <InlineEditor
           // 强制按文件重挂载：即使 editing 因某个中间态多留一帧，草稿也必须来自新文件的 initialText
@@ -1339,12 +1484,21 @@ export function PreviewPane(props: Props) {
             ? { paddingRight: `max(14px, ${mdGutter}%)` }
             : null),
         }}
-        // 图片没有可复制的文字，保留浏览器原生右键行为
-        onContextMenu={target.img ? undefined : copyMenu.openMenu}
-        onMouseDownCapture={target.img ? undefined : copyMenu.captureSelection}
+        // 图片/办公文档没有可复制的文本行，保留浏览器原生右键行为
+        onContextMenu={target.img || officeKind ? undefined : copyMenu.openMenu}
+        onMouseDownCapture={target.img || officeKind ? undefined : copyMenu.captureSelection}
       >
-        {/* 图片预览：直接显示图片（点击放大复用 md-render 的放大机制） */}
-        {target.img ? (
+        {/* 办公文档预览（PDF / Word / Excel）：纯前端解析渲染，只读 */}
+        {officeKind ? (
+          <OfficeView
+            key={target.rel}
+            rel={target.rel}
+            name={target.name}
+            kind={officeKind}
+            onDocxOutline={setDocxToc}
+            onPage={setOfficePage}
+          />
+        ) : target.img ? (
           <div
             className="md-render"
             onClick={onMdRenderClick}

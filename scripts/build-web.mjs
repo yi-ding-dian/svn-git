@@ -26,6 +26,8 @@ function copyStatic() {
   const css = fs.readFileSync('src/client/style.css', 'utf8') + '\n' + fs.readFileSync('src/client/animations/animations.css', 'utf8');
   fs.writeFileSync('dist/client/style.css', css);
   fs.copyFileSync('build/icon.png', 'dist/client/icon.png');
+  // PDF 预览 worker（pdfjs-dist legacy 版，兼容旧 Chromium；运行时按 workerSrc 路径加载，随静态资源下发）
+  fs.copyFileSync('node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', 'dist/client/pdf.worker.min.mjs');
   fs.copyFileSync('src/preload/index.cjs', 'dist/preload.cjs'); // Electron preload
   // index.html 的 %BUILD_TAG% 占位符替换为最新构建戳（每次复制后立即处理）；
   // %VERSION% 换成 package.json 版本（标签页/书签标题）

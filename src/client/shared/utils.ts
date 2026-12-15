@@ -176,6 +176,21 @@ export function isKnownTextFile(path: string): boolean {
   return TEXT_EXTS.has(ext);
 }
 
+/** 办公文档预览类型：PDF / Word (.docx) / Excel (.xlsx)。
+ *  老格式 .doc / .xls / .ppt 纯前端读不了，仍按二进制处理（提示下载/外部打开）。 */
+export type OfficeFileKind = 'pdf' | 'docx' | 'xlsx';
+
+export function officeKindOf(path: string): OfficeFileKind | null {
+  const name = path.split(/[\\/]/).pop() ?? '';
+  const dot = name.lastIndexOf('.');
+  if (dot < 0) return null;
+  const ext = name.slice(dot + 1).toLowerCase();
+  if (ext === 'pdf') return 'pdf';
+  if (ext === 'docx') return 'docx';
+  if (ext === 'xlsx') return 'xlsx';
+  return null;
+}
+
 /** 勾选集合（checkbox 列表）：初始集合 + 单项切换 */
 export function useCheckedSet(initial: string[]) {
   const [checked, setChecked] = useState<Set<string>>(() => new Set(initial));
