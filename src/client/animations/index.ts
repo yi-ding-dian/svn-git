@@ -3,7 +3,7 @@
  *  调用方只 import 本文件，不深入各模块路径。 */
 export { launchMagicFlight } from './magic-flight.js';
 export type { FlightTarget } from './magic-flight.js';
-export { flyToSessionPill } from './flight-to-pill.js';
+export { flyToSessionPill, flyToTerminalPill } from './flight-to-pill.js';
 export { findRowEl } from './shared.js';
 export { flashBreadcrumbs } from './motion.js';
 export { flyRowsToTrash, captureRowsForTrash, playRowsToTrash } from './trash-fly.js';

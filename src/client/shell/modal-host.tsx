@@ -55,11 +55,18 @@ import { FontModal } from '../appearance/font-modal.js';
 import { TerminalModal } from '../terminal/terminal.js';
 import { SshTerminalModal } from '../ssh/ssh-terminal.js';
 import {
-  useSshSession,
+  useSshSessions,
   minimizeSshSession,
   closeSshSession,
+  renameSshSession,
 } from '../ssh/ssh-session.js';
-import { useTerminalSession, minimizeTerminal, closeTerminal } from '../terminal/terminal-session.js';
+import {
+  useTerminalSessions,
+  minimizeTerminal,
+  closeTerminal,
+  renameTerminal,
+} from '../terminal/terminal-session.js';
+import { SessionCapsules } from './session-capsules.js';
 import { OpenModal } from '../repo/open.js';
 import { IconOk } from '../ui/icons.js';
 import { pathAutoWidth, baseName } from '../shared/utils.js';
@@ -160,39 +167,45 @@ export interface ModalHostProps {
   };
 }
 
-/** 终端宿主：常驻挂载；最小化只隐藏（命令继续），关闭（active=false）才卸载并中断命令 */
+/** 快速终端宿主：多会话常驻挂载；最小化只隐藏（命令继续），关闭（从 store 移除）才卸载并中断命令 */
 function TerminalHost(props: { repoRoot: string; repoType: string; onChanged: () => void; defaultDir?: string }) {
-  const session = useTerminalSession();
-  if (!session.active) return null;
+  const sessions = useTerminalSessions();
   return (
-    <TerminalModal
-      key={session.instance}
-      visible={session.visible}
-      initialDir={session.dir ?? props.defaultDir}
-      initialCommand={session.command}
-      repoRoot={props.repoRoot}
-      repoType={props.repoType}
-      onChanged={props.onChanged}
-      onMinimize={minimizeTerminal}
-      onClose={closeTerminal}
-    />
+    <>
+      {sessions.map((s) => (
+        <TerminalModal
+          key={s.id}
+          session={s}
+          defaultDir={props.defaultDir}
+          repoRoot={props.repoRoot}
+          repoType={props.repoType}
+          onChanged={props.onChanged}
+          onMinimize={() => minimizeTerminal(s.id)}
+          onClose={() => closeTerminal(s.id)}
+          onRename={(name) => renameTerminal(s.id, name)}
+        />
+      ))}
+    </>
   );
 }
 
-/** SSH 终端宿主：常驻挂载；最小化只隐藏（SSH 连接不断），关闭才卸载 */
+/** SSH 终端宿主：多会话常驻挂载；最小化只隐藏（SSH 连接不断），关闭（从 store 移除）才卸载 */
 function SshTerminalHost(props: { repoRoot: string; defaultDir?: string }) {
-  const session = useSshSession();
-  if (!session.active) return null;
+  const sessions = useSshSessions();
   return (
-    <SshTerminalModal
-      key={session.instance}
-      visible={session.visible}
-      initialDir={session.dir ?? props.defaultDir}
-      initialCommand={session.command}
-      repoRoot={props.repoRoot}
-      onMinimize={minimizeSshSession}
-      onClose={closeSshSession}
-    />
+    <>
+      {sessions.map((s) => (
+        <SshTerminalModal
+          key={s.id}
+          session={s}
+          defaultDir={props.defaultDir}
+          repoRoot={props.repoRoot}
+          onMinimize={() => minimizeSshSession(s.id)}
+          onClose={() => closeSshSession(s.id)}
+          onRename={(name) => renameSshSession(s.id, name)}
+        />
+      ))}
+    </>
   );
 }
 
@@ -402,10 +415,12 @@ export function ModalHost(props: ModalHostProps) {
           onClose={() => setModal(null)}
         />
       )}
-      {/* 终端常驻：最小化只隐藏窗口、命令继续；关闭（×）才卸载并中断 */}
+      {/* 终端常驻：多会话；最小化只隐藏窗口、命令继续；关闭（×）才卸载并中断 */}
       <TerminalHost repoRoot={repo?.root ?? ''} repoType={repo?.type ?? ''} onChanged={refreshInfo} defaultDir={browseDir} />
-      {/* SSH 终端常驻：最小化只隐藏、SSH 会话保持连接；关闭/断开才结束 */}
+      {/* SSH 终端常驻：多会话；最小化只隐藏、SSH 会话保持连接；关闭/断开才结束 */}
       <SshTerminalHost repoRoot={repo?.root ?? ''} defaultDir={browseDir} />
+      {/* 最小化终端的悬浮胶囊条（可拖动；点胶囊恢复窗口） */}
+      <SessionCapsules />
 
       {/* Web SSH 终端由常驻 SshTerminalHost 渲染（最小化不卸载） */}
 

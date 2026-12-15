@@ -1,71 +1,94 @@
-/** 终端会话状态（模块级）：让终端窗口"最小化不卸载"。
+/** 快速命令终端会话（模块级多会话 store）：支持多开，最小化只隐藏窗口（组件保持挂载、命令继续跑）。
  *
- *  终端组件卸载会用 effect cleanup 中断正在跑的命令；因此：
- *  - 「最小化」只把 visible 置 false（组件保持挂载，fetch/子进程继续）
- *  - 「打开终端」在没有实例时新建（instance+1），已有实例时只恢复显示
- *  - 「关闭 ×」才 active=false，组件卸载并中断命令
+ *  每个浏览器页面各有一份（模块级 store 只在当前页面内），多人共享访问时互不影响。
  *
- *  每个浏览器页面各有一份（模块级 store 只在当前页面内），多人共享时互不影响。 */
+ *  - 「终端」/ 窗口里的「+」= 新建一个会话（每次新开）
+ *  - 「最小化 −」= visible 置 false（窗口收起、命令继续），由右下角胶囊恢复
+ *  - 「关闭 ✕」= 从列表移除 → 组件卸载 → 流式请求中断、命令结束 */
 import { useSyncExternalStore } from 'react';
+import { nextTerminalIdentity, releaseTerminalIdentity, type TerminalRunStatus } from '../shared/terminal-sessions.js';
 
-export interface TerminalSessionState {
-  /** 有活动终端实例（组件常驻挂载） */
-  active: boolean;
-  /** 窗口是否可见；false = 最小化到后台，命令继续运行 */
-  visible: boolean;
-  /** 打开参数：仅在新建实例时生效 */
+export interface TerminalSession {
+  id: number;
+  /** 显示名：默认「终端n」，可重命名 */
+  title: string;
+  /** 创建顺序（共用编号，胶囊按它排序） */
+  order: number;
+  /** 打开参数：仅新建时生效 */
   dir?: string;
   command?: string;
-  /** 实例序号：新建时 +1，TerminalModal 以它为 key 重置内部状态 */
-  instance: number;
+  /** 窗口是否可见；false = 最小化到胶囊（组件保持挂载，命令继续运行） */
+  visible: boolean;
+  status: TerminalRunStatus;
 }
 
-let state: TerminalSessionState = { active: false, visible: false, instance: 0 };
+let sessions: TerminalSession[] = [];
+let nextId = 1;
 const listeners = new Set<() => void>();
 
-function set(next: Partial<TerminalSessionState>): void {
-  state = { ...state, ...next };
+function emit(): void {
   for (const l of listeners) l();
 }
 
-/** 打开终端：无实例时新建；已有实例（含最小化）只恢复显示。
- *  **后台有命令在跑时忽略新的 dir/command**——不能为了执行新脚本顶掉正在跑的命令；
- *  用户可在恢复后的终端里手动执行。 */
-export function openTerminal(opts?: { dir?: string; command?: string }): void {
-  if (state.active) {
-    set({ visible: true });
-    return;
-  }
-  set({
-    active: true,
-    visible: true,
-    dir: opts?.dir,
-    command: opts?.command,
-    instance: state.instance + 1,
+function patch(id: number, p: Partial<TerminalSession>): void {
+  let changed = false;
+  sessions = sessions.map((s) => {
+    if (s.id !== id) return s;
+    changed = true;
+    return { ...s, ...p };
   });
+  if (changed) emit();
 }
 
-/** 最小化：保持挂载与运行（由终端组件负责注册后台任务/飞行线） */
-export function minimizeTerminal(): void {
-  if (state.active) set({ visible: false });
+/** 新建一个快速命令终端会话并返回 id（每次调用都新开一个） */
+export function openTerminal(opts?: { dir?: string; command?: string }): number {
+  const id = nextId++;
+  const { title, order } = nextTerminalIdentity();
+  sessions = [
+    ...sessions,
+    { id, title, order, dir: opts?.dir, command: opts?.command, visible: true, status: 'idle' },
+  ];
+  emit();
+  return id;
 }
 
-/** 从任务面板恢复终端窗口 */
-export function showTerminal(): void {
-  if (state.active) set({ visible: true });
+/** 最小化：窗口隐藏，命令继续运行（胶囊可恢复） */
+export function minimizeTerminal(id: number): void {
+  patch(id, { visible: false });
 }
 
-/** 真关闭：组件卸载（effect cleanup 会中断仍在跑的命令） */
-export function closeTerminal(): void {
-  set({ active: false, visible: false, dir: undefined, command: undefined });
+/** 从胶囊恢复显示 */
+export function showTerminal(id: number): void {
+  patch(id, { visible: true });
 }
 
-export function useTerminalSession(): TerminalSessionState {
-  return useSyncExternalStore(
-    (cb) => {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-    () => state,
-  );
+/** 真关闭：从列表移除 → 组件卸载（effect cleanup 中断仍在跑的命令） */
+export function closeTerminal(id: number): void {
+  if (!sessions.some((s) => s.id === id)) return;
+  sessions = sessions.filter((s) => s.id !== id);
+  releaseTerminalIdentity();
+  emit();
+}
+
+export function renameTerminal(id: number, title: string): void {
+  const name = title.trim();
+  if (name) patch(id, { title: name });
+}
+
+/** 组件上报运行状态（驱动胶囊颜色/外框） */
+export function setTerminalStatus(id: number, status: TerminalRunStatus): void {
+  if (!sessions.some((s) => s.id === id)) return;
+  if (sessions.find((s) => s.id === id)?.status === status) return;
+  patch(id, { status });
+}
+
+function subscribe(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
+export function useTerminalSessions(): TerminalSession[] {
+  return useSyncExternalStore(subscribe, () => sessions);
 }

@@ -18,3 +18,22 @@ export function flyToSessionPill(from: { x: number; y: number }, key: string): v
   };
   requestAnimationFrame(find);
 }
+
+/** 终端最小化起飞特效：从「−」按钮飞向右下角刚出现的终端胶囊。
+ *  胶囊是 minimize 之后才渲染的，这里逐帧等它挂上 DOM（最多约 500ms）；
+ *  找不到（比如同帧又被恢复）就静默跳过。 */
+export function flyToTerminalPill(from: { x: number; y: number }, key: string): void {
+  const t0 = performance.now();
+  const find = () => {
+    const el = [...document.querySelectorAll<HTMLElement>('[data-terminal-pill]')].find(
+      (x) => x.dataset.terminalPill === key,
+    );
+    if (el) {
+      const r = el.getBoundingClientRect();
+      launchMagicFlight(from, { x: r.left + r.width / 2, y: r.top + r.height / 2, pulseEl: el });
+      return;
+    }
+    if (performance.now() - t0 < 500) requestAnimationFrame(find);
+  };
+  requestAnimationFrame(find);
+}

@@ -201,6 +201,25 @@ export function attachSshWebSocket(server: http.Server): void {
                 /* ignore */
               }
             }
+            // 命令执行状态钩子（给右下角终端胶囊用）：bash 用 PROMPT_COMMAND、zsh 用 precmd，
+            // 每次回到提示符输出不可见的 OSC 777 标记（xterm.js 捕获，不显示到屏幕）。
+            // eval 包住 zsh 的数组赋值：dash/sh 解析阶段不会语法报错。
+            // 安装后立即输出 hooked 标记，前端据此确认钩子已生效（其他 shell 不误判黄/绿）。
+            const hookCommand =
+              "__svngit_mark() { printf '\\033]777;svngit;%s\\007' \"$1\"; }; " +
+              "__svngit_mark_prompt() { __svngit_mark prompt; }; " +
+              "if [ -n \"${BASH_VERSION:-}\" ]; then " +
+              "PROMPT_COMMAND=\"__svngit_mark prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}\"; " +
+              "__svngit_mark hooked; " +
+              "elif [ -n \"${ZSH_VERSION:-}\" ]; then " +
+              "eval 'precmd_functions+=(__svngit_mark_prompt)'; " +
+              "__svngit_mark hooked; " +
+              'fi';
+            try {
+              s.write(`${hookCommand}\n`);
+            } catch {
+              /* ignore */
+            }
             // 可执行脚本右键的预输入由前端在提示符就绪后发送（避免在 shell 初始化前写入）
             s.on('data', (d: Buffer) => send({ type: 'data', data: d.toString('base64') }));
             s.on('close', () => {

@@ -2393,3 +2393,80 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 }
 .term-complete-item:hover { background: var(--panel2); }
 .term-complete-item.active { background: var(--panel2); color: var(--accent); }
+
+/* ---------- 终端浮动窗口（多开可叠放） ---------- */
+.floating-window { position: fixed; z-index: 90; }
+.floating-window .fw-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--border);
+  cursor: grab; user-select: none;
+}
+.floating-window .fw-head:active { cursor: grabbing; }
+.fw-title { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 45%; }
+.fw-title-editable { cursor: text; }
+.fw-title-input { width: 150px !important; padding: 2px 6px !important; font-size: 14px; flex-shrink: 0; }
+.fw-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fw-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.fw-btn {
+  width: 26px; height: 26px; padding: 0; border: none; background: transparent; color: var(--dim);
+  border-radius: 5px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 15px; line-height: 1;
+}
+.fw-btn:hover { background: var(--panel2); color: var(--text); }
+.fw-close:hover { background: var(--err); color: #fff; }
+.fw-resize { position: absolute; z-index: 5; }
+.fw-resize-e { top: 0; bottom: 12px; right: -2px; width: 7px; cursor: ew-resize; }
+.fw-resize-s { left: 0; right: 12px; bottom: -2px; height: 7px; cursor: ns-resize; }
+.fw-resize-se { right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+
+/* ---------- 终端最小化胶囊（整组可拖动，位置记住） ---------- */
+.tcapsules {
+  position: fixed; z-index: 285;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  user-select: none; touch-action: none; cursor: grab;
+}
+.tcapsules.dragging { cursor: grabbing; }
+.tcapsule {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 10px; border-radius: 999px;
+  background: var(--panel); color: var(--text);
+  border: 1.5px solid var(--border);
+  box-shadow: 0 3px 10px rgba(0,0,0,.18);
+  font-size: 12px; white-space: nowrap; cursor: pointer;
+  transition: border-color .15s, box-shadow .15s;
+}
+.tcapsule:hover { box-shadow: 0 4px 14px rgba(0,0,0,.28); }
+.tcapsule-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex-shrink: 0; }
+.tcapsule.idle { border-color: var(--border); }
+.tcapsule.idle .tcapsule-dot { background: var(--dim); }
+.tcapsule.busy { border-color: var(--warn); }
+.tcapsule.busy .tcapsule-dot { background: var(--warn); }
+.tcapsule.done { border-color: var(--ok); }
+.tcapsule.done .tcapsule-dot { background: var(--ok); }
+.tcapsule.error { border-color: var(--err); }
+.tcapsule.error .tcapsule-dot { background: var(--err); }
+.tcapsule-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.tcapsule-input { width: 96px; height: 20px; padding: 0 4px !important; font-size: 12px; border-radius: 4px; }
+
+/* 终端胶囊提醒动画：未查看的完成（绿）循环向上跳；失败/断开（红）左右轻抖。
+   点开查看状态变灰（idle）后动画自然停止；拖动胶囊条时暂停（停在当前帧），减少动态效果时不播。 */
+.tcapsule.done { box-shadow: 0 3px 12px rgba(63, 185, 80, 0.35); animation: tcapsule-bounce 1.2s ease-in-out infinite; }
+.tcapsule.error { box-shadow: 0 3px 12px rgba(248, 81, 73, 0.35); animation: tcapsule-shake 0.9s ease-in-out infinite; }
+@keyframes tcapsule-bounce {
+  0%, 100% { transform: translateY(0); }
+  35% { transform: translateY(-6px); }
+  55% { transform: translateY(0); }
+  70% { transform: translateY(-3px); }
+  85% { transform: translateY(0); }
+}
+@keyframes tcapsule-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-3px); }
+  40% { transform: translateX(3px); }
+  60% { transform: translateX(-2px); }
+  80% { transform: translateX(2px); }
+}
+.tcapsules.dragging .tcapsule { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .tcapsule.done, .tcapsule.error { animation: none; }
+}

@@ -15,15 +15,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { t } from '../../shared/i18n/index.js';
 import { get, post } from '../shared/api.js';
 import { isImeComposing } from '../shared/utils.js';
-import { startExternalTask, cancelTask, type ExternalTaskHandle } from '../shared/tasks.js';
-import { launchMagicFlight } from '../animations/index.js';
-import { ModalShell } from '../ui/modal-shell.js';
+import { openTerminal, setTerminalStatus, type TerminalSession } from './terminal-session.js';
+import { FloatingWindow } from '../ui/floating-window.js';
+import { flyToTerminalPill } from '../animations/index.js';
 import { ConfirmModal } from '../ui/prompt.js';
 import { Tooltip } from '../ui/tooltip.js';
 import { IconMinimize } from '../ui/icons.js';
 import { wordAt, commandCandidates, subcommandCandidates, commonPrefix } from './complete.js';
-import { SummaryBlock } from './terminal-summary.js';
-
 import type { Completion, Entry, Seg } from './terminal-types.js';
 import { clip, clipSegments, fmtElapsed, optionDescOf } from './terminal-text.js';
 import { TerminalEntryView } from './terminal-entry.js';
@@ -31,27 +29,24 @@ import { TerminalInputBar } from './terminal-input.js';
 import { ENTRIES_KEY, ENTRIES_MAX, HIST_KEY, HIST_MAX, loadEntries, loadHistory } from './terminal-storage.js';
 
 export function TerminalModal(props: {
-  initialDir?: string;
-  /** 打开后自动执行的命令（右键脚本「终端（在服务器上执行）」）：执行记录里会显示命令行 */
-  initialCommand?: string;
+  /** 会话（多会话 store：标题/可见性/创建参数） */
+  session: TerminalSession;
+  /** 当前浏览目录（相对仓库根）：会话未指定目录时使用 */
+  defaultDir?: string;
   repoRoot?: string;
   /** 仓库类型（'svn' | 'git' | ''）：决定空状态示例和输入框提示给哪套命令 ——
    *  在 SVN 项目里提示 git 命令会误导（用户实报） */
   repoType?: string;
-  /** 命令**真的执行过**就回调（成功/失败/超时/中断都算）——让宿主重拉界面。
-   *  终端能改的东西比分支弹窗还宽（分支名 / 工作区 / 索引 / 标签），不刷界面就会一直显示旧状态
-   *  （用户实报：`git branch -m master main` 跑成功，顶栏还挂着 `[master]`）。
-   *  **没执行的不调**：被后端拒绝、危险命令待确认 —— 那时压根没跑，刷了是假动作。 */
+  /** 命令**真的执行过**就回调（成功/失败/超时/中断都算）——让宿主重拉界面。 */
   onChanged?: () => void;
-  /** 窗口是否可见：false = 最小化到后台。**组件保持挂载**，正在跑的命令/输出不丢 */
-  visible: boolean;
-  /** 最小化到后台（只隐藏窗口；命令继续跑，由组件负责注册后台任务/飞行线） */
+  /** 最小化到右下角胶囊（窗口隐藏，命令继续运行） */
   onMinimize: () => void;
   onClose: () => void;
+  onRename: (title: string) => void;
 }) {
   /** 执行目录（相对仓库根；'' = 仓库根）。初值 = 打开终端时文件浏览器停在哪（后端会做越界校验）。
    *  「回根目录」只改这个值、**不清已有记录** —— 记录是历史，跟当前在哪跑是两回事。 */
-  const [cwd, setCwd] = useState(props.initialDir ?? '');
+  const [cwd, setCwd] = useState(props.session.dir ?? props.defaultDir ?? '');
   /** 仓库目录名：路径前缀（`svn-git/src/server/routes`）。只显示相对路径的话，
    *  在根目录时写"仓库根"看不出是哪个仓库（用户要求根目录也把名字显出来）。 */
   const repoName = (props.repoRoot ?? '').replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? '';
@@ -120,12 +115,6 @@ export function TerminalModal(props: {
   const abortRef = useRef<AbortController | null>(null);
   /** 最近一段输出（有界）：发送输入时据此解析「4 · 全量编译…」这类选项含义 */
   const recentOutRef = useRef('');
-  /** 后台任务句柄：最小化时若命令在跑则注册；命令结束/关闭时收尾并清空 */
-  const taskRef = useRef<ExternalTaskHandle | null>(null);
-  /** 当前正在执行的命令（最小化注册任务时取标题） */
-  const currentCmdRef = useRef('');
-  /** 标题栏「−」按钮（飞行线起点） */
-  const minBtnRef = useRef<HTMLButtonElement | null>(null);
   /** 当前执行的输入会话 id（流式 start 事件下发）：执行中把输入框内容发到该命令的 stdin */
   const sessionRef = useRef<string | null>(null);
   /** 发送输入失败提示（显示在输入行下方；成功或下一次输入清除） */
@@ -187,6 +176,7 @@ export function TerminalModal(props: {
 
   const runCmd = async (cmd: string) => {
     setBusy(true);
+    setTerminalStatus(props.session.id, 'busy');
     /** 本条的起始时间：结束时算总耗时（远程共享执行脚本时，用户需要看到"跑完了、用了多久"） */
     const startedAt = Date.now();
     recentOutRef.current = ''; // 新命令：选项解析只看本次输出
@@ -194,7 +184,6 @@ export function TerminalModal(props: {
     sessionRef.current = null;
     const ac = new AbortController();
     abortRef.current = ac;
-    currentCmdRef.current = cmd;
     // 先插一条"运行中"记录，输出边收边追加（结束时补齐退出状态并落盘）
     setEntries((prev) => [...prev, { cmd, dir: cwd, stdout: '', stderr: '', ok: false, running: true }]);
     let out = '';
@@ -254,15 +243,8 @@ export function TerminalModal(props: {
     /** 收尾：补齐 ok/note、取消运行中标记、写入会话存储 */
     const finish = (patch: Partial<Entry>) => {
       clearFlushTimer();
-      // 最小化时注册的后台任务：命令结束（成功/失败/中断）即收尾，任务面板显示结果
-      const tk = taskRef.current;
-      if (tk) {
-        taskRef.current = null;
-        tk.finish({
-          ok: patch.ok === true,
-          message: patch.note ?? (patch.ok === true ? t('term.taskDone') : t('term.taskFailed')),
-        });
-      }
+      // 胶囊状态：只反映本终端实例自己执行的命令（新开的终端保持灰，不受共享历史影响）
+      setTerminalStatus(props.session.id, patch.ok === true ? 'done' : 'error');
       setEntries((prev) => {
         if (!prev.length) return prev;
         const last = prev[prev.length - 1]!;
@@ -381,7 +363,6 @@ export function TerminalModal(props: {
       props.onChanged?.(); // 中断同样可能改了一半（如 git 改完文件才被 Ctrl+C）：不能还显示旧状态
     } finally {
       sessionRef.current = null; // 命令结束：不再接受输入
-      currentCmdRef.current = '';
       setBusy(false);
       abortRef.current = null;
       inputRef.current?.focus();
@@ -394,9 +375,9 @@ export function TerminalModal(props: {
    *  会被 loadEntries 的 setEntries 覆盖，面板看起来像什么都没发生（实报）。 */
   const autoRan = useRef(false);
   useEffect(() => {
-    if (!props.initialCommand || !entriesReady || autoRan.current) return;
+    if (!props.session.command || !entriesReady || autoRan.current) return;
     autoRan.current = true;
-    const cmd = props.initialCommand;
+    const cmd = props.session.command;
     saveHistory(cmd);
     void runCmd(cmd);
     // 命令是"打开参数"：只在打开时执行一次；entriesReady 只等首次加载
@@ -423,37 +404,35 @@ export function TerminalModal(props: {
     return () => window.clearInterval(timer);
   }, [busy]);
 
+  /** 窗口可见 = 用户正在看：完成/失败提醒色（绿/红）清成空闲灰（只有最小化时完成才保留提醒） */
+  useEffect(() => {
+    if (props.session.visible && (props.session.status === 'done' || props.session.status === 'error')) {
+      setTerminalStatus(props.session.id, 'idle');
+    }
+  }, [props.session.visible, props.session.status, props.session.id]);
+
+  /** 同目录再开一个快速终端 */
+  const openAnother = () => {
+    openTerminal({ dir: props.session.dir ?? props.defaultDir ?? (cwd || undefined) });
+  };
+
   /** 关闭确认：命令执行中点关闭先问一声（关闭会中断正在跑的命令） */
   const [closeAsk, setCloseAsk] = useState(false);
   const requestClose = () => {
     if (busy) setCloseAsk(true);
     else props.onClose();
   };
-  /** 最小化到后台：命令在跑时注册任务 + 飞行线；窗口隐藏但组件不卸载，命令继续 */
-  const minimizeToBack = () => {
-    if (busy && !taskRef.current) {
-      const cmd = currentCmdRef.current.trim();
-      const short = cmd.length > 40 ? `${cmd.slice(0, 40)}…` : cmd || t('term.title');
-      taskRef.current = startExternalTask({
-        kind: 'terminal',
-        title: t('term.taskTitle', { cmd: short }),
-        onCancel: () => abortRef.current?.abort(),
-      });
-    }
-    if (busy) {
-      const r = minBtnRef.current?.getBoundingClientRect();
-      if (r) launchMagicFlight({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  /** 最小化到右下角胶囊：先播「飞向胶囊」特效，再隐藏窗口（胶囊由 store 渲染） */
+  const minimizeToBack = (e?: React.MouseEvent<HTMLButtonElement>): void => {
+    if (e) {
+      const r = e.currentTarget.getBoundingClientRect();
+      flyToTerminalPill({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, `term:${props.session.id}`);
     }
     props.onMinimize();
   };
-  /** 卸载兜底：无论怎么离开（真关闭/切项目/刷新），都中断流式请求并结束后台任务，
-   *  否则服务端子进程会一直跑、任务面板也会永远停在 running */
+  /** 卸载兜底：无论怎么离开（真关闭/切项目/刷新），都中断流式请求，否则服务端子进程会一直跑 */
   useEffect(
     () => () => {
-      if (taskRef.current) {
-        cancelTask(taskRef.current.id);
-        taskRef.current = null;
-      }
       abortRef.current?.abort();
     },
     [],
@@ -725,29 +704,20 @@ export function TerminalModal(props: {
     }
   };
 
-  // 最小化：只隐藏窗口，组件保持挂载（命令/输出/记录都不丢）
-  if (!props.visible) return null;
-
+  // 最小化：窗口 display:none（FloatingWindow 控制），组件保持挂载（命令/输出/记录都不丢）
   return (
     <>
-      <ModalShell
-        title={
+      <FloatingWindow
+        title={props.session.title}
+        subtitle={
           <>
-            {/* 终端 */}
-            {t('term.title')}
-            {/* 执行目录显示在标题旁（用户要求）：一眼看到命令会在哪跑 */}
-            <span
-              className="dim small"
-              style={{ marginLeft: 10, fontWeight: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-            >
-              · {fullPath}
-            </span>
+            · {fullPath}
             {cwd !== '' && (
               // 把执行目录切回仓库根（已经跑过的记录保留，只影响后面的命令）
               <Tooltip content={t('term.backToRootTitle')}>
                 <button
                   className="mini"
-                  style={{ marginLeft: 10, fontWeight: 400 }}
+                  style={{ marginLeft: 8, fontWeight: 400 }}
                   onClick={() => setCwd('')}
                 >
                   {/* 回根目录 */}
@@ -758,20 +728,24 @@ export function TerminalModal(props: {
           </>
         }
         titleExtra={
-          <Tooltip content={t('term.minimize')}>
-            <button
-              ref={minBtnRef}
-              className="terminal-min"
-              aria-label={t('term.minimize')}
-              onClick={minimizeToBack}
-            >
-              {/* 一条 SVG 横线：不同系统字体/伪元素的粗细长度不可控，统一放到 ui/icons */}
-              <IconMinimize size={24} />
-            </button>
-          </Tooltip>
+          <>
+            <Tooltip content={t('term.new')}>
+              <button className="fw-btn" aria-label={t('term.new')} onClick={openAnother}>
+                +
+              </button>
+            </Tooltip>
+            <Tooltip content={t('term.minimize')}>
+              <button className="fw-btn" aria-label={t('term.minimize')} onClick={minimizeToBack}>
+                {/* 一条 SVG 横线：不同系统字体/伪元素的粗细长度不可控，统一放到 ui/icons */}
+                <IconMinimize size={14} />
+              </button>
+            </Tooltip>
+          </>
         }
+        visible={props.session.visible}
         width={880}
         height={560}
+        onRename={props.onRename}
         onClose={requestClose}
         foot={
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
@@ -853,7 +827,7 @@ export function TerminalModal(props: {
           submit={submit}
           sendErr={sendErr}
         />
-      </ModalShell>
+      </FloatingWindow>
 
       {cfm && (
         <ConfirmModal
@@ -891,11 +865,7 @@ export function TerminalModal(props: {
           danger
           onConfirm={() => {
             setCloseAsk(false);
-            // 真关闭 = 中断命令；后台任务一并取消（任务面板显示已取消）
-            if (taskRef.current) {
-              cancelTask(taskRef.current.id);
-              taskRef.current = null;
-            }
+            // 真关闭 = 中断命令
             abortRef.current?.abort(); // 中断流式请求 → 服务端 res close → 杀进程组
             props.onClose();
           }}
