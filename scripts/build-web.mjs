@@ -2,6 +2,7 @@
 import { build, context } from 'esbuild';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { xtermImePatchPlugin } from './esbuild-xterm-ime.mjs';
 
 const WATCH = process.argv.includes('--watch');
 
@@ -47,6 +48,8 @@ const OPTIONS = {
   // xterm 的样式文件按文本导入，在组件里一次性注入 <style>（避免 esbuild 额外产出 app.css）
   loader: { '.css': 'text' },
   define: { __DEV__: WATCH ? 'true' : 'false' },
+  // xterm 6.0.0 的 IME 输入回归修复（构建时注入，不改 node_modules）
+  plugins: [xtermImePatchPlugin()],
 };
 
 if (!WATCH) {
