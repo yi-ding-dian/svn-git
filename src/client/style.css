@@ -2470,3 +2470,28 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 @media (prefers-reduced-motion: reduce) {
   .tcapsule.done, .tcapsule.error { animation: none; }
 }
+
+/* ---------- 列表模式表头（点击列名排序） ---------- */
+.fs-list-head {
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px;
+  position: sticky; top: 0; z-index: 2;
+  background: var(--bg); border-bottom: 1px solid var(--border);
+  color: var(--dim); font-size: 12px; user-select: none;
+}
+.fs-list-head .fs-list-th {
+  display: inline-flex; align-items: center; gap: 3px; padding: 1px 4px;
+  border: none; background: transparent; color: inherit; font-size: 12px;
+  cursor: pointer; border-radius: 4px; white-space: nowrap;
+}
+.fs-list-head .fs-list-th:hover { background: var(--panel2); color: var(--text); }
+.fs-list-head .fs-list-th.active { color: var(--text); font-weight: 600; }
+.fs-sort-arrow { font-size: 9px; line-height: 1; }
+.fs-list-head-name { flex: 1; min-width: 0; padding-left: 78px; }
+/* 列宽与行内三列（.fs-col-*）保持一致：表头与各行竖着对齐 */
+.fs-list-head .fs-list-col-type, .tree-row .fs-col-type {
+  width: 88px; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.fs-list-head .fs-list-col-size, .tree-row .fs-col-size { width: 84px; flex-shrink: 0; text-align: right; }
+.fs-list-head .fs-list-col-mtime, .tree-row .fs-col-mtime { width: 120px; flex-shrink: 0; text-align: right; }
+.fs-list-head .fs-list-col-size .fs-list-th,
+.fs-list-head .fs-list-col-mtime .fs-list-th { width: 100%; justify-content: flex-end; }

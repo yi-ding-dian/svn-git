@@ -5,6 +5,8 @@ import { IconRename } from '../ui/icons.js';
 import { cmdOfRepo } from '../shared/cmd-preview.js';
 import type { CtxMenuItem } from '../ui/context-menu.js';
 import type { LineCondition } from '../../shared/types.js';
+import { compareName } from '../../shared/types.js';
+import { codeRank } from '../shared/api.js';
 
 export type Filter = 'changed' | 'new' | 'deleted';
 export type Mode = 'list' | 'tree' | 'browse';
@@ -167,4 +169,107 @@ export function statusColor(code?: string): string | undefined {
     case '?': return 'var(--dim)';
     default: return undefined;
   }
+}
+
+/** ---------- 列表模式：表头排序 + 文件类型列 ---------- */
+export type FsSortKey = 'name' | 'type' | 'size' | 'mtime';
+export interface FsSort {
+  key: FsSortKey;
+  dir: 'asc' | 'desc';
+}
+
+const FS_SORT_STORAGE_KEY = 'svngit-fs-sort';
+
+/** 读取记住的排序方式（损坏/非法按默认：名称升序——与原有行为一致） */
+export function loadFsSort(): FsSort {
+  try {
+    const j = JSON.parse(localStorage.getItem(FS_SORT_STORAGE_KEY) ?? 'null') as Partial<FsSort> | null;
+    const keyOk = j?.key === 'name' || j?.key === 'type' || j?.key === 'size' || j?.key === 'mtime';
+    if (keyOk && (j?.dir === 'asc' || j?.dir === 'desc')) return { key: j.key as FsSortKey, dir: j.dir };
+  } catch {
+    /* 隐私模式/损坏：按默认 */
+  }
+  return { key: 'name', dir: 'asc' };
+}
+
+export function saveFsSort(sort: FsSort): void {
+  try {
+    localStorage.setItem(FS_SORT_STORAGE_KEY, JSON.stringify(sort));
+  } catch {
+    /* 隐私模式等：本次会话内仍生效 */
+  }
+}
+
+/** 文件「类型」列显示名：目录 / 常见类别 / 未识别的「XXX 文件」 */
+export function fileTypeLabel(name: string, isDir: boolean): string {
+  if (isDir) return t('fs.kind.dir');
+  const lower = name.toLowerCase();
+  // 复合扩展名（.tar.gz 等）整体按压缩包
+  if (lower.endsWith('.tar.gz') || lower.endsWith('.tar.bz2') || lower.endsWith('.tar.xz')) return t('fs.type.archive');
+  const dot = lower.lastIndexOf('.');
+  // 无扩展名；以点开头的隐藏文件（.gitignore）不算有扩展名
+  if (dot <= 0 || dot === lower.length - 1) return t('fs.kind.file');
+  const ext = lower.slice(dot + 1);
+  const inSet = (list: string[]): boolean => list.includes(ext);
+  if (inSet(['zip', 'tar', 'gz', 'tgz', '7z', 'rar', 'bz2', 'xz', 'zst'])) return t('fs.type.archive');
+  if (inSet(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'svg', 'ico', 'avif', 'tif', 'tiff'])) return t('fs.type.image');
+  if (inSet(['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'wma'])) return t('fs.type.audio');
+  if (inSet(['mp4', 'mkv', 'avi', 'mov', 'webm', 'flv', 'wmv', 'm4v'])) return t('fs.type.video');
+  if (inSet(['exe', 'msi', 'deb', 'rpm', 'appimage', 'dmg', 'apk', 'iso'])) return t('fs.type.exec');
+  if (inSet(['sh', 'bash', 'zsh', 'bat', 'cmd', 'ps1', 'py', 'rb', 'pl', 'lua'])) return t('fs.type.script');
+  if (
+    inSet([
+      'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'java', 'kt', 'c', 'cc', 'cpp', 'cxx', 'h', 'hpp',
+      'cs', 'go', 'rs', 'php', 'swift', 'm', 'mm', 'scala', 'vue', 'svelte', 'dart',
+    ])
+  ) {
+    return t('fs.type.code');
+  }
+  if (inSet(['json', 'yml', 'yaml', 'toml', 'ini', 'conf', 'cfg', 'xml', 'env', 'properties'])) return t('fs.type.config');
+  if (inSet(['md', 'markdown', 'txt', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'log', 'rtf'])) {
+    return t('fs.type.doc');
+  }
+  return t('fs.type.extFile', { ext: ext.toUpperCase() });
+}
+
+/** 「修改时间」字符串 → 可比较的数值（YYYY/M/D HH:mm[:ss]；不补零的日期按数值比，不能直接字符串比较）。
+ *  解析失败返回 null（排序时永远排最后）。 */
+function mtimeValue(s: string): number | null {
+  const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?/.exec(s.trim());
+  if (!m) return null;
+  return (((((Number(m[1]) * 100 + Number(m[2])) * 100 + Number(m[3])) * 100 + Number(m[4])) * 100 + Number(m[5])) * 100 + Number(m[6] ?? 0));
+}
+
+/** 列表模式排序：**目录始终置顶**（各列排序只作用于目录/文件各自组内）。
+ *  - 名称列：沿用原行为（状态码分组 → 名称自然排序；升/降序作用于名称）
+ *  - 类型/大小/修改时间：按列值排序，并列按名称升序；修改时间空值/不可解析永远放最后 */
+export function sortListEntries<T extends { name: string; isDir: boolean; code: string; size: number; mtime: string }>(
+  list: T[],
+  sort: FsSort,
+): T[] {
+  const dirFactor = sort.dir === 'asc' ? 1 : -1;
+  return list.slice().sort((a, b) => {
+    const dirCmp = Number(b.isDir) - Number(a.isDir);
+    if (dirCmp !== 0) return dirCmp;
+    if (sort.key === 'name') {
+      const codeCmp = codeRank(b.code) - codeRank(a.code);
+      if (codeCmp !== 0) return codeCmp;
+      return dirFactor * compareName(a.name, b.name);
+    }
+    if (sort.key === 'type') {
+      const c = fileTypeLabel(a.name, a.isDir).localeCompare(fileTypeLabel(b.name, b.isDir), undefined, { numeric: true });
+      return c !== 0 ? dirFactor * c : compareName(a.name, b.name);
+    }
+    if (sort.key === 'size') {
+      const c = a.size - b.size;
+      return c !== 0 ? dirFactor * c : compareName(a.name, b.name);
+    }
+    const av = mtimeValue(a.mtime);
+    const bv = mtimeValue(b.mtime);
+    if (av === null && bv === null) return compareName(a.name, b.name);
+    if (av === null) return 1;
+    if (bv === null) return -1;
+    const c = av - bv;
+    return c !== 0 ? dirFactor * c : compareName(a.name, b.name);
+  });
 }

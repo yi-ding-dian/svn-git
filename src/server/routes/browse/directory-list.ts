@@ -469,10 +469,10 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       dirs.sort(compareName);
       files.sort(compareName);
       const entries = [
-        // 目录的 size/mtime 保持 0/空（原有显示），只补权限位/所有者
+        // 目录：size 保持 0（不统计目录大小），mtime 用目录自身的修改时间（列表「修改时间」列）
         ...dirs.map((name) => {
           const m = meta.get(name)!;
-          return { name, isDir: true, size: 0, mtime: '', code: '', perm: m.perm, owner: m.owner, mode: m.mode };
+          return { name, isDir: true, size: 0, mtime: m.mtime, code: '', perm: m.perm, owner: m.owner, mode: m.mode };
         }),
         ...files.map((name) => {
           const m = meta.get(name)!;
@@ -760,9 +760,10 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         }
       }
       // 目录在磁盘上存在就总是显示（svn/git status 对干净目录无条目，不 push 会丢失目录）
-      let dirMeta: { perm?: string; owner?: string; mode?: number } = {};
+      let dirMeta: { perm?: string; owner?: string; mode?: number; mtime?: string } = {};
       try {
-        dirMeta = fileMeta(fs.statSync(path.join(abs, d)));
+        const dst = fs.statSync(path.join(abs, d));
+        dirMeta = { ...fileMeta(dst), mtime: fmtMtime(dst.mtimeMs) };
       } catch {
         /* 刚被删等：不显示权限 */
       }
@@ -770,7 +771,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         name: d,
         isDir: true,
         size: 0,
-        mtime: '',
+        mtime: dirMeta.mtime ?? '',
         code,
         count,
         codes,

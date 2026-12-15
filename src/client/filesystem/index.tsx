@@ -6,7 +6,20 @@ import { IconDiff, IconRevert, IconClock, IconEyeClosed, IconEye, IconLock, Icon
 import { CodeBadge, DirBadge, TreeConflictBadge } from './badges.js';
 import { Tooltip } from '../ui/tooltip.js';
 import { ContextMenu, type CtxMenuItem } from '../ui/context-menu.js';
-import { filterEntries, parseLineCondition, statusColor, type Filter, type Mode, type VisibleRow } from './utils.js';
+import {
+  filterEntries,
+  parseLineCondition,
+  statusColor,
+  loadFsSort,
+  saveFsSort,
+  sortListEntries,
+  fileTypeLabel,
+  type FsSort,
+  type FsSortKey,
+  type Filter,
+  type Mode,
+  type VisibleRow,
+} from './utils.js';
 import type { LineCondition } from '../../shared/types.js';
 import { useLineScan, useLineRows, LineScanHeader } from './line-filter.js';
 import { buildBlankItems, buildMultiItems, buildRowItems, type MenuServices } from './menus.js';
@@ -514,14 +527,22 @@ export function FsView(props: Props) {
     [lineActive, toggleLineCollapsed, toggleExpand]
   );
 
+  /** 列表模式表头排序（点击列名切换；记住选择，刷新后保留）。目录始终置顶（见 sortListEntries）。 */
+  const [sort, setSort] = useState<FsSort>(loadFsSort);
+  const toggleSort = (key: FsSortKey) => {
+    setSort((prev) => {
+      const next: FsSort = prev.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' };
+      saveFsSort(next);
+      return next;
+    });
+  };
+
   // 列表模式条目
   const listEntries = useMemo(() => {
     if (!data) return [];
     const list = filterEntries(data.entries.filter((e) => showHidden || !e.name.startsWith('.')), filters);
-    return list
-      .slice()
-      .sort((a, b) => Number(b.isDir) - Number(a.isDir) || codeRank(b.code) - codeRank(a.code) || compareName(a.name, b.name));
-  }, [data, showHidden, filters]);
+    return sortListEntries(list, sort);
+  }, [data, showHidden, filters, sort]);
 
   // 过滤树（仅修改/仅新文件/仅删除）：拉取+折叠+扁平行由 useFilterTree 管理
   const ft = useFilterTree(data?.dir ?? '', filters, props.tick, showHidden);
@@ -1408,8 +1429,11 @@ export function FsView(props: Props) {
           </span>
         </Tooltip>
         {rowButtons({ ...e, rel })}
-        {!e.isDir && <span className="dim small nowrap">{formatFileSize(e.size)}</span>}
-        {!e.isDir && <span className="dim small nowrap" style={{ width: 110 }}>{e.mtime}</span>}
+        <span className="dim small nowrap fs-col-type" title={fileTypeLabel(e.name, e.isDir)}>
+          {fileTypeLabel(e.name, e.isDir)}
+        </span>
+        <span className="dim small nowrap fs-col-size">{e.isDir ? '' : formatFileSize(e.size)}</span>
+        <span className="dim small nowrap fs-col-mtime">{e.mtime}</span>
       </div>
     );
   };
@@ -1909,6 +1933,45 @@ export function FsView(props: Props) {
               }
             }}
           >
+            {/* 表头：点击列名排序（目录始终置顶；同列再点切换升降序，选择记住） */}
+            <div className="fs-list-head" onClick={(ev) => ev.stopPropagation()}>
+              <span className="fs-list-head-name">
+                <button
+                  className={`fs-list-th${sort.key === 'name' ? ' active' : ''}`}
+                  onClick={() => toggleSort('name')}
+                >
+                  {t('fs.list.colName')}
+                  {sort.key === 'name' && <span className="fs-sort-arrow">{sort.dir === 'asc' ? '▲' : '▼'}</span>}
+                </button>
+              </span>
+              <span className="fs-list-col-type">
+                <button
+                  className={`fs-list-th${sort.key === 'type' ? ' active' : ''}`}
+                  onClick={() => toggleSort('type')}
+                >
+                  {t('fs.list.colType')}
+                  {sort.key === 'type' && <span className="fs-sort-arrow">{sort.dir === 'asc' ? '▲' : '▼'}</span>}
+                </button>
+              </span>
+              <span className="fs-list-col-size">
+                <button
+                  className={`fs-list-th${sort.key === 'size' ? ' active' : ''}`}
+                  onClick={() => toggleSort('size')}
+                >
+                  {t('fs.list.colSize')}
+                  {sort.key === 'size' && <span className="fs-sort-arrow">{sort.dir === 'asc' ? '▲' : '▼'}</span>}
+                </button>
+              </span>
+              <span className="fs-list-col-mtime">
+                <button
+                  className={`fs-list-th${sort.key === 'mtime' ? ' active' : ''}`}
+                  onClick={() => toggleSort('mtime')}
+                >
+                  {t('fs.list.colMtime')}
+                  {sort.key === 'mtime' && <span className="fs-sort-arrow">{sort.dir === 'asc' ? '▲' : '▼'}</span>}
+                </button>
+              </span>
+            </div>
             {listEntries.length === 0 && !error && (
               <div className="empty">
                 {filters.size > 0
