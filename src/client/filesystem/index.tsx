@@ -183,6 +183,7 @@ export function FsView(props: Props) {
   };
   /** 滚动时记住位置（每帧最多写一次；目录变化在下面的 effect 里记住） */
   const onListScroll = () => {
+    lastScrollTopRef.current = listScrollRef.current?.scrollTop ?? 0;
     if (!props.repoRoot || scrollSaveRaf.current) return;
     scrollSaveRaf.current = requestAnimationFrame(() => {
       scrollSaveRaf.current = 0;
@@ -200,6 +201,7 @@ export function FsView(props: Props) {
     if (!props.repoRoot) return;
     if (lastDirRef.current === dir) return;
     lastDirRef.current = dir;
+    lastScrollTopRef.current = 0;
     saveListPos(props.repoRoot, { dir, scrollTop: 0 });
   }, [dir, props.repoRoot]);
 
@@ -266,6 +268,19 @@ export function FsView(props: Props) {
     /** 从对比视图进入：退出全屏时返回对比 */
     fromDiff?: boolean;
   } | null>(null);
+  /** 列表/网格最后一次滚动位置（内存实时跟踪）：打开预览时列表容器会被卸载，
+   *  靠它在预览关闭、列表重建后恢复到原位（而非跳回顶部） */
+  const lastScrollTopRef = useRef(0);
+  const prevPreviewRef = useRef<typeof preview>(null);
+  useEffect(() => {
+    const was = prevPreviewRef.current;
+    prevPreviewRef.current = preview;
+    // 刚打开预览（null → 目标）：记下当前列表滚动位置；胶囊恢复（applySession）已指定
+    // restoreScrollRef 时保留它（那是跨项目/挂起会话的精确位置）
+    if (!was && preview && restoreScrollRef.current == null) {
+      restoreScrollRef.current = lastScrollTopRef.current;
+    }
+  }, [preview]);
   const [showHidden, setShowHidden] = useState(false);
   const [filters, setFilters] = useState<Set<Filter>>(new Set());
   const [mode, setMode] = useState<Mode>('browse');
