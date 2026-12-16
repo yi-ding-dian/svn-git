@@ -199,6 +199,19 @@ export function FsSearchBox(props: {
   const [modeMenu, setModeMenu] = useState<{ x: number; y: number } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const wrapRef = useRef<HTMLSpanElement | null>(null);
+  /** 搜索框 + 结果下拉整体（判断「点空白处」是否在搜索区域外） */
+  const rootRef = useRef<HTMLSpanElement | null>(null);
+  /** 结果下拉是否被「点空白处」暂时收起：保留搜索词与结果，点输入框/继续输入时恢复 */
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      const root = rootRef.current;
+      if (root && e.target instanceof Node && root.contains(e.target)) return;
+      setCollapsed(true);
+    };
+    window.addEventListener('mousedown', onDown, true);
+    return () => window.removeEventListener('mousedown', onDown, true);
+  }, []);
   /** 输入框宽度：右边缘拖拽调整，持久化；越界值（手改 localStorage 等）一律回默认 */
   const [boxWidth, setBoxWidth] = useState(() => {
     const saved = Number(localStorage.getItem(WIDTH_KEY));
@@ -257,6 +270,7 @@ export function FsSearchBox(props: {
   /** 选模式：离开行数时先收掉扫描结果并恢复视图；进入行数时把光标放进输入框 */
   const chooseMode = (m: SearchMode) => {
     setModeMenu(null);
+    setCollapsed(false);
     if (m === mode) return;
     if (isLine) {
       props.onLineExit();
@@ -280,7 +294,7 @@ export function FsSearchBox(props: {
   }));
 
   return (
-    <span className="row" style={{ position: 'relative' }}>
+    <span className="row" style={{ position: 'relative' }} ref={rootRef}>
       <ResizeCursor ghostRef={ghostRef} />
       <span style={{ position: 'relative' }} ref={wrapRef}>
         {/* 模式芯片：点击弹列表选择 文件 / 内容 / 行数（三段式会把输入框挤窄，用菜单更省地方） */}
@@ -297,12 +311,20 @@ export function FsSearchBox(props: {
             isLine ? t('fs.line.placeholder') : mode === 'file' ? t('fs.search.placeholder') : t('fs.search.placeholderContent')
           }
           value={isLine ? lineQuery : fileQuery}
+          onFocus={() => {
+            if (isLine) return;
+            setCollapsed(false);
+            const q = fileQuery.trim();
+            const isCn = /[一-鿿]/.test(q); // i18n-ignore: 与 useFileSearch 相同的中文判定门槛（非界面文案）
+            if (q && q.length >= (isCn ? 1 : 2)) setShowResults(true);
+          }}
           onChange={(e) => {
             if (isLine) {
               setLineQuery(e.target.value);
               return;
             }
             setFileQuery(e.target.value);
+            setCollapsed(false);
             setActiveIdx(0);
             setSearchExpanded(false);
           }}
@@ -331,6 +353,7 @@ export function FsSearchBox(props: {
               setFileQuery('');
               setSearchExpanded(false);
               setShowResults(false);
+              setCollapsed(false);
             }
           }}
           style={{ width: boxWidth, paddingRight: isLine ? 58 : 24, paddingLeft: 52 }}
@@ -363,6 +386,7 @@ export function FsSearchBox(props: {
                 setFileQuery('');
                 setShowResults(false);
                 setActiveIdx(0);
+                setCollapsed(false);
               }}
             >
               ×
@@ -381,7 +405,7 @@ export function FsSearchBox(props: {
           mask
         />
       )}
-      {!isLine && (searching || (showResults && fileQuery.trim())) && (
+      {!isLine && !collapsed && (searching || (showResults && fileQuery.trim())) && (
         <div
           className="search-drop"
           style={{
