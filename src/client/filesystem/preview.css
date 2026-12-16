@@ -354,3 +354,15 @@
 .grid-size-opt:hover { border-color: var(--accent); }
 .grid-size-opt.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .grid-size-opt-box { border: 1.5px solid currentColor; border-radius: 2px; opacity: .7; }
+.grid-size-pop-sep { height: 1px; background: var(--border); margin: 8px 0; }
+.grid-size-sort-opts { display: flex; gap: 4px; }
+.grid-size-sort-opt {
+  flex: 1 1 auto; height: 26px; padding: 0 6px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--panel2); color: var(--text);
+  cursor: pointer; font-family: inherit; font-size: 12px; white-space: nowrap;
+}
+.grid-size-sort-opt:hover { border-color: var(--accent); }
+.grid-size-sort-opt.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.grid-size-sort-arrow { font-size: 9px; line-height: 1; }

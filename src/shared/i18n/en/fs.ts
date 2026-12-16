@@ -290,6 +290,8 @@ export const fs = {
   'fs.menu.deleteDiskNTitle': 'Move {n} item(s) to the system Trash (files not in the repository); recoverable from Trash; does not affect the repository',
   'fs.menu.copyPathN': 'Copy Full Paths ({n} item)|Copy Full Paths ({n} items)',
   'fs.menu.pathsCopied': 'Copied {n} full path|Copied {n} full paths',
+  'fs.menu.copyNameN': 'Copy File Names ({n} item)|Copy File Names ({n} items)',
+  'fs.menu.namesCopied': 'Copied {n} file name|Copied {n} file names',
   'fs.menu.deleteDirDiskTitle': 'Move this folder to the system Trash; recoverable from Trash (does not affect the repository)',
   'fs.menu.deleteFileDiskTitle': 'Move this file to the system Trash; recoverable from Trash (does not affect the repository)',
   'fs.menu.pathCopied': 'Full path copied',

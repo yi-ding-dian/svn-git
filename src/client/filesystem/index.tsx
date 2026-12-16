@@ -310,7 +310,7 @@ export function FsView(props: Props) {
     gridPopOpenTimer.current = window.setTimeout(() => {
       gridPopOpenTimer.current = null;
       const r = el.getBoundingClientRect();
-      const POP_W = 196;
+      const POP_W = 264;
       const x = Math.min(Math.max(8, r.left), window.innerWidth - POP_W - 8);
       setGridSizePop({ x, y: r.bottom + 4 });
     }, delay);
@@ -1289,8 +1289,6 @@ export function FsView(props: Props) {
     startCreate,
     startRename,
     startBatchRename: (items) => setBatchRenameItems(items),
-    sort,
-    toggleSort,
   });
   /** 「打开方式」异步取到程序列表后替换菜单第 owIdx 项的子菜单（菜单已关闭则安全跳过） */
   const menuPatchItems = (owIdx: number, subs: CtxMenuItem[]) => {
@@ -2574,9 +2572,11 @@ export function FsView(props: Props) {
       {gridSizePop && (
         <GridSizePopover
           current={gridSize}
+          sort={sort}
           x={gridSizePop.x}
           y={gridSizePop.y}
           onPick={pickGridSize}
+          onToggleSort={toggleSort}
           onMouseEnter={cancelGridPopClose}
           onMouseLeave={scheduleGridPopClose}
         />

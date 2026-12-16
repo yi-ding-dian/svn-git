@@ -4,27 +4,6 @@ import { cmdOfRepo } from '../../shared/cmd-preview.js';
 import { IconDownload, IconUpload, IconHistory, IconFolder, IconFile, IconTerminal } from '../../ui/icons.js';
 import type { CtxMenuItem } from '../../ui/context-menu.js';
 import { copyCurPathItem, pasteItem, remoteTerminalItem, sshTerminalItem, type MenuServices } from './shared.js';
-import type { FsSortKey } from '../utils.js';
-
-/** 排序方式子菜单（网格/列表共用同一排序状态；树模式不适用）：当前列带 ▲/▼，再点同项翻转方向 */
-function sortMenuItems(s: MenuServices): CtxMenuItem[] {
-  if (s.mode === 'tree') return [];
-  const cols: { key: FsSortKey; label: string }[] = [
-    { key: 'name', label: t('fs.list.colName') },
-    { key: 'type', label: t('fs.list.colType') },
-    { key: 'size', label: t('fs.list.colSize') },
-    { key: 'mtime', label: t('fs.list.colMtime') },
-  ];
-  return [
-    {
-      label: t('fs.sort.by'),
-      submenu: cols.map((c) => ({
-        label: `${c.label}${s.sort.key === c.key ? (s.sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}`,
-        action: () => s.toggleSort(c.key),
-      })),
-    },
-  ];
-}
 
 export function buildBlankItems(s: MenuServices): CtxMenuItem[] {
   // 文件夹项目（无版本控制）：只给纯文件操作——粘贴 / 复制路径 / 终端 / 文件管理器 / 新建
@@ -42,7 +21,6 @@ export function buildBlankItems(s: MenuServices): CtxMenuItem[] {
     ];
     if (s.mode !== 'tree') {
       items.push({ sep: true });
-      items.push(...sortMenuItems(s));
       items.push({
         icon: <IconFolder />,
         label: t('fs.act.newFolder'),
@@ -79,7 +57,6 @@ export function buildBlankItems(s: MenuServices): CtxMenuItem[] {
   // 新建：树模式不给（就地生成的条目在树里没处安放）
   if (s.mode !== 'tree') {
     items.push({ sep: true });
-    items.push(...sortMenuItems(s));
     items.push({
       icon: <IconFolder />,
       // 新建文件夹…

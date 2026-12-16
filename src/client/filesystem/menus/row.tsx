@@ -105,15 +105,6 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
       },
     });
     items.push({
-      icon: <IconFile />,
-      // 复制文件名
-      label: t('fs.act.copyName'),
-      action: () => {
-        // 文件名已复制
-        void copyText(row.name).then((ok) => s.onToast(ok ? t('fs.menu.nameCopied') : t('fs.menu.copyFailed'), !ok));
-      },
-    });
-    items.push({
       icon: <IconInfo />,
       // 添加说明… / 修改说明…（注入描述：单条编辑）
       label: s.descOf(row.rel) ? t('fs.act.editDesc') : t('fs.act.addDesc'),
@@ -394,15 +385,6 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
       const abs = absPath(s.root, row.rel);
       // 完整路径已复制
       void copyText(abs).then((ok) => s.onToast(ok ? t('fs.menu.pathCopied') : t('fs.menu.copyFailed'), !ok));
-    },
-  });
-  items.push({
-    icon: <IconFile />,
-    // 复制文件名
-    label: t('fs.act.copyName'),
-    action: () => {
-      // 文件名已复制
-      void copyText(row.name).then((ok) => s.onToast(ok ? t('fs.menu.nameCopied') : t('fs.menu.copyFailed'), !ok));
     },
   });
   items.push({

@@ -290,6 +290,8 @@ export const fs = {
   'fs.menu.deleteDiskNTitle': '把 {n} 项移到系统回收站（不在版本库中的文件），可从回收站恢复；不影响版本库',
   'fs.menu.copyPathN': '复制完整路径（{n} 项）',
   'fs.menu.pathsCopied': '已复制 {n} 个完整路径',
+  'fs.menu.copyNameN': '复制文件名（{n} 项）',
+  'fs.menu.namesCopied': '已复制 {n} 个文件名',
   'fs.menu.deleteDirDiskTitle': '把该目录移到系统回收站，可从回收站恢复（不影响版本库）',
   'fs.menu.deleteFileDiskTitle': '把该文件移到系统回收站，可从回收站恢复（不影响版本库）',
   'fs.menu.pathCopied': '完整路径已复制',

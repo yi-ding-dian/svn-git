@@ -2,7 +2,7 @@
 import { t } from '../../../shared/i18n/index.js';
 import { absPath } from '../../shared/utils.js';
 import { cmdOfRepo } from '../../shared/cmd-preview.js';
-import { IconUpload, IconCopy, IconPlus, IconRevert, IconClean, IconTrash, IconRename } from '../../ui/icons.js';
+import { IconUpload, IconCopy, IconFile, IconPlus, IconRevert, IconClean, IconTrash, IconRename } from '../../ui/icons.js';
 import type { CtxMenuItem } from '../../ui/context-menu.js';
 import { multiRevertName, removableFromRepo, joinPaths } from '../utils.js';
 import { copyText } from '../../shared/clipboard.js';
@@ -18,6 +18,20 @@ function copyPathsItem(tArr: { rel: string }[], s: MenuServices): CtxMenuItem {
       const abs = tArr.map((x) => absPath(s.root, x.rel)).join('\n');
       // 已复制 {n} 个完整路径
       void copyText(abs).then((ok) => s.onToast(ok ? t('fs.menu.pathsCopied', { n: tArr.length }) : t('fs.menu.copyFailed'), !ok));
+    },
+  };
+}
+
+/** 「复制文件名（{n} 项）」菜单项（多选菜单：每行一个名字，方便批量贴到文档/聊天） */
+function copyNamesItem(tArr: { name: string }[], s: MenuServices): CtxMenuItem {
+  return {
+    icon: <IconFile />,
+    // 复制文件名（{n} 项）
+    label: t('fs.menu.copyNameN', { n: tArr.length }),
+    action: () => {
+      const names = tArr.map((x) => x.name).join('\n');
+      // 已复制 {n} 个文件名
+      void copyText(names).then((ok) => s.onToast(ok ? t('fs.menu.namesCopied', { n: tArr.length }) : t('fs.menu.copyFailed'), !ok));
     },
   };
 }
@@ -42,6 +56,7 @@ export function buildMultiItems(
     items.push({ sep: true });
     items.push(...clipItems(tArr, s));
     items.push(copyPathsItem(tArr, s));
+    items.push(copyNamesItem(tArr, s));
     items.push(...archiveItems(tArr.map((x) => ({ rel: x.rel, name: x.name, isDir: x.isDir })), s));
     if (tArr.length > 1) {
       items.push({ icon: <IconRename />, label: t('fs.batchRename.title'), action: () => s.startBatchRename(tArr.map((x) => ({ rel: x.rel, name: x.name, isDir: x.isDir, code: x.code }))) });
@@ -131,6 +146,7 @@ export function buildMultiItems(
   if (tNew.length || tMiss.length || tMod.length || tVer.length || tFsDel.length) items.push({ sep: true });
   items.push(...clipItems(tArr, s));
   items.push(copyPathsItem(tArr, s));
+  items.push(copyNamesItem(tArr, s));
   // 压缩/解压：磁盘上存在的条目才有意义（缺失 '!' 与树冲突项不参与）
   items.push(
     ...archiveItems(
