@@ -1,6 +1,7 @@
 /** FsView 的键盘导航：↑↓/jk 选择 · →/Enter 进入 · ←/Backspace 返回 · Esc 关右键菜单。
  *  浏览（网格）模式 ←/→ 改为同行横向选择（到行首/行尾停住）；
  *  Ctrl/⌘+→ 相当于双击（进入/打开），Ctrl/⌘+← 返回上级目录（三种视图通用）。
+ *  另有 Ctrl+A 全选 · F2 重命名 · Delete 移到回收站 · Home/End 首尾 · PageUp/PageDown 翻页。
  *
  *  从 index.tsx 的「---------- 键盘导航 ----------」一节抽出（那一节和视图状态混在一起、上百行）。
  *  只搬"按键 → 动作"这部分：`rows` / `focusRef` / `gridRef` 由调用方持有（别处也在用），按引用读写；
@@ -26,6 +27,8 @@ export function useFsKeyboard(opts: {
   focusRef: React.MutableRefObject<number>;
   /** 网格容器：browse 模式按列数跳行要量它的宽度 */
   gridRef: React.RefObject<HTMLDivElement | null>;
+  /** 当前列表/树滚动容器：PageUp/PageDown 按可视高度算翻页步长 */
+  listRef: React.RefObject<HTMLElement | null>;
   /** 右键菜单状态：菜单开着时只吃 Esc（其余交给菜单） */
   ctx: unknown;
   /** 预览状态：预览开着时整个不吃键（PreviewPane 有自己的监听） */
@@ -37,8 +40,14 @@ export function useFsKeyboard(opts: {
   setDir: React.Dispatch<React.SetStateAction<string>>;
   /** 键盘主动导航（进目录/返回上级）时取消残留定位 */
   clearLocate: () => void;
+  /** Ctrl+A：全选当前视图列表（调用方按当前视图取 rel 集合） */
+  onSelectAll: () => void;
+  /** F2：重命名焦点项（就地输入或版本库弹窗由调用方按状态分流） */
+  onRename: (row: VisibleRow | FsEntry) => void;
+  /** Delete：移到回收站（多选范围与可删条件由调用方按菜单同一规则过滤） */
+  onDelete: (row: VisibleRow | FsEntry) => void;
 }) {
-  const { active, mode, dir, rows, rowsRef, focusIndex, focusRef, gridRef, ctx, preview, closeCtx, toggleExpand, openFile, setFocusIndex, setDir, clearLocate } = opts;
+  const { active, mode, dir, rows, rowsRef, focusIndex, focusRef, gridRef, listRef, ctx, preview, closeCtx, toggleExpand, openFile, setFocusIndex, setDir, clearLocate, onSelectAll, onRename, onDelete } = opts;
 
   // 只在按键回调里读、不值得进依赖的最新值
   const modeRef = useRef(mode);
@@ -64,6 +73,59 @@ export function useFsKeyboard(opts: {
       const fi = focusRef.current;
       const cur = list[fi] ?? list[0]!;
 
+      /** 翻页步长：网格 = 列数 × 每屏行数；列表/树 = 每屏行数 */
+      const pageSize = (): number => {
+        if (modeRef.current === 'browse') {
+          const grid = gridRef.current;
+          if (!grid) return 6;
+          const items = grid.querySelectorAll<HTMLElement>('.grid-item[data-fs-rel]');
+          const cols = Math.max(1, Math.floor(grid.clientWidth / 120));
+          // 行高：有第二行用 offsetTop 差（含行距），否则用条目高度 + 间距
+          const rowH =
+            items.length > cols && items[cols]
+              ? items[cols]!.offsetTop - items[0]!.offsetTop
+              : (items[0]?.offsetHeight ?? 100) + 16;
+          const rowsPerPage = Math.max(1, Math.floor(grid.clientHeight / Math.max(1, rowH)));
+          return cols * rowsPerPage;
+        }
+        const el = listRef.current;
+        if (!el) return 10;
+        const rowH = (el.firstElementChild as HTMLElement | null)?.offsetHeight ?? 30;
+        return Math.max(1, Math.floor(el.clientHeight / Math.max(1, rowH)));
+      };
+
+      // Ctrl/⌘+A：全选当前列表
+      if ((e.ctrlKey || e.metaKey) && (k === 'a' || k === 'A' || e.code === 'KeyA')) {
+        e.preventDefault();
+        onSelectAll();
+        return;
+      }
+      if (k === 'F2') {
+        e.preventDefault();
+        onRename(cur);
+        return;
+      }
+      if (k === 'Delete') {
+        e.preventDefault();
+        onDelete(cur);
+        return;
+      }
+      if (k === 'Home') {
+        e.preventDefault();
+        setFocusIndex(0);
+        return;
+      }
+      if (k === 'End') {
+        e.preventDefault();
+        setFocusIndex(list.length - 1);
+        return;
+      }
+      if (k === 'PageUp' || k === 'PageDown') {
+        e.preventDefault();
+        const step = pageSize();
+        setFocusIndex(Math.min(list.length - 1, Math.max(0, fi + (k === 'PageDown' ? step : -step))));
+        return;
+      }
       if (k === 'ArrowDown' || k === 'j') {
         e.preventDefault();
         // 网格模式按列数跳行，其余单行移动
@@ -149,7 +211,7 @@ export function useFsKeyboard(opts: {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [ctx, preview, mode, toggleExpand, openFile, active]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ctx, preview, mode, toggleExpand, openFile, active, onSelectAll, onRename, onDelete]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 焦点越界修正（切视图/目录后行数变少）
   useEffect(() => {

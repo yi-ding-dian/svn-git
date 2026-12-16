@@ -14,6 +14,7 @@ import {
   saveFsSort,
   sortListEntries,
   fileTypeLabel,
+  renameableCode,
   type FsSort,
   type FsSortKey,
   type Filter,
@@ -286,6 +287,9 @@ export function FsView(props: Props) {
   const prevModeRef = useRef<Mode>(mode);
   // 多选：rel 集合（Ctrl 点选 / Shift 范围选 / 浏览模式拖拽框选）；右键项在集合内时菜单作用于整个集合
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** 供键盘监听（Delete 多选范围）读最新选中集合（effect 不随 selected 重挂） */
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const shiftAnchorRef = useRef<string | null>(null); // Shift 范围选择锚点（上次单击项）
   const [focusIndex, setFocusIndex] = useState(0);
   // 网格目录悬浮提示（替代原生 title：状态字母带颜色、紧凑排列）
@@ -958,6 +962,7 @@ export function FsView(props: Props) {
     focusIndex,
     focusRef,
     gridRef,
+    listRef: listScrollRef,
     ctx,
     preview,
     closeCtx,
@@ -966,6 +971,43 @@ export function FsView(props: Props) {
     setFocusIndex,
     setDir,
     clearLocate: () => setPendingLocate(null),
+    onSelectAll: () => {
+      const rels = rowsRef.current.map((r) => rowRel(r));
+      setSelected(new Set(rels));
+      shiftAnchorRef.current = rels[0] ?? null;
+    },
+    onRename: (row) => {
+      if (props.shareReadOnly) return;
+      const code = row.code;
+      if (!renameableCode(code)) return;
+      const rel = rowRel(row);
+      // 与 renameItem 同一分流：未版本化/忽略/文件夹项目 → 就地改；版本化 → 弹窗（svn/git move）
+      const fsOnly = code === '?' || code === 'I' || props.repoType === 'dir';
+      if (fsOnly) {
+        setSelected(new Set([rel]));
+        setInlineText(rel.split('/').pop() ?? '');
+        cancelInlineRef.current = false;
+        setInline({ kind: 'rename', rel });
+      } else {
+        props.onAction('move', [rel]);
+      }
+    },
+    onDelete: (row) => {
+      if (props.shareReadOnly) return;
+      const curRel = rowRel(row);
+      const sel = selectedRef.current;
+      const targets = sel.has(curRel) ? [...sel] : [curRel];
+      const byRel = new Map(rowsRef.current.map((r) => [rowRel(r), r]));
+      const rels: string[] = [];
+      for (const rel of targets) {
+        const r = byRel.get(rel);
+        if (!r || r.miss || r.code === '!') continue;
+        // 与右键菜单「移到回收站」范围一致：未版本化/忽略/文件夹项目（版本化项不走 Delete 直接删）
+        if (!(r.code === '?' || r.code === 'I' || props.repoType === 'dir')) continue;
+        rels.push(rel);
+      }
+      if (rels.length > 0) props.onAction('fs-delete', rels);
+    },
   });
 
   // 行点击选择（Ctrl 切换 / Shift 锚点范围）抽到 use-fs-keyboard.ts

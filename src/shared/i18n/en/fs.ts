@@ -138,7 +138,7 @@ export const fs = {
   'fs.toolbar.up': 'Up',
   // Keyboard help lives in the toolbar ⌨ tooltip (shown briefly on first visit) — a permanent row wrapped and wasted space
   'fs.toolbar.keys': 'Keyboard shortcuts',
-  'fs.toolbar.keysTip': '↑↓←→ select · Enter / Ctrl+→ open · Backspace / Ctrl+← go up · right-click blank area for menu',
+  'fs.toolbar.keysTip': '↑↓←→ select · Enter / Ctrl+→ open · Backspace / Ctrl+← go up · F2 rename · Delete trash · Ctrl+A select all · right-click blank area for menu',
   'fs.toolbar.count': '{n} items',
 
   // ---- Filters (modified / new / deleted) ----
