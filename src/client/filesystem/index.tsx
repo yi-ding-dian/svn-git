@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../shared/i18n/index.js';
 import { get, post, CODE_DESC, codeRank, type FsData, type FsEntry } from '../shared/api.js';
-import { IconDiff, IconRevert, IconClock, IconEyeClosed, IconEye, IconLock, IconUnlock, IconCommit, IconPlus, IconClean, IconList, IconTree, IconGrid, IconHome, IconUp, GridIcon, MiniIcon } from '../ui/icons.js';
+import { IconDiff, IconEyeClosed, IconEye, IconLock, IconPlus, IconClean, IconList, IconTree, IconGrid, IconHome, IconUp, GridIcon, MiniIcon } from '../ui/icons.js';
 import { CodeBadge, DirBadge, TreeConflictBadge } from './badges.js';
 import { Tooltip } from '../ui/tooltip.js';
 import { ContextMenu, type CtxMenuItem } from '../ui/context-menu.js';
@@ -28,10 +28,12 @@ import { useFileSearch, FsSearchBox } from './search.js';
 import { useFilterTree } from './filter-tree.js';
 import { useIgnoreFlow } from './use-ignore-flow.js';
 import { useFsKeyboard, useRowClickSelect } from './use-fs-keyboard.js';
+import { useFsInlineEdit } from './use-fs-inline-edit.js';
 import { useFsLocate } from './use-fs-locate.js';
 import { TreeRow } from './views/rows.js';
 import { GridItem, FileTipCard } from './views/grid.js';
 import { ThumbIcon } from './views/thumb.js';
+import { RowActions } from './views/row-actions.js';
 import { compareName } from '../../shared/types.js';
 import { useDirPreload } from './use-dir-preload.js';
 import { useFsData } from './use-fs-data.js';
@@ -45,8 +47,8 @@ import { useCopyPaste } from './use-file-transfer.js';
 import { UploadConflictModal } from './upload-conflict.js';
 import { ModuleIndexDialog } from './module-index.js';
 import { StatusIncompleteBanner } from './status-incomplete-banner.js';
-import { ArchiveCompressModal, ArchiveExtractModal, type RenderPickDir } from './archive-dialog.js';
-import { startTask, pollTransferProgress } from '../shared/tasks.js';
+import type { RenderPickDir } from './archive-dialog.js';
+import { useFsArchive } from './use-fs-archive.js';
 
 /** 磁盘存在且可改名（renameItem 内部按状态分流：?/I 走磁盘改名，其余走 svn/git move）：
  *  干净 / M / A / C / ? / I（D 已删调度、R/~/U 调度中或磁盘不在 → 均不可改名） */
@@ -56,8 +58,6 @@ import { IgnoreModal } from './ignore-modal.js';
 import { FavDirsModal } from './fav-dirs.js';
 import { isBinaryFile, isImageFile, isKnownTextFile, isImeComposing, officeKindOf } from '../shared/utils.js';
 import { formatFileSize } from '../shared/format-size.js';
-import { cmdOfRepo } from '../shared/cmd-preview.js';
-/** 命令预览: 多路径缩写（前 3 个 + …） */
 import { ModalShell } from '../ui/modal-shell.js';
 import { FormRow } from '../ui/ui.js';
 import { ConfirmModal } from '../ui/prompt.js';
@@ -116,29 +116,6 @@ interface Props {
 }
 
 
-
-/** 行操作按钮（带彩色图标，统一尺寸） */
-function ActionBtn(props: {
-  icon: React.ReactNode;
-  label: string;
-  title?: string;
-  danger?: boolean;
-  primary?: boolean;
-  cmd?: string;
-  onClick: () => void;
-}) {
-  return (
-    <Tooltip content={props.cmd ? `${props.title ?? props.label}\n${props.cmd}` : props.title ?? props.label}>
-      <button
-        className={`act-btn ${props.danger ? 'danger' : ''} ${props.primary ? 'primary' : ''}`}
-        onClick={props.onClick}
-      >
-        {props.icon}
-        <span>{props.label}</span>
-      </button>
-    </Tooltip>
-  );
-}
 
 /** 「键盘操作提示已看过」的本地标记：首次进文件视图展示 5 秒后收起，之后只在 ⌨ 悬浮里看 */
 const KEY_HINT_SEEN = 'svngit:fs-key-hint-seen';
@@ -319,13 +296,6 @@ export function FsView(props: Props) {
   // 树模式状态：展开集合
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
-  /** 压缩 / 解压弹窗（右键菜单回调设置） */
-  const [archiveAsk, setArchiveAsk] = useState<
-    | { kind: 'compress'; items: { rel: string; name: string; isDir: boolean }[] }
-    | { kind: 'extract'; file: { rel: string; name: string; isDir: boolean } }
-    | null
-  >(null);
-
   // ---------- 常用文件夹：指定 + 后台递归预加载缓存（大仓库秒开） ----------
   // 预加载引擎（BFS + 并发 6 + 代际停止）抽到 useDirPreload；拉到的目录写进树缓存 nodeData。
   // 写缓存函数由 useFsData 提供（hook 顺序：预加载先于数据层，用 ref 桥接）。
@@ -344,7 +314,7 @@ export function FsView(props: Props) {
     loadModuleIndex,
     descOf,
   } = useFsFavorites({
-    repoRoot: props.repoRoot,
+    repoRoot: props.repoRoot ?? undefined,
     repoType: props.repoType,
     onToast: props.onToast,
     preloadDir,
@@ -367,7 +337,7 @@ export function FsView(props: Props) {
     tick: props.tick,
     mode,
     repoType: props.repoType,
-    repoRoot: props.repoRoot,
+    repoRoot: props.repoRoot ?? undefined,
     startRel: props.startRel,
     initialDir,
     dir,
@@ -951,6 +921,17 @@ export function FsView(props: Props) {
   const focusRef = useRef(focusIndex);
   focusRef.current = focusIndex;
 
+  /** 就地编辑（新建文件夹/文件、重命名）：状态 + 提交 + 输入框 */
+  const { inline, inlineInput, startCreate, startRename } = useFsInlineEdit({
+    dir,
+    repoType: props.repoType,
+    onToast: props.onToast,
+    load,
+    invalidateCache,
+    setPendingLocate,
+    setSelected,
+  });
+
   // 键盘导航（↑↓ 选择 · →/Enter 进入 · ← 返回 · Esc 关菜单）抽到 useFsKeyboard；
   // 焦点越界修正与网格模式下"焦点跟随滚动"也一并搬过去（都只服务键盘）
   useFsKeyboard({
@@ -984,10 +965,7 @@ export function FsView(props: Props) {
       // 与 renameItem 同一分流：未版本化/忽略/文件夹项目 → 就地改；版本化 → 弹窗（svn/git move）
       const fsOnly = code === '?' || code === 'I' || props.repoType === 'dir';
       if (fsOnly) {
-        setSelected(new Set([rel]));
-        setInlineText(rel.split('/').pop() ?? '');
-        cancelInlineRef.current = false;
-        setInline({ kind: 'rename', rel });
+        startRename(rel);
       } else {
         props.onAction('move', [rel]);
       }
@@ -1063,68 +1041,18 @@ export function FsView(props: Props) {
       .catch((err: Error) => props.onToast(t('fs.menu.openFailed', { msg: err.message }), true));
   };
 
-  // 右键菜单服务：菜单项动作所需数据/回调（menus.tsx 纯构建 items,不直接碰组件状态）
-  /** 压缩/解压的后台任务：进度走 transfer-progress（任务面板显示），失败/取消由任务统一收口；
-   *  成功后失效目录缓存并刷新当前列表（压缩包/解压出的文件要出现）。 */
-  const runArchiveTask = (
-    title: string,
-    chan: string,
-    fn: (signal: AbortSignal) => Promise<{ ok?: boolean; error?: string; path?: string; dir?: string; files?: number; canceled?: boolean }>,
-    okMsg: (r: { path?: string; dir?: string; files?: number }) => string,
-  ) => {
-    let stop: (() => void) | null = null;
-    let taskId = 0;
-    taskId = startTask({
-      kind: 'archive',
-      title,
-      chan,
-      run: async (signal) => {
-        try {
-          const r = await fn(signal);
-          if (r.ok === false) return { ok: false, message: r.error ?? '' };
-          invalidateCache();
-          await load(dirRef.current, true, true);
-          return { ok: true, message: okMsg(r) };
-        } finally {
-          stop?.();
-        }
-      },
-    });
-    stop = pollTransferProgress(taskId, chan);
-  };
-  /** 绝对路径拼接：分隔符跟随仓库根（Windows 反斜杠 / POSIX 斜杠），与后端 path.join 的进度通道对齐 */
-  const joinAbs = (root: string, rel: string): string => {
-    const sep = root.includes('\\') ? '\\' : '/';
-    const r = root.replace(/[\\/]+$/, '');
-    return rel ? `${r}${sep}${rel.replace(/\//g, sep)}` : r;
-  };
-  const startArchiveCompress = (
-    items: { rel: string; name: string; isDir: boolean }[],
-    format: 'zip' | 'tar.gz',
-    name: string,
-  ) => {
-    const root = data?.root ?? props.repoRoot ?? '';
-    const ext = format === 'zip' ? '.zip' : '.tar.gz';
-    const fileName = name.toLowerCase().endsWith(ext) ? name : name + ext;
-    const chan = `archive:${joinAbs(root, dir ? `${dir}/${fileName}` : fileName)}`;
-    runArchiveTask(
-      t('fs.archive.taskCompress', { name: fileName }),
-      chan,
-      (signal) => post.archiveCompress(dir, items.map((i) => i.rel), format, name, signal),
-      (r) => t('fs.archive.doneCompress', { path: r.path ?? fileName }),
-    );
-  };
-  const startArchiveExtract = (fileRel: string, name: string, destDir: string) => {
-    const root = data?.root ?? props.repoRoot ?? '';
-    const chan = `archive:${joinAbs(root, destDir)}`;
-    runArchiveTask(
-      t('fs.archive.taskExtract', { name }),
-      chan,
-      (signal) => post.archiveExtract(fileRel, destDir, signal),
-      (r) => t('fs.archive.doneExtract', { n: r.files ?? 0, dir: r.dir ?? destDir }),
-    );
-  };
+  /** 压缩/解压：弹窗状态 + 后台任务调度 + 弹窗渲染 */
+  const { setArchiveAsk, archiveDialog } = useFsArchive({
+    dir,
+    dirRef,
+    repoRoot: props.repoRoot ?? undefined,
+    root: data?.root ?? props.repoRoot ?? '',
+    renderPickDir: props.renderPickDir,
+    invalidateCache,
+    load,
+  });
 
+  // 右键菜单服务：菜单项动作所需数据/回调（menus.tsx 纯构建 items,不直接碰组件状态）
   const menuSvc = (): MenuServices => ({
     repoType: props.repoType,
     // 远程访问：隐藏在本机启动外部程序的项，换浏览器新标签打开
@@ -1165,18 +1093,8 @@ export function FsView(props: Props) {
     pasteInto: (dest) => void clipFlow.paste(dest),
     clearClip: () => clipFlow.clear(),
     mode,
-    startCreate: (type) => {
-      setSelected(new Set()); // 焦点已转到即将生成的条目上，清掉旧选中免得看着像"还选着上一个"
-      setInlineText('');
-      cancelInlineRef.current = false;
-      setInline({ kind: 'new', type });
-    },
-    startRename: (rel) => {
-      setSelected(new Set([rel])); // 就地改名时保持该条目选中（一看就知道在改哪个）
-      setInlineText(rel.split('/').pop() ?? '');
-      cancelInlineRef.current = false;
-      setInline({ kind: 'rename', rel });
-    },
+    startCreate,
+    startRename,
   });
   /** 「打开方式」异步取到程序列表后替换菜单第 owIdx 项的子菜单（菜单已关闭则安全跳过） */
   const menuPatchItems = (owIdx: number, subs: CtxMenuItem[]) => {
@@ -1357,99 +1275,6 @@ export function FsView(props: Props) {
     onDirChangeRef.current?.(dir);
   }, [dir]);
 
-  /** 「新建文件夹」输入栏：null = 未开启；字符串 = 正在输入的名字（列表/网格上方的一条，回车创建） */
-  /** 就地编辑：新建（列表/网格里"长"出一个条目）或重命名（把某个条目的名字换成输入框）。
-   *  重命名只对**未版本化**条目走这条路——那只是纯磁盘改名（fs-move），没有版本库交互，
-   *  弹窗纯属多余；已版本化的改名是 svn move / git mv，仍走确认弹窗。 */
-  const [inline, setInline] = useState<{ kind: 'new'; type: 'dir' | 'file' } | { kind: 'rename'; rel: string } | null>(null);
-  const [inlineText, setInlineText] = useState('');
-  /** Esc 取消时置位：onBlur 也会触发，避免"取消"又被当成确认 */
-  const cancelInlineRef = useRef(false);
-
-  const cancelInline = () => {
-    cancelInlineRef.current = true;
-    setInline(null);
-    setInlineText('');
-  };
-
-  /** 确认就地编辑：回车或点击别处（失焦）时调用；**名字留空 = 悄悄取消**（不当错误提示） */
-  const commitInline = async () => {
-    const cur = inline;
-    const text = inlineText.trim();
-    setInline(null);
-    setInlineText('');
-    if (!cur || !text) return;
-    if (/[/\\]/.test(text)) {
-      // 名字不能包含 / 或 \
-      props.onToast(t('fs.inline.badName'), true);
-      return;
-    }
-    const isRename = cur.kind === 'rename';
-    const oldRel = isRename ? cur.rel : '';
-    const oldName = isRename ? (oldRel.split('/').pop() ?? '') : '';
-    if (isRename && text === oldName) return; // 名字没动：安静收场，不必跑一趟
-    const parent = isRename ? (oldRel.includes('/') ? oldRel.slice(0, oldRel.lastIndexOf('/')) : '') : dir;
-    const rel = parent ? `${parent}/${text}` : text;
-    try {
-      let r: { ok?: boolean; message?: string };
-      if (isRename) r = await post.fsMove(oldRel, rel);
-      else if (cur.type === 'dir') r = await post.newDir(rel);
-      else r = await post.newFile(rel);
-      invalidateCache(); // 改动了当前目录 → 失效缓存再静默强刷（与其他写操作一致）
-      await load(dir, true, true);
-      setPendingLocate({ rel, at: Date.now() }); // 选中并定位到刚落地的条目
-      if (isRename) {
-        // 已重命名为 {name}
-        props.onToast(t('fs.inline.renamed', { name: text }));
-      } else {
-        // git 不跟踪目录本身：空文件夹不会出现在提交里，不提醒的话用户会以为建失败了
-        // （空**文件**没这问题，git 会照常显示为未跟踪）
-        props.onToast(
-          cur.type === 'dir' && props.repoType === 'git'
-            // 已新建 {rel} / （空目录不会被 Git 提交，放个文件进去才会出现在变更里）
-            ? (r.message ?? t('fs.inline.created', { rel })) + t('fs.inline.emptyDirGit')
-            // 已新建 {rel}
-            : (r.message ?? t('fs.inline.created', { rel })),
-        );
-      }
-    } catch (e) {
-      // {action}失败：{msg} / 重命名 / 新建
-      props.onToast(t('fs.inline.failed', { action: isRename ? t('fs.rename.title') : t('fs.inline.new'), msg: (e as Error).message }), true); // 同名已存在等原样带出来
-    }
-  };
-
-  /** 就地编辑的输入框（新建条目与重命名共用同一份行为）：
-   *  回车确认 / 失焦（点空白处）确认 / Esc 取消 —— 三者都不能打架 */
-  const inlineInput = (align: 'left' | 'center', placeholder: string) => (
-    <input
-      className="inline-edit-input"
-      // 输入框自身禁止拖拽：行的 draggable 会把它上面的"拖选文字"变成"拖拽条目"（HTML5 拖拽优先于文本选择）
-      draggable={false}
-      autoFocus
-      value={inlineText}
-      placeholder={placeholder}
-      style={{ textAlign: align }}
-      onChange={(e) => setInlineText(e.target.value)}
-      onKeyDown={(e) => {
-        if (isImeComposing(e)) return; // 输入法选词不算确认/取消
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          void commitInline();
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          cancelInline();
-        }
-      }}
-      onBlur={() => {
-        if (cancelInlineRef.current) {
-          cancelInlineRef.current = false; // Esc 取消触发的失焦：什么都不做
-          return;
-        }
-        void commitInline();
-      }}
-    />
-  );
-
   const renderEntryRow = (e: FsEntry, i: number) => {
     const rel = relOf(e);
     const focused = i === focusIndex;
@@ -1559,9 +1384,6 @@ export function FsView(props: Props) {
     );
   };
 
-  /** 命令预览的仓库类型：文件夹项目（dir）没有版本控制命令，收成 null（预览不显示） */
-  const cmdRepo = props.repoType === 'dir' ? null : props.repoType;
-
   /** svn 锁定/解锁 */
   const svnLock = (rel: string, action: 'lock' | 'unlock') => {
     void post
@@ -1570,49 +1392,18 @@ export function FsView(props: Props) {
       .catch((err: Error) => props.onToast((err as Error).message, true));
   };
 
+  /** 行操作按钮（展示组件在 views/row-actions.tsx，这里只注入回调） */
   const rowButtons = (e: { code: string; isDir: boolean; rel: string; name: string; miss?: boolean }) => (
-    <span className="actions" onClick={(ev) => ev.stopPropagation()}>
-      {/* diff 仅限版本化文件（文件夹无 diff；未版本化/干净文件无差异可看；缺失文件磁盘无内容） */}
-      {e.code !== '' && e.code !== '?' && !e.isDir && !e.miss && (
-        // 查看差异
-        <ActionBtn icon={<IconDiff />} label="diff" title={t('fs.act.viewDiff')} cmd={cmdOfRepo(cmdRepo, 'diff', { path: e.rel })} onClick={() => props.onDiff(e.rel)} />
-      )}
-      {/* 缺失条目：还原（svn revert / git checkout 拉回） */}
-      {e.code === '!' && (
-        // 还原 / 文件已在磁盘上缺失，还原从版本库恢复
-        <ActionBtn icon={<IconRevert />} label={t('fs.revert.revert')} title={t('fs.act.restoreMissingFileTitle')} cmd={cmdOfRepo(cmdRepo, 'revert', { paths: e.rel })} onClick={() => onAction('revert', e.rel)} />
-      )}
-      {e.code === '?' && (
-        <>
-          {/* 添加 */}
-          <ActionBtn icon={<IconPlus />} label={t('fs.act.add')} cmd={cmdOfRepo(cmdRepo, 'add', { paths: e.rel })} onClick={() => onAction('add', e.rel)} />
-          {/* 忽略 / 加入忽略 */}
-          <ActionBtn icon={<IconEyeClosed />} label={t('fs.act.ignore')} title={t('fs.act.ignoreTitle')} cmd={cmdOfRepo(cmdRepo, 'ignore_add', { path: e.rel, pattern: '…' })} onClick={() => ignoreFile(e)} />
-        </>
-      )}
-      {e.isDir && e.code && e.code !== '?' && !e.miss && (
-        // 提交 / 提交此目录修改
-        <ActionBtn icon={<IconCommit />} label={t('fs.act.commit')} title={t('fs.act.commitDirTitle')} cmd={cmdOfRepo(cmdRepo, 'commit', { msg: '…' })} onClick={() => props.onAction('commit', [e.rel])} />
-      )}
-      {(e.code === 'M' || e.code === 'A' || e.code === 'D' || e.code === 'R') && (
-        <>
-          {/* 还原 */}
-          <ActionBtn icon={<IconRevert />} label={t('fs.revert.revert')} cmd={cmdOfRepo(cmdRepo, 'revert', { paths: e.rel })} onClick={() => onAction('revert', e.rel)} />
-          {/* 从版本库移除 */}
-          <ActionBtn icon={<IconClean />} label={t('fs.act.removeFromRepo')} cmd={cmdOfRepo(cmdRepo, 'remove_keep', { paths: e.rel })} onClick={() => onAction('delete', e.rel, true)} />
-        </>
-      )}
-      {!e.isDir && e.code !== '?' && !e.miss && props.repoType === 'svn' && (
-        <>
-          {/* 锁定 */}
-          <ActionBtn icon={<IconLock />} label={t('fs.act.lock')} onClick={() => svnLock(e.rel, 'lock')} />
-          {/* 解锁 */}
-          <ActionBtn icon={<IconUnlock />} label={t('fs.act.unlock')} onClick={() => svnLock(e.rel, 'unlock')} />
-        </>
-      )}
-      {/* 历史 */}
-      {!e.isDir && e.code !== '?' && props.statusEnabled !== false && <ActionBtn icon={<IconClock />} label={t('fs.act.history')} onClick={() => props.onLog(e.rel, false)} />}
-    </span>
+    <RowActions
+      e={e}
+      repoType={props.repoType}
+      statusEnabled={props.statusEnabled}
+      onDiff={props.onDiff}
+      onAction={onAction}
+      onIgnore={ignoreFile}
+      onSvnLock={svnLock}
+      onLog={props.onLog}
+    />
   );
 
   return (
@@ -1859,32 +1650,7 @@ export function FsView(props: Props) {
             </button>
           </div>
         )}
-        {archiveAsk?.kind === 'compress' && (
-          <ArchiveCompressModal
-            dir={dir}
-            items={archiveAsk.items}
-            onClose={() => setArchiveAsk(null)}
-            onConfirm={(format, name) => {
-              const items = archiveAsk.items;
-              setArchiveAsk(null);
-              startArchiveCompress(items, format, name);
-            }}
-          />
-        )}
-        {archiveAsk?.kind === 'extract' && (
-          <ArchiveExtractModal
-            dir={dir}
-            file={archiveAsk.file}
-            root={data?.root ?? props.repoRoot ?? ''}
-            renderPickDir={props.renderPickDir}
-            onClose={() => setArchiveAsk(null)}
-            onConfirm={(destDir) => {
-              const f = archiveAsk.file;
-              setArchiveAsk(null);
-              startArchiveExtract(f.rel, f.name, destDir);
-            }}
-          />
-        )}
+        {archiveDialog}
         {conflictAsk && (
           <UploadConflictModal
             conflicts={conflictAsk.conflicts}
