@@ -49,6 +49,7 @@ import { ModuleIndexDialog } from './module-index.js';
 import { StatusIncompleteBanner } from './status-incomplete-banner.js';
 import type { RenderPickDir } from './archive-dialog.js';
 import { useFsArchive } from './use-fs-archive.js';
+import { BatchRenameDialog, type BatchRenameItem } from './batch-rename-dialog.js';
 import { GridSizePopover, type GridSize } from './views/grid-size-popover.js';
 
 /** 磁盘存在且可改名（renameItem 内部按状态分流：?/I 走磁盘改名，其余走 svn/git move）：
@@ -267,6 +268,8 @@ export function FsView(props: Props) {
   const [mode, setMode] = useState<Mode>('browse');
   /** 路径跳转输入（Ctrl+L；null = 不在编辑） */
   const [pathEdit, setPathEdit] = useState<string | null>(null);
+  /** 批量重命名弹窗的条目（null = 未打开） */
+  const [batchRenameItems, setBatchRenameItems] = useState<BatchRenameItem[] | null>(null);
   /** 网格图标大小档位（localStorage 持久化） */
   const [gridSize, setGridSize] = useState<GridSize>(() => {
     try {
@@ -1257,6 +1260,7 @@ export function FsView(props: Props) {
     mode,
     startCreate,
     startRename,
+    startBatchRename: (items) => setBatchRenameItems(items),
   });
   /** 「打开方式」异步取到程序列表后替换菜单第 owIdx 项的子菜单（菜单已关闭则安全跳过） */
   const menuPatchItems = (owIdx: number, subs: CtxMenuItem[]) => {
@@ -2526,6 +2530,19 @@ export function FsView(props: Props) {
           onPick={pickGridSize}
           onMouseEnter={cancelGridPopClose}
           onMouseLeave={scheduleGridPopClose}
+        />
+      )}
+      {batchRenameItems && (
+        <BatchRenameDialog
+          items={batchRenameItems}
+          repoType={props.repoType}
+          onClose={() => setBatchRenameItems(null)}
+          onDone={() => {
+            setBatchRenameItems(null);
+            invalidateCache();
+            void load(dir, true, true);
+          }}
+          onToast={props.onToast}
         />
       )}
       {/* 右键菜单：延迟关闭/悬停保持逻辑在此控制（onMouseEnter/onMouseLeave 透传给菜单） */}

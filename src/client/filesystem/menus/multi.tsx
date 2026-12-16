@@ -2,7 +2,7 @@
 import { t } from '../../../shared/i18n/index.js';
 import { absPath } from '../../shared/utils.js';
 import { cmdOfRepo } from '../../shared/cmd-preview.js';
-import { IconUpload, IconCopy, IconPlus, IconRevert, IconClean, IconTrash } from '../../ui/icons.js';
+import { IconUpload, IconCopy, IconPlus, IconRevert, IconClean, IconTrash, IconRename } from '../../ui/icons.js';
 import type { CtxMenuItem } from '../../ui/context-menu.js';
 import { multiRevertName, removableFromRepo, joinPaths } from '../utils.js';
 import { copyText } from '../../shared/clipboard.js';
@@ -43,6 +43,9 @@ export function buildMultiItems(
     items.push(...clipItems(tArr, s));
     items.push(copyPathsItem(tArr, s));
     items.push(...archiveItems(tArr.map((x) => ({ rel: x.rel, name: x.name, isDir: x.isDir })), s));
+    if (tArr.length > 1) {
+      items.push({ icon: <IconRename />, label: t('fs.batchRename.title'), action: () => s.startBatchRename(tArr.map((x) => ({ rel: x.rel, name: x.name, isDir: x.isDir, code: x.code }))) });
+    }
     return items;
   }
   const items: CtxMenuItem[] = [];
@@ -135,6 +138,9 @@ export function buildMultiItems(
       s,
     ),
   );
+  if (tArr.length > 1) {
+    items.push({ icon: <IconRename />, label: t('fs.batchRename.title'), action: () => s.startBatchRename(tArr.map((x) => ({ rel: x.rel, name: x.name, isDir: x.isDir, code: x.code }))) });
+  }
   return items;
 }
 

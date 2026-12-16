@@ -51,6 +51,8 @@ export interface MenuServices {
   startCreate: (kind: 'dir' | 'file') => void;
   /** 就地重命名（只给未版本化条目用：纯磁盘改名，不值得弹窗） */
   startRename: (rel: string) => void;
+  /** 多选「批量重命名…」：打开批量重命名弹窗 */
+  startBatchRename: (items: { rel: string; name: string; isDir: boolean; code: string }[]) => void;
   root?: string;
   setIgnoreTarget: (t: 'gitignore' | 'global' | 'exclude') => void;
   ignoreFile: (t: { code: string; rel: string; name: string }) => void;

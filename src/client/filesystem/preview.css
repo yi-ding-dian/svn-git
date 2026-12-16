@@ -226,6 +226,13 @@
 .archive-tree-preview { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
 .archive-tree-view.compact .archive-entry { padding-top: 2px; padding-bottom: 2px; font-size: 12px; }
 
+/* 批量重命名预览列表 */
+.batch-rename-list { max-height: 240px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px 0; }
+.batch-rename-row { display: grid; grid-template-columns: 1fr 24px 1fr; gap: 6px; align-items: center; padding: 3px 10px; font-size: 12.5px; }
+.batch-rename-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.batch-rename-head { border-bottom: 1px solid var(--border); margin-bottom: 2px; padding-bottom: 4px; }
+.batch-rename-row.err .mono { color: var(--err); }
+
 /* 「浏览」按钮 + 网格图标大小选择气泡 */
 .grid-size-pop {
   position: fixed; z-index: 330;
