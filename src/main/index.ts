@@ -54,6 +54,7 @@ async function openUI(url: string) {
       Menu: typeof import('electron').Menu;
       ipcMain: typeof import('electron').ipcMain;
       app: typeof import('electron').app;
+      nativeImage: typeof import('electron').nativeImage;
     };
     electron.Menu.setApplicationMenu(null);
     const win = new electron.BrowserWindow({
@@ -101,13 +102,49 @@ async function openUI(url: string) {
     electron.ipcMain.on('svngit:start-file-drag', (e, filePath: unknown) => {
       // 只认本窗口渲染进程；只允许真实存在的普通文件
       if (e.sender !== win.webContents || typeof filePath !== 'string' || !filePath) return;
+      let size = 0;
       try {
-        if (!fs.statSync(filePath).isFile()) return;
-        const iconPath = path.join(import.meta.dirname ?? '.', '..', 'client', 'icon.png');
-        e.sender.startDrag({ file: filePath, icon: iconPath });
+        const st = fs.statSync(filePath);
+        if (!st.isFile()) return;
+        size = st.size;
       } catch {
-        /* 文件不存在 / 拖拽启动失败：忽略 */
+        return;
       }
+      const appIcon = path.join(import.meta.dirname ?? '.', '..', 'client', 'icon.png');
+      // 拖动图标统一限制在 40px（与网格文件图标同尺寸），避免大图/应用图标突兀地撑满屏幕
+      const MAX_DRAG_ICON = 40;
+      const fitIcon = (img: import('electron').NativeImage): import('electron').NativeImage => {
+        const { width, height } = img.getSize();
+        if (Math.max(width, height) <= MAX_DRAG_ICON) return img;
+        return img.resize(width >= height ? { width: MAX_DRAG_ICON } : { height: MAX_DRAG_ICON });
+      };
+      const appIconImg = electron.nativeImage.createFromPath(appIcon);
+      const fallbackIcon: string | import('electron').NativeImage = appIconImg.isEmpty() ? appIcon : fitIcon(appIconImg);
+      const startDrag = (icon: string | import('electron').NativeImage): void => {
+        if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+        try {
+          win.webContents.startDrag({ file: filePath, icon });
+        } catch {
+          /* 拖拽启动失败：忽略 */
+        }
+      };
+      // 图片：用文件本身生成缩略图当拖动图标（拖起来看到的就是这张图）；太大/解码不了回退系统类型图标
+      if (/\.(png|jpe?g|gif|webp|bmp|ico)$/i.test(filePath) && size <= 8 * 1024 * 1024) {
+        try {
+          const img = electron.nativeImage.createFromPath(filePath);
+          if (!img.isEmpty()) {
+            startDrag(fitIcon(img));
+            return;
+          }
+        } catch {
+          /* 解码失败：继续走系统文件类型图标 */
+        }
+      }
+      // 其他文件：系统给该文件的类型图标（与资源管理器里拖文件一致）；失败回退应用图标
+      void electron.app
+        .getFileIcon(filePath, { size: 'large' })
+        .then((img) => startDrag(img.isEmpty() ? fallbackIcon : fitIcon(img)))
+        .catch(() => startDrag(fallbackIcon));
     });
     // 关闭窗口 = 退出应用（停止服务）
     win.on('closed', () => electron.app.quit());
