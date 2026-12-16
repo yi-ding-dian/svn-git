@@ -19,6 +19,7 @@ function CodeBadge({ code, title, onClick }: { code: string; title?: string; onC
       </span>
     );
   }
+  // 已忽略（I）：仍用字母，但视觉上弱化（浅灰底+半透明，见 style.css .code.I）
   return (
     <Tooltip content={onClick ? `${tip || ''}\n${t('ui.badge.clickLocate')}` : tip || ''}>
       <span

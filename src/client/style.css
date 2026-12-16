@@ -614,7 +614,8 @@ body {
 .code.C { background: var(--err); color: #fff; }
 .code.R { background: var(--ok); }
 .code.X { background: transparent; color: var(--dim); box-shadow: none; } /* 外部引用：透明底链环（不显眼） */
-.code.I { background: var(--dim); }
+.code.I { background: var(--panel2); color: var(--dim); box-shadow: 0 0 0 1px var(--border); opacity: .75; transition: opacity .12s ease; }
+.grid-item:hover .code.I, .tree-row:hover .code.I { opacity: 1; }
 .code.U { background: var(--accent); }
 .code.\~ { background: var(--warn); }
 /* 树冲突角标（与 M/A 字母并列，不占字母位）：红=服务器已删除 / 黄=服务器上仍在 / 灰=服务器状态未查。
