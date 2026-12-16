@@ -53,6 +53,8 @@ const DIR_CODE_TITLE: Record<string, () => string> = {
   U: () => t('ui.dirCode.updated'),
   // 有类型变更的文件
   '~': () => t('ui.dirCode.typeChanged'),
+  // 整个目录被忽略（I 是目录自身状态，不是"内部有 I 文件"）
+  I: () => t('ui.dirCode.ignored'),
 };
 function DirBadge({ codes, onBadgeClick }: { codes?: string[]; onBadgeClick?: (code: string, e: React.MouseEvent) => void }) {
   if (codes && codes.length > 0) {
@@ -63,7 +65,9 @@ function DirBadge({ codes, onBadgeClick }: { codes?: string[]; onBadgeClick?: (c
             key={c}
             code={c}
             title={DIR_CODE_TITLE[c]?.()}
-            onClick={onBadgeClick ? (e) => { e.stopPropagation(); onBadgeClick(c, e); } : undefined}
+            // I = 整个目录被忽略（目录自身状态，不是内部聚合）：内部没有可定位的 I 文件，
+            // 不给点击定位，避免点击后弹「未找到可定位的 I 文件」
+            onClick={onBadgeClick && c !== 'I' ? (e) => { e.stopPropagation(); onBadgeClick(c, e); } : undefined}
           />
         ))}
       </span>

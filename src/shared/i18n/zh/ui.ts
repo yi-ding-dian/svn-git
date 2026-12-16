@@ -13,6 +13,7 @@ export const ui = {
   'ui.dirCode.missing': '有缺失的文件（更新可恢复）',
   'ui.dirCode.updated': '有更新的文件',
   'ui.dirCode.typeChanged': '有类型变更的文件',
+  'ui.dirCode.ignored': '整个目录已被忽略（右键可取消忽略 / 加入版本库）',
 
   // ---- 树冲突角标（TreeConflictBadge；inner = 目录内部有冲突，不是目录自身）----
   'ui.tc.missing': '树冲突：服务器上该路径已删除，直接提交会被拒绝（右键 → 接受服务器的删除）',

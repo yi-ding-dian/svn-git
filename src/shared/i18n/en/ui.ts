@@ -13,6 +13,7 @@ export const ui = {
   'ui.dirCode.missing': 'Contains missing files (recoverable with Update)',
   'ui.dirCode.updated': 'Contains updated files',
   'ui.dirCode.typeChanged': 'Contains files with changed type',
+  'ui.dirCode.ignored': 'Entire directory is ignored (right-click to stop ignoring or add to repository)',
 
   // ---- 树冲突角标（inner = 目录内部有冲突）----
   'ui.tc.missing': 'Tree conflict: this path was deleted on the server; committing will be rejected (right-click → accept the server deletion)',
