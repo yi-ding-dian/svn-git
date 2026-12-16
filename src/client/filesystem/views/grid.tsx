@@ -139,6 +139,8 @@ export interface TipData {
   mode?: number;
   /** 目录总大小展示文本（异步统计结果；文件用 size，目录用这个） */
   dirSizeText?: string;
+  /** 注入描述（module-index 的「路径 ← 描述」）：悬浮卡里显示（最多 4 行，超出省略） */
+  desc?: string;
   code?: string;
   codes?: string[];
   /** 磁盘上已缺失：悬浮卡第一行提示可还原 */
@@ -188,6 +190,24 @@ export function FileTipCard(props: { tip: TipData | null; statusEnabled?: boolea
         {/* （{n} 项有变更） */}
         {tip.count ? <span className="dim">{t('fs.countChangesParen', { n: tip.count })}</span> : null}
       </div>
+      {tip.desc && (
+        // 注入描述：网格悬浮卡里显示全文（最多 4 行，超出省略；列表/树在名称旁显示）
+        <div
+          style={{
+            fontSize: 11.5,
+            lineHeight: 1.45,
+            color: 'var(--text)',
+            marginBottom: 4,
+            display: '-webkit-box',
+            WebkitLineClamp: 4,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+            wordBreak: 'break-word',
+          }}
+        >
+          {tip.desc}
+        </div>
+      )}
       {tip.nestedWc && (
         // 独立工作副本（不受父工作副本跟踪）
         <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>{t('fs.tip.nestedWc')}</div>

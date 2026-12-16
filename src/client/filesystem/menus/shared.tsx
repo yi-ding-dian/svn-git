@@ -59,6 +59,10 @@ export interface MenuServices {
   setIgnoreModal: (v: { dir: string }) => void;
   setUnignoreAsk: (v: { rel: string; name: string; isDir: boolean }) => void;
   setModuleIndexModal: (v: { md: string }) => void;
+  /** 当前路径的注入说明（无则空串）：右键菜单据此显示「添加说明…/修改说明…」 */
+  descOf: (rel: string) => string;
+  /** 打开单条说明编辑弹窗（写入注入索引） */
+  openDescEditor: (target: { rel: string; name: string; desc: string }) => void;
   viewHistory: (rel: string, isDir: boolean, ev: React.MouseEvent) => void;
   openFile: (name: string, code: string, rel: string) => unknown;
   svnLock: (rel: string, action: 'lock' | 'unlock') => void;

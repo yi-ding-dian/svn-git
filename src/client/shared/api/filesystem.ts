@@ -429,6 +429,9 @@ export const postFilesystem = {
   moduleIndexSet: (dir: string, md: string, included: string[] | null) =>
     api<{ ok: boolean; count: number }>('/api/module-index', json({ dir, md, included })),
   moduleIndexClear: (dir: string) => api<{ ok: boolean }>('/api/module-index/clear', json({ dir })),
+  /** 单条说明编辑（右键「添加/修改说明…」）：desc 为空 = 删除 */
+  moduleIndexEntry: (path: string, desc: string) =>
+    api<{ ok: boolean; desc: string }>('/api/module-index/entry', json({ path, desc })),
   add: (paths: string[]) => api<VcsResult>('/api/add', json({ paths })),
   revert: (paths: string[]) => api<VcsResult>('/api/revert', json({ paths })),
   /** 还原到指定历史版本（git checkout REV -- path / svn cat -r REV 写回工作区） */

@@ -47,6 +47,7 @@ import { useWcConflicts, useConflictLookup, tcState } from './use-wc-conflicts.j
 import { useCopyPaste } from './use-file-transfer.js';
 import { UploadConflictModal } from './upload-conflict.js';
 import { ModuleIndexDialog } from './module-index.js';
+import { DescDialog } from './desc-dialog.js';
 import { StatusIncompleteBanner } from './status-incomplete-banner.js';
 import type { RenderPickDir } from './archive-dialog.js';
 import { useFsArchive } from './use-fs-archive.js';
@@ -266,6 +267,8 @@ export function FsView(props: Props) {
   const lastScrollTopRef = useRef(0);
   const prevPreviewRef = useRef<typeof preview>(null);
   const [showHidden, setShowHidden] = useState(false);
+  /** 单条「说明」编辑弹窗目标（右键文件/文件夹「添加/修改说明…」） */
+  const [descEdit, setDescEdit] = useState<{ rel: string; name: string; desc: string } | null>(null);
   const [filters, setFilters] = useState<Set<Filter>>(new Set());
   const [mode, setMode] = useState<Mode>('browse');
   /** 路径跳转输入（Ctrl+L；null = 不在编辑） */
@@ -380,7 +383,7 @@ export function FsView(props: Props) {
   const shiftAnchorRef = useRef<string | null>(null); // Shift 范围选择锚点（上次单击项）
   const [focusIndex, setFocusIndex] = useState(0);
   // 网格目录悬浮提示（替代原生 title：状态字母带颜色、紧凑排列）
-  const [tip, setTip] = useState<{ x: number; y: number; name: string; isDir?: boolean; count?: number; size?: number; mtime?: string; perm?: string; owner?: string; mode?: number; dirSizeText?: string; code?: string; codes?: string[]; miss?: boolean; nestedWc?: boolean; draft?: boolean; tc?: { state: 'missing' | 'present' | 'unknown'; inner?: boolean; innerCount?: number }; tcItem?: { fromRev?: string; fromAuthor?: string; fromDate?: string } } | null>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; name: string; isDir?: boolean; count?: number; size?: number; mtime?: string; perm?: string; owner?: string; mode?: number; dirSizeText?: string; desc?: string; code?: string; codes?: string[]; miss?: boolean; nestedWc?: boolean; draft?: boolean; tc?: { state: 'missing' | 'present' | 'unknown'; inner?: boolean; innerCount?: number }; tcItem?: { fromRev?: string; fromAuthor?: string; fromDate?: string } } | null>(null);
   /** 忽略写入去向的说明（JSX 用；状态本身在 useIgnoreFlow 里）。每次渲染重建，故可直接 t() */
   const IGNORE_WHERE_LABEL: Record<'gitignore' | 'global' | 'exclude', string> = {
     // 仓库 .gitignore（随仓库分发）
@@ -1258,6 +1261,8 @@ export function FsView(props: Props) {
     setIgnoreModal,
     setUnignoreAsk,
     setModuleIndexModal,
+    descOf,
+    openDescEditor: (target) => setDescEdit(target),
     viewHistory,
     openFile,
     svnLock,
@@ -2251,6 +2256,7 @@ export function FsView(props: Props) {
                       x: ev.clientX, y: ev.clientY, name: e.name, isDir: e.isDir,
                       size: e.size, mtime: e.mtime, perm: e.perm, owner: e.owner, mode: e.mode,
                       dirSizeText: e.isDir && !e.miss ? formatDirSize(dirSizes.get(rel)) : undefined,
+                      desc: descOf(rel) || undefined,
                       code: e.code, codes: e.codes, count: e.count,
                       miss: e.miss, nestedWc: e.nestedWc,
                       draft: !e.isDir && draftRels.has(rel),
@@ -2524,6 +2530,18 @@ export function FsView(props: Props) {
           confirmLabel={t('fs.act.unignore')}
           onConfirm={doUnignore}
           onCancel={() => setUnignoreAsk(null)}
+        />
+      )}
+
+      {/* 单条说明编辑弹窗（注入描述：右键文件/文件夹「添加/修改说明…」） */}
+      {descEdit && (
+        <DescDialog
+          rel={descEdit.rel}
+          name={descEdit.name}
+          desc={descEdit.desc}
+          onClose={() => setDescEdit(null)}
+          onDone={loadModuleIndex}
+          onToast={props.onToast}
         />
       )}
 

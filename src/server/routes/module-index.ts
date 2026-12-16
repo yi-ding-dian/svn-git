@@ -9,6 +9,7 @@ import path from 'node:path';
 import { sendJson, readBody, type Ctx } from '../http/response.js';
 import { repoInfo } from '../repo-context.js';
 import { resolveRepoPath } from '../path-safety.js';
+import { MSG_PATH_OUT_OF_BOUNDS } from '../errors.js';
 import type { RepoInfo } from '../../vcs/types.js';
 import { t } from '../../shared/i18n/index.js';
 
@@ -204,6 +205,68 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     idx.repos[repo.root] = byRoot;
     saveIndex(idx);
     sendJson(res, 200, { ok: true, count: final.length });
+    return true;
+  }
+
+  if (p === '/api/module-index/entry' && req.method === 'POST') {
+    // 单条说明编辑（右键文件/文件夹「添加/修改说明…」）：只改注入索引快照，不回写 md 文件；
+    // 重新「注入描述」会按 md 覆盖。desc 为空 = 删除该路径在所有作用域里的说明（避免删掉子层后露出父层旧描述）
+    if (!repo) {
+      // 未打开仓库
+      sendJson(res, 400, { error: t('srv.noRepoOpen') });
+      return true;
+    }
+    const body = await readBody(req);
+    const rel = String(body.path ?? '')
+      .replace(/\\/g, '/')
+      .replace(/^\/+|\/+$/g, '')
+      .trim();
+    const desc = String(body.desc ?? '')
+      .replace(/\r?\n/g, ' ')
+      .trim()
+      .slice(0, 120);
+    if (!rel) {
+      sendJson(res, 400, { error: t('srv.missingPath') });
+      return true;
+    }
+    if (!resolveRepoPath(repo, rel)) {
+      sendJson(res, 400, { error: MSG_PATH_OUT_OF_BOUNDS() });
+      return true;
+    }
+    const relKey = (scope: string, entryPath: string) => (scope ? `${scope}/${entryPath}` : entryPath);
+    const idx = loadIndex();
+    const byRoot = idx.repos[repo.root] ?? {};
+    const scopes = Object.keys(byRoot);
+    const findEntry = (scope: string) =>
+      byRoot[scope]?.entries.find((e) => relKey(scope, e.path) === rel);
+    if (!desc) {
+      // 删除：所有作用域里指向该路径的条目都移除
+      for (const sc of scopes) {
+        const d = byRoot[sc]!;
+        const next = d.entries.filter((e) => relKey(sc, e.path) !== rel);
+        if (next.length !== d.entries.length) d.entries = next;
+      }
+      idx.repos[repo.root] = byRoot;
+      saveIndex(idx);
+      sendJson(res, 200, { ok: true, desc: '' });
+      return true;
+    }
+    // 生效条目 = 层级最深的作用域里匹配的那条（与前端 descOf：子作用域覆盖父作用域，口径一致）
+    const deepestFirst = [...scopes].sort(
+      (a, b) => b.split('/').filter(Boolean).length - a.split('/').filter(Boolean).length,
+    );
+    const activeScope = deepestFirst.find((sc) => findEntry(sc));
+    if (activeScope !== undefined) {
+      findEntry(activeScope)!.desc = desc;
+    } else {
+      // 新增：放进仓库根作用域（不存在则创建无 md 来源的作用域）
+      const rootScope = byRoot[''] ?? { md: '', entries: [] };
+      byRoot[''] = rootScope;
+      rootScope.entries.push({ path: rel, desc });
+    }
+    idx.repos[repo.root] = byRoot;
+    saveIndex(idx);
+    sendJson(res, 200, { ok: true, desc });
     return true;
   }
 

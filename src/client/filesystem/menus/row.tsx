@@ -4,7 +4,7 @@ import { t } from '../../../shared/i18n/index.js';
 import { get, post } from '../../shared/api.js';
 import { absPath } from '../../shared/utils.js';
 import { cmdOfRepo } from '../../shared/cmd-preview.js';
-import { IconDownload, IconUpload, IconHistory, IconCopy, IconPlus, IconRevert, IconClean, IconTrash, IconDiff, IconFile, IconIgnore, IconEyeClosed, IconExternal, IconLock, IconUnlock, IconLater } from '../../ui/icons.js';
+import { IconDownload, IconUpload, IconHistory, IconCopy, IconPlus, IconRevert, IconClean, IconTrash, IconDiff, IconFile, IconInfo, IconIgnore, IconEyeClosed, IconExternal, IconLock, IconUnlock, IconLater } from '../../ui/icons.js';
 import type { CtxMenuItem } from '../../ui/context-menu.js';
 import { AppIcon } from '../../ui/ui.js';
 import { addSession, loadListPos } from '../../shared/file-sessions.js';
@@ -112,6 +112,12 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
         // 文件名已复制
         void copyText(row.name).then((ok) => s.onToast(ok ? t('fs.menu.nameCopied') : t('fs.menu.copyFailed'), !ok));
       },
+    });
+    items.push({
+      icon: <IconInfo />,
+      // 添加说明… / 修改说明…（注入描述：单条编辑）
+      label: s.descOf(row.rel) ? t('fs.act.editDesc') : t('fs.act.addDesc'),
+      action: () => s.openDescEditor({ rel: row.rel, name: row.name, desc: s.descOf(row.rel) }),
     });
     return items;
   } else if (row.isDir) {
@@ -398,6 +404,12 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
       // 文件名已复制
       void copyText(row.name).then((ok) => s.onToast(ok ? t('fs.menu.nameCopied') : t('fs.menu.copyFailed'), !ok));
     },
+  });
+  items.push({
+    icon: <IconInfo />,
+    // 添加说明… / 修改说明…（注入描述：单条编辑）
+    label: s.descOf(row.rel) ? t('fs.act.editDesc') : t('fs.act.addDesc'),
+    action: () => s.openDescEditor({ rel: row.rel, name: row.name, desc: s.descOf(row.rel) }),
   });
   // 稍后看：把这个文件/目录挂到右侧胶囊（目录为书签式，点胶囊在父目录中选中；文件点胶囊打开预览）；
   // 放在整个菜单最后
