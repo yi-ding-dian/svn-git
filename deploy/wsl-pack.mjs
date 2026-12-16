@@ -249,6 +249,8 @@ Windows 原生（不经 WSL）：
   包内 node_modules 目前是纯 JS 依赖，Windows 的 Node 可直接复用；git / svn 使用 Windows 版
   命令行工具（Git for Windows / TortoiseSVN 命令行工具 / SlikSVN）。
   注意：Windows 原生路径未经完整测试，正式使用建议优先用 Windows 安装包/便携版。
+  快捷方式图标：右键 run-windows.bat → 创建快捷方式 → 右键快捷方式「属性」→ 更改图标 →
+  选择 dist\\client\\icon.ico。
 
 说明：
   - WSL2 默认把 Windows 的 localhost 转发到 WSL；若打不开，用 hostname -I 查看 WSL IP，
@@ -287,6 +289,7 @@ async function main() {
       fs.mkdirSync(path.join(dir, 'docs'), { recursive: true });
       fs.copyFileSync(guide, path.join(dir, 'docs', '发版脚本生成指南.md'));
     }
+    // （icon.ico 由 build-web 输出到 dist/client/icon.ico，随 dist 整目录进包，不再单独复制到包根）
     // 在线升级标记：应用只在带这个标记的目录里启用 tar.gz 自更新（源码运行绝不误碰真实目录）。
     // 文件进了 tar.gz，解压后就在包根；升级时据此判断 flavor（决定下载 wsl 还是 wsl-node 包）。
     fs.writeFileSync(

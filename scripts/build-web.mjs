@@ -32,6 +32,8 @@ function copyStatic() {
     fs.readFileSync('src/client/filesystem/preview.css', 'utf8');
   fs.writeFileSync('dist/client/style.css', css);
   fs.copyFileSync('build/icon.png', 'dist/client/icon.png');
+  // Windows 图标（.ico）：随静态资源输出，WSL 包里 dist/client/icon.ico 可直接用于建快捷方式
+  fs.copyFileSync('build/icon.ico', 'dist/client/icon.ico');
   // PDF 预览 worker（pdfjs-dist legacy 版，兼容旧 Chromium；运行时按 workerSrc 路径加载，随静态资源下发）
   fs.copyFileSync('node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', 'dist/client/pdf.worker.min.mjs');
   fs.copyFileSync('src/preload/index.cjs', 'dist/preload.cjs'); // Electron preload
