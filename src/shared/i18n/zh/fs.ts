@@ -510,7 +510,7 @@ export const fs = {
   'fs.archive.treeLoading': '正在读取压缩包内容…',
   'fs.archive.treeFailed': '无法预览压缩包内容（不影响解压）',
   'fs.archive.entryCount': '共 {n} 个条目',
-  'fs.archive.pickEntry': '双击左侧文件预览内容',
+  'fs.archive.pickEntry': '单击左侧文件预览内容',
   'fs.archive.notPreviewable': '该类型暂不支持内联预览，可解压后用外部程序查看',
   'fs.archive.emptyArchive': '压缩包为空',
   'fs.archive.reading': '正在读取…',

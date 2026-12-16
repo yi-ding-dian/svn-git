@@ -1,5 +1,5 @@
 /** 压缩包内容浏览（zip / tar / tar.gz）：只读。
- *  左侧文件树（archive-tree 共用组件：单击选中、双击预览），右侧按类型内联预览：
+ *  左侧文件树（archive-tree 共用组件：单击文件即切换右侧预览），右侧按类型内联预览：
  *  文本 / Markdown / 图片 / 音频 / 视频 / PDF / Word(.docx) / Excel(.xlsx)。
  *  列表走 /api/archive-list，单条内容走 /api/archive-entry（后端限制条目大小与格式，不改动磁盘）。 */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -77,9 +77,12 @@ export function ArchiveView(props: { rel: string; name: string; onError: (msg: s
   }, [moveResizeCursor, stopResizeCursor]);
   const objUrlRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  /** 当前已发起预览的条目路径：双击会连续触发两次 click，同一文件不重复请求/闪烁 */
+  const openedPathRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    openedPathRef.current = null;
     setEntries(null);
     setErr('');
     setCollapsed(new Set());
@@ -135,6 +138,8 @@ export function ArchiveView(props: { rel: string; name: string; onError: (msg: s
 
   const openPreview = async (node: TreeNode): Promise<void> => {
     if (node.isDir) return;
+    if (openedPathRef.current === node.path) return;
+    openedPathRef.current = node.path;
     setSelectedPath(node.path);
     if (abortRef.current) abortRef.current.abort();
     const ac = new AbortController();
@@ -185,6 +190,8 @@ export function ArchiveView(props: { rel: string; name: string; onError: (msg: s
       setPreview({ kind: 'other', path });
     } catch (e) {
       if (ac.signal.aborted) return;
+      // 失败后允许再单击同一项重试
+      if (openedPathRef.current === path) openedPathRef.current = null;
       setPreview({ kind: 'error', path, msg: (e as Error).message });
     }
   };
@@ -215,8 +222,7 @@ export function ArchiveView(props: { rel: string; name: string; onError: (msg: s
             collapsed={collapsed}
             onToggleDir={(p) => setCollapsed((prev) => toggleCollapsed(prev, p))}
             selectedPath={selectedPath}
-            onSelectFile={(n) => setSelectedPath(n.path)}
-            onOpenFile={(n) => void openPreview(n)}
+            onSelectFile={(n) => void openPreview(n)}
           />
         )}
       </div>

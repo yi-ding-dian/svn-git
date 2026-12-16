@@ -509,7 +509,7 @@ export const fs = {
   'fs.archive.treeLoading': 'Reading archive contents…',
   'fs.archive.treeFailed': 'Cannot preview archive contents (extraction still works)',
   'fs.archive.entryCount': '{n} entries',
-  'fs.archive.pickEntry': 'Double-click a file on the left to preview',
+  'fs.archive.pickEntry': 'Click a file on the left to preview',
   'fs.archive.notPreviewable': 'This file type cannot be previewed inline; extract and open it with an external app',
   'fs.archive.emptyArchive': 'Empty archive',
   'fs.archive.reading': 'Loading…',
