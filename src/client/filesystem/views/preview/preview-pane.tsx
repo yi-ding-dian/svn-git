@@ -5,33 +5,37 @@
  *  - 键盘：预览打开期间的按键由本组件处理（/ 开搜索、搜索中 Esc 关搜索、Esc/←/Backspace 返回列表、
  *    其余键吞掉不让列表响应），与列表联动的焦点/滚动/跨行跳转定位逻辑保留在 FsView。
  *  - 错误分两级回调：文本读取失败（致命，退回列表）与展示类错误（图片加载失败，仅红条提示）。 */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { t } from '../../shared/i18n/index.js';
-import { get, post } from '../shared/api.js';
-import { isImeComposing } from '../shared/utils.js';
-import { ContextMenu, type CtxMenuItem } from '../ui/context-menu.js';
-import { ConfirmModal } from '../ui/prompt.js';
-import { Tooltip } from '../ui/tooltip.js';
-import { AppIcon } from '../ui/ui.js';
-import { IconExternal, IconRename } from '../ui/icons.js';
-import { langOf, highlightLineCached } from '../shared/highlight.js';
-import { InlineEditor, type InlineEditorHandle } from '../ui/inline-editor.js';
-import { useContentCopyMenu } from '../ui/content-copy.js';
-import { renderMarkdown } from '../shared/markdown.js';
-import { MdThemePopover } from '../ui/md-theme-popover.js';
-import { loadMdTheme, saveMdTheme, mdThemeVars, mdThemeName } from '../shared/md-theme.js';
-import { loadMdLayout, saveMdLayout, loadFullMdLayout, saveFullMdLayout, loadMdGutter, saveMdGutter, type MdLayout, type MdGutter } from '../shared/md-layout.js';
-import { MdTocPopover } from '../ui/md-toc.js';
-import { MdTocDock, setMdTocDock, useMdTocDock } from '../ui/md-toc-dock.js';
-import type { TocItem } from '../ui/md-toc.js';
-import { officeKindOf, type OfficeFileKind } from '../shared/utils.js';
-import { OfficeView } from './views/office-view.js';
-import { ImageView, type ImageNav } from './views/image-view.js';
-import { useMdToc } from '../ui/use-md-toc.js';
-import { useSourceToc } from '../ui/use-source-toc.js';
-import { useSourceOutline } from '../ui/use-source-outline.js';
-import { useTocPinned, setTocPinned } from '../ui/use-toc-pinned.js';
-import { flyToSessionPill } from '../animations/index.js';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { t } from '../../../../shared/i18n/index.js';
+import { get } from '../../../shared/api.js';
+import { isImeComposing } from '../../../shared/utils.js';
+import { ContextMenu } from '../../../ui/context-menu.js';
+import { ConfirmModal } from '../../../ui/prompt.js';
+import { Tooltip } from '../../../ui/tooltip.js';
+import { IconExternal, IconRename } from '../../../ui/icons.js';
+import { InlineEditor, type InlineEditorHandle } from '../../../ui/inline-editor.js';
+import { useContentCopyMenu } from '../../../ui/content-copy.js';
+import { MdThemePopover } from '../../../ui/md-theme-popover.js';
+import { loadMdTheme, saveMdTheme, mdThemeVars, mdThemeName } from '../../../shared/md-theme.js';
+import { loadMdLayout, saveMdLayout, loadFullMdLayout, saveFullMdLayout, loadMdGutter, saveMdGutter, type MdLayout, type MdGutter } from '../../../shared/md-layout.js';
+import { MdTocPopover } from '../../../ui/md-toc.js';
+import { MdTocDock, setMdTocDock, useMdTocDock } from '../../../ui/md-toc-dock.js';
+import type { TocItem } from '../../../ui/md-toc.js';
+import { officeKindOf, type OfficeFileKind } from '../../../shared/utils.js';
+import { OfficeView } from './office/office-view.js';
+import { ImageView, type ImageNav } from './image-view.js';
+import { MarkdownPreview } from './markdown-preview.js';
+import { TextLines } from './text-lines.js';
+import { BlameLines } from './blame-lines.js';
+import { ImageLightbox } from './image-lightbox.js';
+import { useBlame } from './use-blame.js';
+import { usePreviewSearch } from './use-preview-search.js';
+import { useOpenWithMenu } from './use-open-with-menu.js';
+import { useMdToc } from '../../../ui/use-md-toc.js';
+import { useSourceToc } from '../../../ui/use-source-toc.js';
+import { useSourceOutline } from '../../../ui/use-source-outline.js';
+import { useTocPinned, setTocPinned } from '../../../ui/use-toc-pinned.js';
+import { flyToSessionPill } from '../../../animations/index.js';
 import {
   loadFileDraft,
   saveFileDraft,
@@ -40,13 +44,7 @@ import {
   patchActiveSession,
   addSession,
   captureActiveSession,
-} from '../shared/file-sessions.js';
-
-/** 追溯日期列配色：按日期序号在色环上按**黄金角**取色——相邻日期的颜色差得最开，
- *  同一天永远同色；固定 S/L（低饱和暗色）保证 5 个浅色主题下都够对比度、又不抢语法高亮 */
-function blameDateColor(index: number): string {
-  return `hsl(${((index * 137.508) % 360).toFixed(1)}, 55%, 34%)`;
-}
+} from '../../../shared/file-sessions.js';
 
 /** 预览目标：{文件名, 相对路径, 状态码?, 是否图片?}；文本内容由面板自行加载 */
 export interface PreviewTarget {
@@ -143,73 +141,24 @@ export function PreviewPane(props: Props) {
   const [jumpLine, setJumpLine] = useState<number | undefined>(target.line);
   // md 文件渲染预览模式（预览按钮切换；false=原文高亮，true=Markdown 渲染）
   const [mdPreview, setMdPreview] = useState(false);
-  const [blameMode, setBlameMode] = useState(false);
-  const [blameData, setBlameData] = useState<{ rev: string; author: string; date: string; line: number; text: string }[]>([]);
-  /** 追溯行悬浮：版本/作者/日期 + 提交说明（按 rev 缓存，悬浮时才取） */
-  const [blameTip, setBlameTip] = useState<{
-    x: number;
-    y: number;
-    rev: string;
-    author: string;
-    date: string;
-    msg?: string;
-  } | null>(null);
-  const blameMsgCache = useRef(new Map<string, string>());
-  const blameMsgLoading = useRef(new Set<string>());
-  /** 浮层位置直接改 DOM（高频 mousemove 不 setState，避免整块预览重渲染） */
-  const blameTipEl = useRef<HTMLDivElement | null>(null);
-  const blameTipPos = useRef({ x: 0, y: 0 });
-  const blameTipRaf = useRef(0);
-  /** 追溯的修改人筛选：空集 = 不过滤（默认显示所有人的代码）；可多选，点一次加、再点一次取消 */
-  const [authorFilter, setAuthorFilter] = useState<Set<string>>(new Set());
-  /** 追溯日期 → 颜色：同一天同色；按日期先后取色，相邻两天必然不同色 */
-  const blameDateColors = useMemo(() => {
-    const dates = [...new Set(blameData.map((b) => b.date).filter(Boolean))].sort();
-    const map = new Map<string, string>();
-    dates.forEach((d, i) => map.set(d, blameDateColor(i)));
-    return map;
-  }, [blameData]);
-  /** 修改人 + 各自改了行数（筛选条上的筹码；按行数从多到少） */
-  const blameAuthors = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const b of blameData) counts.set(b.author, (counts.get(b.author) ?? 0) + 1);
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([author, count]) => ({ author, count }));
-  }, [blameData]);
-  /** 筛选后实际渲染的行（带原始下标：搜索定位的 ref / 匹配都用它）。
-   *  日期"只显示一次"要按**可见行**判断——否则被隐藏那行是当天第一行时，日期会整块消失 */
-  const blameVisible = useMemo(
-    () => blameData.map((b, i) => ({ b, i })).filter(({ b }) => authorFilter.size === 0 || authorFilter.has(b.author)),
-    [blameData, authorFilter],
-  );
-  const blameShownCount = blameVisible.length;
-  /** 追溯「版本+作者」列宽：按当前文件最长的一条自适应（上限 140px，保持原长作者布局）。
-   *  固定 140px 是按 Git 长作者设计的，SVN 的短作者（如 wuqd）右边会空出一大片（用户实报）。
-   *  用 ch 单位：等宽字体下 1 个 ASCII ≈ 1ch，全角字符按 2ch 计，跟随用户字体大小。 */
-  const blameMetaWidth = useMemo(() => {
-    let cells = 0;
-    for (const b of blameData) {
-      const text = `${b.rev} ${b.author}`;
-      let n = 0;
-      for (const ch of text) n += /[⺀-鿿＀-￯]/.test(ch) ? 2 : 1;
-      cells = Math.max(cells, n);
-    }
-    return `min(140px, ${Math.max(5, cells + 1)}ch)`;
-  }, [blameData]);
-  /** 点筹码：没选就加上、已选就取消（多选叠加） */
-  const toggleAuthor = useCallback((author: string) => {
-    setAuthorFilter((prev) => {
-      const next = new Set(prev);
-      if (next.has(author)) next.delete(author);
-      else next.add(author);
-      return next;
-    });
-  }, []);
-  // 原文预览搜索
-  const [searchQ, setSearchQ] = useState('');
-  const [searchActive, setSearchActive] = useState(false);
-  const [matchIdx, setMatchIdx] = useState(0);
+  /** 追溯（Blame）：状态、按修改人筛选、悬浮提交说明（hook 管理数据与交互） */
+  const {
+    blameMode,
+    blameData,
+    blameTip,
+    blameTipEl,
+    authorFilter,
+    setAuthorFilter,
+    blameDateColors,
+    blameAuthors,
+    blameVisible,
+    blameShownCount,
+    blameMetaWidth,
+    toggleAuthor,
+    onBlameMove,
+    hideBlameTip,
+    toggleBlame,
+  } = useBlame({ rel: target.rel, onError: props.onError });
   /** md/图片预览图片放大查看（点击图片 → 全屏显示原图） */
   const [imgViewer, setImgViewer] = useState<string | null>(null);
   /** 内联编辑：编辑本体（草稿/三件套/保存）在独立组件 InlineEditor 里（preview 与 diff 右栏共用）。
@@ -239,86 +188,6 @@ export function PreviewPane(props: Props) {
   /** 原文的行尾风格：**textarea 会把 CRLF 规范化成 LF**（浏览器行为），保存前得按这个还原，
    *  否则 CRLF 文件存一次就变成整文件 diff —— 用户会以为工具把他的文件改乱了 */
   const eolRef = useRef<'\n' | '\r\n'>('\n');
-  /** 「编辑」的程序选择菜单：点按钮时按扩展名拉一次可选程序 */
-  const [editMenu, setEditMenu] = useState<{ x: number; y: number; items: CtxMenuItem[] } | null>(null);
-  const openEditMenu = async (ev: React.MouseEvent) => {
-    const ext = props.target.name.split('.').pop()?.toLowerCase() ?? '';
-    let apps: { name: string; exec: string; icon: string }[] = [];
-    let chooseOpen: string | null | undefined;
-    try {
-      const r = await get.appsFor(ext);
-      apps = r.apps ?? [];
-      chooseOpen = r.chooseOpen;
-    } catch {
-      /* 探测失败就只留"系统默认程序"那一项，别把按钮点死 */
-    }
-    const run = (exec: string) => {
-      setEditMenu(null);
-      void post
-        .openWith(props.target.rel, exec)
-        .then((x) => {
-          // 打开失败
-          if (!x.ok) props.onError(x.message || t('fs.pv.openFailedShort'));
-        })
-        // 打开失败: {msg}
-        .catch((e: Error) => props.onError(t('fs.menu.openFailed', { msg: e.message })));
-    };
-    // 办公文档（PDF/Word/Excel）只读预览、没有正文可内联编辑：菜单只给外部程序
-    const canEditInline = !officeKind && !(fileEnc || fileTruncated);
-    // 外部程序走服务端、在应用所在机器上启动：远程访客看不到也操作不了服务器桌面，
-    // 因此远程只保留浏览器内的「直接编辑」。
-    const externalItems: CtxMenuItem[] = props.remote
-      ? []
-      : [
-          {
-            icon: <IconExternal />,
-            // 用系统默认程序打开
-            label: t('fs.pv.openDefaultApp'),
-            // 不给内联编辑时得说明原因，别让用户以为是功能坏了
-            title: fileTruncated
-              // 文件过大（超过 5MB），未读取全文，不支持内联编辑；请用外部程序打开
-              ? t('fs.pv.tooLargeNoEdit')
-              : fileEnc
-                // 该文件是 {enc} 编码，不支持内联编辑（怕改坏原编码）
-                ? t('fs.pv.encNoEdit', { enc: fileEnc })
-                : undefined,
-            action: () => run(''),
-          },
-          ...(apps.length ? [{ sep: true } as CtxMenuItem] : []),
-          // 程序图标与右键「打开方式…」同源（/api/icon 按 .desktop 的 Icon 名查），取不到会回退通用文件图标
-          ...apps.slice(0, 6).map((a) => ({ icon: <AppIcon icon={a.icon} />, label: a.name, action: () => run(a.exec) })),
-          ...(chooseOpen
-            ? [
-                { sep: true } as CtxMenuItem,
-                // 选择其他应用…
-                { icon: <IconExternal />, label: t('fs.menu.chooseApp'), action: () => run(chooseOpen!) },
-              ]
-            : []),
-        ];
-    const items: CtxMenuItem[] = [
-      // 第一项：工具内直接改（改完就能提交，不用切出去）。
-      // **只给"读全了的 UTF-8"**：
-      //  ① 非 UTF-8（用户决策）：编码是"不是合法 UTF-8 就当 GB18030"猜出来的 —— 猜错时（日文/繁体/韩文）
-      //     内容看着像正常汉字、改完保存却把原编码毁掉；真 GBK 与猜错的在探测层**无法区分**。
-      //  ② 超限文件：正文是占位符不是真内容，保存会把占位符写进文件。
-      // 两种都只走下面的外部程序（它们认编码更准、也不受我们的大小限制）。
-      ...(canEditInline
-        ? [
-            // ✎ 直接编辑（图标放左侧，与下面各程序的图标列对齐）
-            { icon: <IconRename size={14} />, label: t('fs.pv.editHere'), action: startEdit },
-            ...(externalItems.length ? [{ sep: true } as CtxMenuItem] : []),
-          ]
-        : []),
-      // 想用外部编辑器时再往下选。**不替用户自动选默认程序**：不少系统上 .md/.txt 默认关联的是
-      // 浏览器或只读预览器，直接点下去等于什么也改不了
-      ...externalItems,
-      // 远程 + 文件不能内联编辑：明确说明，别让用户以为功能坏了
-      ...(props.remote && !canEditInline
-        ? [{ icon: <IconExternal />, label: t('fs.pv.externalLocalOnly'), disabled: true }]
-        : []),
-    ];
-    setEditMenu({ x: ev.clientX, y: ev.clientY, items });
-  };
   /** 全屏浏览：面板浮到最上层铺满窗口（长文阅读用）。只切 className，DOM 不重挂 → 滚动位置不丢 */
   const [full, setFull] = useState(false);
   /** 从对比视图进入全屏：退出全屏 = 回到对比（父级切视图），不留在文件预览 */
@@ -392,6 +261,22 @@ export function PreviewPane(props: Props) {
   const [editOutlinePop, setEditOutlinePop] = useState<{ y: number; x: number } | null>(null);
   const previewRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
+  /** 搜索源：编辑态搜**草稿**（InlineEditor 实时上报的 editTocText），浏览态搜当前显示文本。
+   *  编辑态此前也能点搜索，但匹配的是保存前的内容、滚动目标又是预览行（编辑态没有那些 DOM），
+   *  表现为"点了没反应"——现在两态共用这份匹配结果。 */
+  const searchSource = editing ? editTocText : (displayText ?? '');
+  const {
+    searchQ,
+    setSearchQ,
+    searchActive,
+    setSearchActive,
+    matchIdx,
+    setMatchIdx,
+    matches,
+    goNextMatch,
+    editSearch,
+  } = usePreviewSearch({ rel: target.rel, source: searchSource, editing, editorRef, previewRefs });
+
   /** 顶部说明文案（与旧 openFile 打开时生成的 note 一致；img 目标无说明） */
   // 未版本化文件（原文） / 无差异 — 文件原文
   const note = target.img
@@ -447,17 +332,10 @@ export function PreviewPane(props: Props) {
     setMdPreview(false); // 重新打开文件回到原文模式
     setFull(Boolean(target.full)); // 重新打开文件按目标设置全屏（对比视图「全屏」复用）
     setMdThemePop(null); // 关掉可能开着的 md 主题气泡（主题本身是持久偏好，不重置）
-    setBlameMode(false);
-    setBlameData([]);
-    setAuthorFilter(new Set()); // 换文件不带旧筛选：新文件的作者完全是另一批
-    setSearchActive(false);
-    setSearchQ('');
-    setMatchIdx(0);
     // 换文件必须退出内联编辑：InlineEditor 的草稿只在挂载时取初值，不退出的话，
     // 编辑 A 时切到 B，点保存会把 A 的内容写进 B（数据损坏）。编辑菜单同理，闭包里是旧文件。
     setEditing(false);
     setEditDirty(false);
-    setEditMenu(null);
     setJumpLine(target.line); // 内容搜索跳入的定位行（普通打开为 undefined）
     // 本文件的未保存草稿（所有编辑自动保存；切项目/刷新后仍能恢复）
     const draft = props.repoRoot ? loadFileDraft(props.repoRoot, target.rel) : null;
@@ -582,66 +460,6 @@ export function PreviewPane(props: Props) {
     patchActiveSession({ scrollTop: diffRef.current?.scrollTop ?? 0 });
   };
 
-  /** 浮层位置跟随鼠标（只改 DOM，不触发渲染） */
-  const moveBlameTip = () => {
-    blameTipRaf.current = 0;
-    const el = blameTipEl.current;
-    if (!el) return;
-    const left = Math.min(blameTipPos.current.x + 14, Math.max(8, window.innerWidth - 440));
-    const top = Math.min(blameTipPos.current.y + 18, Math.max(8, window.innerHeight - 180));
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
-  };
-
-  /** 追溯行悬浮（事件委托）：只在**左侧信息列**（时间/版本/作者/行号）显示提交说明；
-   *  鼠标落在代码文本区（.pv-src）或行外时隐藏 */
-  const onBlameMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!blameMode) return;
-    const target = e.target as HTMLElement;
-    const el = target.closest<HTMLElement>('[data-blame-rev]');
-    if (!el || target.closest('.pv-src')) {
-      setBlameTip(null);
-      return;
-    }
-    const rev = el.dataset.blameRev ?? '';
-    const author = el.dataset.blameAuthor ?? '';
-    const date = el.dataset.blameDate ?? '';
-    blameTipPos.current = { x: e.clientX, y: e.clientY };
-    const cached = blameMsgCache.current.get(rev);
-    setBlameTip((cur) =>
-      // 同一行：位置交给 rAF 直接改 DOM，状态不变化（避免高频重渲染）
-      cur && cur.rev === rev ? cur : { x: e.clientX, y: e.clientY, rev, author, date, msg: cached },
-    );
-    if (!blameTipRaf.current) blameTipRaf.current = requestAnimationFrame(moveBlameTip);
-    if (cached === undefined && !blameMsgLoading.current.has(rev)) {
-      blameMsgLoading.current.add(rev);
-      void get
-        .commitMessage(rev)
-        .then((r) => blameMsgCache.current.set(rev, r.message ?? ''))
-        .catch(() => blameMsgCache.current.set(rev, ''))
-        .finally(() => {
-          blameMsgLoading.current.delete(rev);
-          setBlameTip((cur) => (cur && cur.rev === rev ? { ...cur, msg: blameMsgCache.current.get(rev) ?? '' } : cur));
-        });
-    }
-  };
-  const hideBlameTip = () => setBlameTip(null);
-  // 退出追溯 / 关闭预览时清掉浮层与未执行的 rAF
-  useEffect(() => {
-    if (blameMode) return;
-    setBlameTip(null);
-    if (blameTipRaf.current) {
-      cancelAnimationFrame(blameTipRaf.current);
-      blameTipRaf.current = 0;
-    }
-  }, [blameMode]);
-  useEffect(
-    () => () => {
-      if (blameTipRaf.current) cancelAnimationFrame(blameTipRaf.current);
-    },
-    [],
-  );
-
   /** 「稍后看」：把当前文件（含模式/草稿/光标/滚动）挂到右侧胶囊，回到文件列表。
    *  from 传鼠标坐标：点击瞬间发射一条飞行线飞向新出现的胶囊（像「更新仓库」的起飞特效） */
   const later = (from: { x: number; y: number }) => {
@@ -655,7 +473,6 @@ export function PreviewPane(props: Props) {
 
   /** 进入内联编辑（「编辑」菜单的第一项）。**只对 UTF-8 开**，原因见 openEditMenu */
   const startEdit = () => {
-    setEditMenu(null);
     // 内容还没读到（加载中/读取失败）：没有正文可编辑。读取失败时服务端现在返回 ok:false
     // 而不是空串，父级会退回列表；这里再挡一道，防止拿 '' 进编辑器后保存成空文件。
     if (text === null) {
@@ -691,6 +508,16 @@ export function PreviewPane(props: Props) {
     setEditDirty(false); // 干净进入（保存按钮先灭，改了才亮）——有草稿时编辑器挂载后会立刻点亮
     setEditing(true);
   };
+  const { editMenu, setEditMenu, openEditMenu } = useOpenWithMenu({
+    rel: target.rel,
+    name: target.name,
+    officeKind,
+    fileEnc,
+    fileTruncated,
+    remote: props.remote,
+    onError: props.onError,
+    startEdit,
+  });
   /** md 预览切换（浏览态：预览/原文；编辑态：编辑 → 预览，保留草稿实时切换） */
   const toggleMdPreview = () => {
     if (editing) {
@@ -746,35 +573,6 @@ export function PreviewPane(props: Props) {
     const ok = await editorRef.current?.save();
     if (ok) leaveEdit();
   };
-
-  /** md-render 容器点击：图片则放大查看；代码块的「复制」按钮则复制该块代码（事件代理——
-   *  按钮由 renderMarkdown 输出的 HTML 生成，React 事件照样能冒泡到这里） */
-  const onMdRenderClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const el = e.target as HTMLElement;
-    if (el.tagName === 'IMG') {
-      setImgViewer((el as HTMLImageElement).src);
-      return;
-    }
-    if (!el.classList.contains('md-copy')) return;
-    const code = el.closest('pre')?.querySelector('code')?.textContent ?? '';
-    void navigator.clipboard?.writeText(code).then(() => {
-      // 就地反馈：按钮短暂变「已复制」，1.5 秒后复原
-      el.textContent = t('fs.pv.copied');
-      el.classList.add('copied');
-      setTimeout(() => {
-        el.textContent = t('fs.pv.copyCode');
-        el.classList.remove('copied');
-      }, 1500);
-    });
-  };
-  useEffect(() => {
-    if (!imgViewer) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setImgViewer(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [imgViewer]);
 
   // 预览键盘（原来在 FsView 键盘 handler 的 preview 分支）：/ 开搜索 · 搜索中 Esc 关搜索 ·
   // Esc/←/Backspace 返回列表 · 其余键吞掉（预览打开时列表键盘不生效）
@@ -964,62 +762,6 @@ export function PreviewPane(props: Props) {
     if (line === jumpLine) previewRefs.current.get(line - 1)?.scrollIntoView({ block: 'center' });
     else setJumpLine(line);
   };
-  /** 搜索源：编辑态搜**草稿**（InlineEditor 实时上报的 editTocText），浏览态搜当前显示文本。
-   *  编辑态此前也能点搜索，但匹配的是保存前的内容、滚动目标又是预览行（编辑态没有那些 DOM），
-   *  表现为"点了没反应"——现在两态共用这份匹配结果。 */
-  const searchSource = editing ? editTocText : (displayText ?? '');
-  const matches = useMemo(() => {
-    if (!searchActive || !searchQ.trim()) return [] as { line: number; col: number }[];
-    const q = searchQ.toLowerCase();
-    const out: { line: number; col: number }[] = [];
-    searchSource.split('\n').forEach((l, i) => {
-      const col = l.toLowerCase().indexOf(q);
-      if (col >= 0) out.push({ line: i, col });
-    });
-    return out;
-  }, [searchSource, searchActive, searchQ]);
-
-  const goNextMatch = useCallback(() => {
-    if (matches.length === 0) return;
-    const next = (matchIdx + 1) % matches.length;
-    setMatchIdx(next);
-    const m = matches[next]!;
-    if (editingRef.current) {
-      // 编辑态：选中草稿里的匹配词 + 滚动居中 + 行脉冲（见 InlineEditor.selectMatch）
-      editorRef.current?.selectMatch(m.line + 1, m.col, searchQ.length);
-      return;
-    }
-    const el = previewRefs.current.get(m.line);
-    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [matches, matchIdx, searchQ]);
-  /** 编辑态搜索高亮：命中行集合 + 当前行；词级高亮由 InlineEditor 的高亮层常亮显示
-   *  （textarea 字形透明，不依赖焦点，跳到哪一行都一直看得到匹配词） */
-  const editSearch = useMemo(() => {
-    if (!searchActive || !searchQ.trim()) return undefined;
-    return {
-      query: searchQ,
-      hitLines: new Set(matches.map((m) => m.line)),
-      activeLine: matches[matchIdx]?.line ?? -1,
-    };
-  }, [searchActive, searchQ, matches, matchIdx]);
-
-  /** 追溯（Blame）：逐行标注提交/作者 */
-  const toggleBlame = useCallback(async () => {
-    if (blameMode) {
-      setBlameMode(false);
-      return;
-    }
-    try {
-      const r = await get.blame(target.rel);
-      setBlameData(r.lines);
-      setBlameMode(true);
-    } catch (err) {
-      props.onError((err as Error).message);
-    }
-    // 规则沿 target 追溯到 props 才报 missing 'props'；依赖里 target.rel / props.onError 已是精确字段。
-    // 补 props 本身会让每次父渲染都重建本回调，故按字段声明。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blameMode, target.rel, props.onError]);
 
   return (
     <div className={full ? 'pv-full' : undefined} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -1572,66 +1314,29 @@ export function PreviewPane(props: Props) {
             <div style={{ marginTop: 8 }}>{t('fs.loading')}</div>
           </div>
         ) : mdPreview && target.name.toLowerCase().endsWith('.md') ? (
-          <div
-            className="md-render"
-            ref={mdBodyRef}
-            onClick={onMdRenderClick}
-            dangerouslySetInnerHTML={{
-              __html: renderMarkdown(displayText ?? '', {
-                baseDir: target.rel.includes('/') ? target.rel.slice(0, target.rel.lastIndexOf('/')) : '',
-                copyBtn: true, // 代码块右上角带「复制」按钮（点击在 onMdRenderClick 代理处理）
-              }),
-            }}
-          />
+          <MarkdownPreview text={displayText ?? ''} rel={target.rel} bodyRef={mdBodyRef} onImageClick={setImgViewer} />
         ) : blameMode ? (
-          // Blame 视图：行前缀显示 版本+作者（按修改人筛选后的可见行）
-          blameVisible.map(({ b, i }, vi) => {
-            const isHit = searchActive && matches.some((m) => m.line === i);
-            const isCur = isHit && matches[matchIdx % Math.max(1, matches.length)]?.line === i;
-            const isJump = jumpLine != null && i === jumpLine - 1;
-            const prevDate = blameVisible[vi - 1]?.b.date;
-            return (
-              <div
-                key={i}
-                ref={(el) => {
-                  if (el) previewRefs.current.set(i, el);
-                }}
-                className={`pv-line ${isHit ? 'pv-hit' : ''} ${isCur ? 'pv-cur' : ''} ${isJump ? 'pv-jump' : ''}`}
-                data-blame-rev={b.rev}
-                data-blame-author={b.author}
-                data-blame-date={b.date || undefined}
-              >
-                {/* 日期列：同一批（同一天连着）只在第一行显示，其余留空保持对齐；
-                    颜色按日期区分，同一天永远同色 */}
-                <span className="blame-date" style={{ color: b.date ? blameDateColors.get(b.date) : undefined }}>
-                  {b.date && prevDate !== b.date ? b.date : ''}
-                </span>
-                <span className="blame-meta" style={{ width: blameMetaWidth }}>{b.rev} {b.author}</span>
-                {/* 行号紧挨代码（.blame-no 收窄了列宽，别在作者和代码间留一大条空白） */}
-                <span className="sb-no blame-no">{b.line}</span>
-                {/* pv-src：white-space: pre-wrap —— 不加这层类，溯源视图的缩进/连续空格会被 HTML 折叠 */}
-                <span className="pv-src" dangerouslySetInnerHTML={{ __html: highlightLineCached(b.text, langOf(target.name)) }} />
-              </div>
-            );
-          })
+          <BlameLines
+            visible={blameVisible}
+            fileName={target.name}
+            dateColors={blameDateColors}
+            metaWidth={blameMetaWidth}
+            searchActive={searchActive}
+            matches={matches}
+            matchIdx={matchIdx}
+            jumpLine={jumpLine}
+            previewRefs={previewRefs}
+          />
         ) : (
-          previewLines.map((line, i) => {
-            const isHit = searchActive && matches.some((m) => m.line === i);
-            const isCur = isHit && matches[matchIdx % Math.max(1, matches.length)]?.line === i;
-            const isJump = jumpLine != null && i === jumpLine - 1;
-            return (
-              <div
-                key={i}
-                ref={(el) => {
-                  if (el) previewRefs.current.set(i, el);
-                }}
-                className={`pv-line ${isHit ? 'pv-hit' : ''} ${isCur ? 'pv-cur' : ''} ${isJump ? 'pv-jump' : ''}`}
-              >
-                <span className="sb-no">{i + 1}</span>
-                <span className="pv-src" dangerouslySetInnerHTML={{ __html: highlightLineCached(line, langOf(target.name)) }} />
-              </div>
-            );
-          })
+          <TextLines
+            lines={previewLines}
+            fileName={target.name}
+            searchActive={searchActive}
+            matches={matches}
+            matchIdx={matchIdx}
+            jumpLine={jumpLine}
+            previewRefs={previewRefs}
+          />
         )}
       </div>
       )}
@@ -1707,30 +1412,8 @@ export function PreviewPane(props: Props) {
           onClose={() => setMdThemePop(null)}
         />
       )}
-      {/* 图片放大查看：全屏深色遮罩 + 原图自适应，点击遮罩 / ESC 关闭 */}
-      {imgViewer && (
-        <Tooltip content={t('fs.pv.clickClose')}>
-          <div
-            className="modal-mask"
-            style={{
-              background: 'rgba(0,0,0,.78)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'zoom-out',
-              zIndex: 500,
-            }}
-            onClick={() => setImgViewer(null)}
-            // 点击关闭（ESC）
-          >
-            <img
-              src={imgViewer}
-              style={{ maxWidth: '92vw', maxHeight: '92vh', objectFit: 'contain', borderRadius: 8, boxShadow: '0 12px 48px rgba(0,0,0,.55)' }}
-              onClick={(e) => e.stopPropagation()}
-            />
-          </div>
-        </Tooltip>
-      )}
+      {/* 图片放大查看（md 内嵌图片点击）：全屏深色遮罩 + 原图自适应，点击遮罩 / ESC 关闭 */}
+      {imgViewer && <ImageLightbox src={imgViewer} onClose={() => setImgViewer(null)} />}
     </div>
   );
 }

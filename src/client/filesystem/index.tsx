@@ -23,7 +23,7 @@ import {
 } from './utils.js';
 import type { LineCondition } from '../../shared/types.js';
 import { useLineScan, useLineRows, LineScanHeader } from './line-filter.js';
-import { buildBlankItems, buildMultiItems, buildRowItems, type MenuServices } from './menus.js';
+import { buildBlankItems, buildMultiItems, buildRowItems, type MenuServices } from './menus/index.js';
 import { useFileSearch, FsSearchBox } from './search.js';
 import { useFilterTree } from './filter-tree.js';
 import { useIgnoreFlow } from './use-ignore-flow.js';
@@ -73,7 +73,7 @@ import {
   type FileSession,
   type PendingDir,
 } from '../shared/file-sessions.js';
-import { PreviewPane } from './preview-pane.js';
+import { PreviewPane } from './views/preview/preview-pane.js';
 
 interface Props {
   tick: number;

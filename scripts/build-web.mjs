@@ -22,8 +22,14 @@ const VERSION = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
 /** 复制静态文件 */
 function copyStatic() {
   fs.copyFileSync('src/client/index.html', 'dist/client/index.html');
-  // 样式 = 主样式 + 动画域（animations/animations.css，源文件域内独立、不堆进 style.css；拼接后仍单文件下发）
-  const css = fs.readFileSync('src/client/style.css', 'utf8') + '\n' + fs.readFileSync('src/client/animations/animations.css', 'utf8');
+  // 样式 = 主样式 + 动画域（animations/animations.css）+ 文件系统预览域（filesystem/preview.css）；
+  // 源文件域内独立、不堆进 style.css，拼接后仍单文件下发
+  const css =
+    fs.readFileSync('src/client/style.css', 'utf8') +
+    '\n' +
+    fs.readFileSync('src/client/animations/animations.css', 'utf8') +
+    '\n' +
+    fs.readFileSync('src/client/filesystem/preview.css', 'utf8');
   fs.writeFileSync('dist/client/style.css', css);
   fs.copyFileSync('build/icon.png', 'dist/client/icon.png');
   // PDF 预览 worker（pdfjs-dist legacy 版，兼容旧 Chromium；运行时按 workerSrc 路径加载，随静态资源下发）

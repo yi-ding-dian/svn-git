@@ -7,7 +7,7 @@
  *  - 单击图片（未拖动）打开灯箱放大查看；灯箱内 Esc 在捕获阶段拦截，只关灯箱不关整个预览
  *  - 图片加载失败由 onError 顶部提示，这里同步给出占位，不一直转圈 */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { t } from '../../../shared/i18n/index.js';
+import { t } from '../../../../shared/i18n/index.js';
 
 export interface ImageNavItem {
   name: string;
