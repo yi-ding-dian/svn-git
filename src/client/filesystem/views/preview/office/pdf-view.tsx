@@ -5,6 +5,55 @@ import { t } from '../../../../../shared/i18n/index.js';
 import { isImeComposing } from '../../../../shared/utils.js';
 import { pageGutter, scrollHostOf, useCtrlWheelZoom } from './office-shared.js';
 
+/** Chromium < 98（例如 Deepin 自带浏览器 93）没有 structuredClone：pdf.js v4 处理部分图片数据时会调用，
+ *  缺失会让页面渲染卡住/报 drawImage 错。主线程先补一份；worker 侧由 scripts/build-web.mjs 在复制
+ *  pdf.worker.min.mjs 时把 scripts/structured-clone-polyfill.js 拼在文件头。 */
+function installStructuredClonePolyfill(): void {
+  if (typeof globalThis.structuredClone === 'function') return;
+  const clone = (v: unknown, seen: WeakMap<object, unknown>): unknown => {
+    if (v === null || typeof v !== 'object') return v;
+    if (seen.has(v)) return seen.get(v);
+    if (v instanceof ArrayBuffer) return v.slice(0);
+    if (ArrayBuffer.isView(v)) {
+      if (v instanceof DataView) return new DataView(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength));
+      const Ctor = v.constructor as new (src: ArrayBufferView) => ArrayBufferView;
+      return new Ctor(v);
+    }
+    if (v instanceof Date) return new Date(v.getTime());
+    if (v instanceof RegExp) return new RegExp(v.source, v.flags);
+    if (v instanceof Map) {
+      const m = new Map();
+      seen.set(v, m);
+      v.forEach((val, k) => m.set(clone(k, seen), clone(val, seen)));
+      return m;
+    }
+    if (v instanceof Set) {
+      const s = new Set();
+      seen.set(v, s);
+      v.forEach((val) => s.add(clone(val, seen)));
+      return s;
+    }
+    if (Array.isArray(v)) {
+      const a: unknown[] = [];
+      seen.set(v, a);
+      for (const item of v) a.push(clone(item, seen));
+      return a;
+    }
+    // 原生宿主对象（ImageBitmap/ImageData/Blob/OffscreenCanvas/FontFace 等）不可递归克隆：保留引用
+    const proto = Object.getPrototypeOf(v);
+    if (proto !== Object.prototype && proto !== null) return v;
+    const out: Record<string, unknown> = {};
+    seen.set(v, out);
+    for (const k of Object.keys(v)) out[k] = clone((v as Record<string, unknown>)[k], seen);
+    return out;
+  };
+  Object.defineProperty(globalThis, 'structuredClone', {
+    configurable: true,
+    writable: true,
+    value: (v: unknown) => clone(v, new WeakMap()),
+  });
+}
+installStructuredClonePolyfill();
 
 // ---------------------------------------------------------------- PDF
 

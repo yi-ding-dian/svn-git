@@ -35,7 +35,14 @@ function copyStatic() {
   // Windows 图标（.ico）：随静态资源输出，WSL 包里 dist/client/icon.ico 可直接用于建快捷方式
   fs.copyFileSync('build/icon.ico', 'dist/client/icon.ico');
   // PDF 预览 worker（pdfjs-dist legacy 版，兼容旧 Chromium；运行时按 workerSrc 路径加载，随静态资源下发）
-  fs.copyFileSync('node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', 'dist/client/pdf.worker.min.mjs');
+  // 文件头拼上 structuredClone 兜底：Chromium < 98（如 Deepin 浏览器 93）没有这个 API，
+  // pdf.js 处理图片 XObject 时会调用，缺失会让 PDF 页面渲染卡住/报 drawImage 错
+  fs.writeFileSync(
+    'dist/client/pdf.worker.min.mjs',
+    fs.readFileSync('scripts/structured-clone-polyfill.js', 'utf8') +
+      '\n' +
+      fs.readFileSync('node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', 'utf8'),
+  );
   fs.copyFileSync('src/preload/index.cjs', 'dist/preload.cjs'); // Electron preload
   // index.html 的 %BUILD_TAG% 占位符替换为最新构建戳（每次复制后立即处理）；
   // %VERSION% 换成 package.json 版本（标签页/书签标题）
