@@ -2592,3 +2592,17 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 /* 预览返回后静默刷新目录（增删行）期间浏览器滚动锚定会擅自挪动滚动位置；
    关闭锚定，由返回逻辑把 scrollTop 校准回原位置 */
 .grid-view, .list { overflow-anchor: none; }
+
+/* ---------- 办公文档缩放提示（缩放时在页面右侧浮现，2 秒后自动隐藏；半透明不挡操作） ---------- */
+.office-zoom-tip {
+  position: fixed;
+  z-index: 25; pointer-events: none;
+  padding: 4px 12px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; line-height: 1.6;
+  color: var(--text);
+  background: rgba(128, 128, 128, 0.16);
+  backdrop-filter: blur(2px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+  animation: office-zoom-tip-in .12s ease-out;
+}
+@keyframes office-zoom-tip-in { from { opacity: 0; } to { opacity: 1; } }

@@ -110,12 +110,18 @@ function scrollHostOf(el: HTMLElement | null): HTMLElement | null {
   return (el?.closest('.diff') as HTMLElement | null) ?? el;
 }
 
-/** Ctrl + 滚轮（含触摸板捏合）缩放办公文档预览。
+/** Ctrl + 滚轮（含触摸板捏合）缩放办公文档预览；缩放时给出 2 秒的百分比浮层提示。
  *  拦截冒泡，避免触发应用全局的 Ctrl+滚轮「内容字号缩放」；普通滚轮不拦截（照常滚动页面）。 */
-function useCtrlWheelZoom(
-  ref: React.RefObject<HTMLElement | null>,
-  setZoom: React.Dispatch<React.SetStateAction<number>>,
-): void {
+function useCtrlWheelZoom(ref: React.RefObject<HTMLElement | null>): {
+  zoom: number;
+  /** 缩放时浮现的比例提示（2 秒后自动隐藏；null = 不显示） */
+  zoomTip: number | null;
+} {
+  const [zoom, setZoom] = useState(1);
+  const [zoomTip, setZoomTip] = useState<number | null>(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const tipTimerRef = useRef<number | null>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -124,11 +130,25 @@ function useCtrlWheelZoom(
       e.preventDefault();
       e.stopPropagation();
       if (e.deltaY === 0) return;
-      setZoom((z) => Math.min(3, Math.max(0.5, +(z + (e.deltaY < 0 ? 0.1 : -0.1)).toFixed(2))));
+      const next = Math.min(3, Math.max(0.5, +(zoomRef.current + (e.deltaY < 0 ? 0.1 : -0.1)).toFixed(2)));
+      setZoom(next);
+      setZoomTip(Math.round(next * 100));
+      if (tipTimerRef.current != null) window.clearTimeout(tipTimerRef.current);
+      tipTimerRef.current = window.setTimeout(() => {
+        tipTimerRef.current = null;
+        setZoomTip(null);
+      }, 2000);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [ref, setZoom]);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      if (tipTimerRef.current != null) {
+        window.clearTimeout(tipTimerRef.current);
+        tipTimerRef.current = null;
+      }
+    };
+  }, [ref]);
+  return { zoom, zoomTip };
 }
 
 // ---------------------------------------------------------------- PDF
@@ -142,11 +162,30 @@ function PdfView(props: { buf: ArrayBuffer; onPage?: (info: { cur: number; total
   const [docVersion, setDocVersion] = useState(0);
   const [pages, setPages] = useState(0);
   const [width, setWidth] = useState(0);
-  const [zoom, setZoom] = useState(1);
   const [current, setCurrent] = useState(1);
   const [rendering, setRendering] = useState<{ done: number; total: number } | null>(null);
   const [err, setErr] = useState('');
-  useCtrlWheelZoom(wrapRef, setZoom);
+  const { zoom, zoomTip } = useCtrlWheelZoom(wrapRef);
+  /** 缩放提示浮层位置：贴当前页面的右边缘（页面右上角内侧，随页面位置而非窗口右缘） */
+  const [tipPos, setTipPos] = useState<{ left: number; top: number } | null>(null);
+  useEffect(() => {
+    if (zoomTip == null) {
+      setTipPos(null);
+      return;
+    }
+    const raf = requestAnimationFrame(() => {
+      const wrap = wrapRef.current;
+      const sc = scrollHostOf(wrap);
+      const page = pagesRef.current?.querySelector<HTMLElement>('.pdf-page');
+      const rightEdge = page?.getBoundingClientRect().right ?? wrap?.getBoundingClientRect().right ?? window.innerWidth;
+      const viewTop = sc?.getBoundingClientRect().top ?? 0;
+      setTipPos({
+        left: Math.min(window.innerWidth - 8, Math.max(40, rightEdge - 16)),
+        top: Math.max(8, viewTop + 16),
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [zoomTip]);
 
   // 载入文档
   useEffect(() => {
@@ -282,6 +321,11 @@ function PdfView(props: { buf: ArrayBuffer; onPage?: (info: { cur: number; total
 
   return (
     <div className="pdf-view" ref={wrapRef}>
+      {zoomTip != null && tipPos && (
+        <div className="office-zoom-tip" style={{ left: tipPos.left, top: tipPos.top, transform: 'translateX(-100%)' }}>
+          {zoomTip}%
+        </div>
+      )}
       <div className="office-toolbar">
         <button className="mini" disabled={current <= 1} onClick={() => gotoPage(current - 1)}>
           {t('fs.office.prevPage')}
@@ -289,13 +333,6 @@ function PdfView(props: { buf: ArrayBuffer; onPage?: (info: { cur: number; total
         <span className="small dim">{t('fs.office.pageInfo', { n: current, total: pages })}</span>
         <button className="mini" disabled={current >= pages} onClick={() => gotoPage(current + 1)}>
           {t('fs.office.nextPage')}
-        </button>
-        <span className="grow" />
-        <span className="small dim" style={{ minWidth: 40, textAlign: 'center' }} title={t('fs.office.wheelZoom')}>
-          {Math.round(zoom * 100)}%
-        </span>
-        <button className={`mini${zoom === 1 ? ' primary' : ''}`} onClick={() => setZoom(1)}>
-          {t('fs.office.fitWidth')}
         </button>
       </div>
       {err ? (
@@ -385,8 +422,27 @@ function DocxView(props: {
   const [busy, setBusy] = useState(true);
   const [pageWidth, setPageWidth] = useState(0);
   const [width, setWidth] = useState(0);
-  const [zoom, setZoom] = useState(1);
-  useCtrlWheelZoom(wrapRef, setZoom);
+  const { zoom, zoomTip } = useCtrlWheelZoom(wrapRef);
+  /** 缩放提示浮层位置：贴页面（白纸）右边缘内侧，随页面位置而非窗口右缘 */
+  const [tipPos, setTipPos] = useState<{ left: number; top: number } | null>(null);
+  useEffect(() => {
+    if (zoomTip == null) {
+      setTipPos(null);
+      return;
+    }
+    const raf = requestAnimationFrame(() => {
+      const wrap = wrapRef.current;
+      const sc = scrollHostOf(wrap);
+      const sec = hostRef.current?.querySelector<HTMLElement>('section.docx');
+      const rightEdge = sec?.getBoundingClientRect().right ?? wrap?.getBoundingClientRect().right ?? window.innerWidth;
+      const viewTop = sc?.getBoundingClientRect().top ?? 0;
+      setTipPos({
+        left: Math.min(window.innerWidth - 8, Math.max(40, rightEdge - 16)),
+        top: Math.max(8, viewTop + 16),
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [zoomTip]);
 
   // 容器宽度（适应宽度基准）
   useEffect(() => {
@@ -510,15 +566,9 @@ function DocxView(props: {
 
   return (
     <div className="office-docx" ref={wrapRef}>
-      {!busy && !err && pageWidth > 0 && (
-        <div className="office-toolbar">
-          <span className="grow" />
-          <span className="small dim" style={{ minWidth: 40, textAlign: 'center' }} title={t('fs.office.wheelZoom')}>
-            {Math.round(zoom * 100)}%
-          </span>
-          <button className={`mini${zoom === 1 ? ' primary' : ''}`} onClick={() => setZoom(1)}>
-            {t('fs.office.fitWidth')}
-          </button>
+      {zoomTip != null && tipPos && (
+        <div className="office-zoom-tip" style={{ left: tipPos.left, top: tipPos.top, transform: 'translateX(-100%)' }}>
+          {zoomTip}%
         </div>
       )}
       {busy && (
