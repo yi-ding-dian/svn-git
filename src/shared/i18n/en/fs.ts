@@ -30,6 +30,7 @@ export const fs = {
   'fs.office.tooLarge': 'File is too large ({size}) — download it to view',
   'fs.office.download': 'Download file',
   'fs.office.pageInfo': 'Page {n} / {total}',
+  'fs.office.pageJumpTip': 'Click to enter a page number; press Enter to jump',
   'fs.office.pageIndicator': '{cur}/{total} pages',
   'fs.office.prevPage': 'Previous',
   'fs.office.nextPage': 'Next',

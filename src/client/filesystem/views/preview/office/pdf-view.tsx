@@ -1,11 +1,19 @@
-/** PDF 预览：pdfjs-dist legacy 逐页渲染到 canvas，连续滚动 + 适应宽度 + Ctrl+滚轮缩放 + 翻页/页码。 */
+/** PDF 预览：pdfjs-dist legacy 按需渲染到 canvas（占位页 + 可视区渲染 + 离屏释放），
+ *  连续滚动 + 适应宽度 + Ctrl+滚轮缩放 + 翻页/页码点击可编辑跳转。 */
 import React, { useEffect, useRef, useState } from 'react';
 import { t } from '../../../../../shared/i18n/index.js';
+import { isImeComposing } from '../../../../shared/utils.js';
 import { pageGutter, scrollHostOf, useCtrlWheelZoom } from './office-shared.js';
+
 
 // ---------------------------------------------------------------- PDF
 
-export function PdfView(props: { buf: ArrayBuffer; onPage?: (info: { cur: number; total: number } | null) => void }) {
+export function PdfView(props: {
+  buf: ArrayBuffer;
+  onPage?: (info: { cur: number; total: number } | null) => void;
+  /** 注册页码跳转函数（预览器底部悬浮页码点击输入跳转用）；卸载时传 null */
+  onJumpReady?: (jump: ((page: number) => void) | null) => void;
+}) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const pagesRef = useRef<HTMLDivElement | null>(null);
   const pdfRef = useRef<import('pdfjs-dist').PDFDocumentProxy | null>(null);
@@ -15,8 +23,9 @@ export function PdfView(props: { buf: ArrayBuffer; onPage?: (info: { cur: number
   const [pages, setPages] = useState(0);
   const [width, setWidth] = useState(0);
   const [current, setCurrent] = useState(1);
-  const [rendering, setRendering] = useState<{ done: number; total: number } | null>(null);
   const [err, setErr] = useState('');
+  /** 页码输入态（点击页码进入；null = 非编辑态）；回车跳转、Esc/失焦取消 */
+  const [pageInput, setPageInput] = useState<string | null>(null);
   const { zoom, zoomTip } = useCtrlWheelZoom(wrapRef);
   /** 缩放提示浮层位置：贴当前页面的右边缘（页面右上角内侧，随页面位置而非窗口右缘） */
   const [tipPos, setTipPos] = useState<{ left: number; top: number } | null>(null);
@@ -80,61 +89,190 @@ export function PdfView(props: { buf: ArrayBuffer; onPage?: (info: { cur: number
     return () => ro.disconnect();
   }, []);
 
-  // 渲染所有页到 canvas（文档/缩放/容器宽度变化时重渲染）
+  // 按需渲染：先铺 N 个占位页（按首页尺寸比），只在页面进入滚动容器可视区（上下预加载 600px）时
+  // 串行渲染成 canvas；离开预加载区销毁 canvas 退回占位（内存里始终只有个位数页）。
   useEffect(() => {
     const doc = pdfRef.current;
     const host = pagesRef.current;
     if (!doc || !host || width <= 0 || docVersion === 0) return;
     let cancelled = false;
     let activeTask: { cancel: () => void } | null = null;
+    let observer: IntersectionObserver | null = null;
     void (async () => {
       try {
-        setRendering({ done: 0, total: doc.numPages });
         const first = await doc.getPage(1);
-        const baseWidth = first.getViewport({ scale: 1 }).width;
-        const fitScale = Math.max(120, width - pageGutter(width) * 2) / baseWidth;
+        if (cancelled) return;
+        const baseVp = first.getViewport({ scale: 1 });
+        const fitScale = Math.max(120, width - pageGutter(width) * 2) / baseVp.width;
         const scale = fitScale * zoom;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        host.innerHTML = '';
+        const cssW = baseVp.width * scale;
+        const cssH = baseVp.height * scale;
+        // 单页画布像素上限（约 600 万像素）：大屏/高 DPR 下避免超大画布吃内存、拖慢渲染
+        const MAX_CANVAS_PIXELS = 6_000_000;
+        const dprCap = Math.max(0.5, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, cssW * cssH)));
+        const dpr = Math.min(window.devicePixelRatio || 1, 2, dprCap);
+        const defaultW = Math.floor(cssW);
+        const defaultH = Math.floor(cssH);
+
+        // 新占位先在离屏 fragment 里建好再一次性替换（不要先清空 host：经典滚动条环境下
+        // 清空会让滚动条消失→容器变宽→ResizeObserver 再次触发 effect，形成宽度抖动死循环）
+        const pageEls = new Map<number, HTMLDivElement>();
+        const frag = document.createDocumentFragment();
         for (let i = 1; i <= doc.numPages; i++) {
-          if (cancelled) return;
-          const page = i === 1 ? first : await doc.getPage(i);
-          const vp = page.getViewport({ scale: scale * dpr });
           const pageEl = document.createElement('div');
           pageEl.className = 'pdf-page';
           pageEl.dataset.page = String(i);
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.floor(vp.width);
-          canvas.height = Math.floor(vp.height);
-          canvas.style.width = `${Math.floor(vp.width / dpr)}px`;
-          canvas.style.height = `${Math.floor(vp.height / dpr)}px`;
-          pageEl.appendChild(canvas);
-          host.appendChild(pageEl);
-          const ctx = canvas.getContext('2d');
-          if (!ctx) continue;
-          // pdfjs v4 用 canvasContext（legacy 版不支持仅传 canvas）
-          const task = page.render({ canvasContext: ctx, viewport: vp });
-          activeTask = task;
-          await task.promise;
-          activeTask = null;
-          setRendering({ done: i, total: doc.numPages });
+          pageEl.style.width = `${defaultW}px`;
+          pageEl.style.height = `${defaultH}px`;
+          frag.appendChild(pageEl);
+          pageEls.set(i, pageEl);
         }
-        if (!cancelled) setRendering(null);
+        host.replaceChildren(frag);
+
+        const rendered = new Set<number>();
+        const visible = new Set<number>();
+        const queued = new Set<number>();
+        const retried = new Set<number>();
+        const queue: number[] = [];
+        let pumping = false;
+
+        const renderPage = async (i: number): Promise<void> => {
+          if (cancelled) return;
+          const pageEl = pageEls.get(i);
+          if (!pageEl || rendered.has(i)) return;
+          pageEl.classList.add('loading');
+          try {
+            const page = i === 1 ? first : await doc.getPage(i);
+            if (cancelled) return;
+            const vp = page.getViewport({ scale: scale * dpr });
+            const cssW = Math.floor(vp.width / dpr);
+            const cssH = Math.floor(vp.height / dpr);
+            // 页面尺寸可能与首页不同（混排扫描页等）：按本页实际尺寸修正占位
+            if (parseFloat(pageEl.style.width) !== cssW || parseFloat(pageEl.style.height) !== cssH) {
+              pageEl.style.width = `${cssW}px`;
+              pageEl.style.height = `${cssH}px`;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.floor(vp.width);
+            canvas.height = Math.floor(vp.height);
+            canvas.style.width = `${cssW}px`;
+            canvas.style.height = `${cssH}px`;
+            pageEl.replaceChildren(canvas);
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              pageEl.classList.remove('loading');
+              return;
+            }
+            // pdfjs v4 用 canvasContext（legacy 版不支持仅传 canvas）
+            const task = page.render({ canvasContext: ctx, viewport: vp });
+            activeTask = task;
+            // 单页渲染超时保护：pdf.js 偶发卡死/被内部取消时重试一次，不让占位页永远转圈
+            let timer: number | null = null;
+            try {
+              await Promise.race([
+                task.promise,
+                new Promise<never>((_, reject) => {
+                  timer = window.setTimeout(() => reject(new Error('RENDER_TIMEOUT')), 15_000);
+                }),
+              ]);
+            } catch (e) {
+              const err = e as { name?: string; message?: string };
+              const transient = err.name === 'RenderingCancelledException' || err.message === 'RENDER_TIMEOUT';
+              try {
+                task.cancel();
+              } catch {
+                /* ignore */
+              }
+              if (transient && !cancelled && visible.has(i) && !retried.has(i)) {
+                retried.add(i);
+                pageEl.classList.remove('loading');
+                pageEl.replaceChildren();
+                window.setTimeout(() => {
+                  if (!cancelled && visible.has(i)) {
+                    queued.delete(i);
+                    schedule(i);
+                  }
+                }, 120);
+                return;
+              }
+              throw e;
+            } finally {
+              if (timer != null) window.clearTimeout(timer);
+              activeTask = null;
+            }
+            if (cancelled) return;
+            pageEl.classList.remove('loading');
+            // 渲染期间已滚出预加载区：不保留 canvas，退回占位
+            if (!visible.has(i)) {
+              pageEl.replaceChildren();
+              return;
+            }
+            rendered.add(i);
+          } catch (e) {
+            if (cancelled) return;
+            pageEl.classList.remove('loading');
+            if ((e as { name?: string }).name !== 'RenderingCancelledException' && (e as Error).message !== 'RENDER_TIMEOUT') {
+              setErr((e as Error).message ?? String(e));
+            }
+          }
+        };
+        async function pump(): Promise<void> {
+          if (pumping) return;
+          pumping = true;
+          try {
+            while (!cancelled && queue.length > 0) {
+              const i = queue.shift()!;
+              queued.delete(i);
+              if (!visible.has(i)) continue;
+              await renderPage(i);
+            }
+          } finally {
+            pumping = false;
+          }
+        }
+        function schedule(i: number): void {
+          if (rendered.has(i) || queued.has(i)) return;
+          queued.add(i);
+          queue.push(i);
+          void pump();
+        }
+
+        observer = new IntersectionObserver(
+          (entries) => {
+            if (cancelled) return;
+            for (const ent of entries) {
+              const i = Number((ent.target as HTMLElement).dataset.page);
+              if (!Number.isFinite(i)) continue;
+              if (ent.isIntersecting) {
+                visible.add(i);
+                schedule(i);
+              } else {
+                visible.delete(i);
+                retried.delete(i);
+                if (rendered.delete(i)) pageEls.get(i)?.replaceChildren();
+              }
+            }
+          },
+          { root: scrollHostOf(wrapRef.current), rootMargin: '600px 0px', threshold: 0.01 },
+        );
+        for (const el of pageEls.values()) observer.observe(el);
       } catch (e) {
         if (cancelled) return;
         if ((e as { name?: string }).name !== 'RenderingCancelledException') {
           setErr((e as Error).message ?? String(e));
         }
-        setRendering(null);
       }
     })();
     return () => {
       cancelled = true;
+      observer?.disconnect();
       try {
         activeTask?.cancel();
       } catch {
         /* ignore */
       }
+      // 清掉旧代残留的 loading 状态（新 effect 会重建占位页）
+      host.querySelectorAll<HTMLElement>('.pdf-page.loading').forEach((el) => el.classList.remove('loading'));
     };
   }, [docVersion, width, zoom]);
 
@@ -170,6 +308,23 @@ export function PdfView(props: { buf: ArrayBuffer; onPage?: (info: { cur: number
     scroller.scrollTo({ top, behavior: 'smooth' });
     setCurrent(target);
   };
+  /** 对外暴露跳页能力（底部悬浮页码可点击输入）：每次渲染更新到最新 gotoPage 实现 */
+  const gotoRef = useRef<(n: number) => void>(() => {});
+  gotoRef.current = gotoPage;
+  useEffect(() => {
+    const cb = props.onJumpReady;
+    if (!cb) return;
+    cb((n: number) => gotoRef.current(n));
+    return () => cb(null);
+  }, [props.onJumpReady]);
+
+  /** 提交页码输入：有效数字才跳转（越界由 gotoPage 夹到 1..pages） */
+  const commitPageInput = (): void => {
+    if (pageInput == null) return;
+    const n = Number(pageInput);
+    setPageInput(null);
+    if (Number.isFinite(n) && n >= 1) gotoPage(n);
+  };
 
   return (
     <div className="pdf-view" ref={wrapRef}>
@@ -182,7 +337,41 @@ export function PdfView(props: { buf: ArrayBuffer; onPage?: (info: { cur: number
         <button className="mini" disabled={current <= 1} onClick={() => gotoPage(current - 1)}>
           {t('fs.office.prevPage')}
         </button>
-        <span className="small dim">{t('fs.office.pageInfo', { n: current, total: pages })}</span>
+        {pageInput !== null ? (
+          <span className="small dim" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <input
+              className="pdf-page-input"
+              autoFocus
+              inputMode="numeric"
+              aria-label={t('fs.office.pageJumpTip')}
+              value={pageInput}
+              onChange={(e) => setPageInput(e.target.value.replace(/[^\d]/g, ''))}
+              onFocus={(e) => e.currentTarget.select()}
+              onKeyDown={(e) => {
+                if (isImeComposing(e)) return;
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  commitPageInput();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setPageInput(null);
+                }
+              }}
+              onBlur={() => setPageInput(null)}
+            />
+            <span>/ {pages}</span>
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="small dim pdf-page-info"
+            title={t('fs.office.pageJumpTip')}
+            disabled={pages === 0}
+            onClick={() => setPageInput(String(current))}
+          >
+            {t('fs.office.pageInfo', { n: current, total: pages })}
+          </button>
+        )}
         <button className="mini" disabled={current >= pages} onClick={() => gotoPage(current + 1)}>
           {t('fs.office.nextPage')}
         </button>
@@ -195,11 +384,6 @@ export function PdfView(props: { buf: ArrayBuffer; onPage?: (info: { cur: number
             <div className="office-loading">
               <div className="spinner" style={{ width: 24, height: 24 }} />
               <div className="dim small" style={{ marginTop: 8 }}>{t('fs.office.loading')}</div>
-            </div>
-          )}
-          {rendering && rendering.done < rendering.total && (
-            <div className="dim small" style={{ marginBottom: 6 }}>
-              {t('fs.office.rendering', { done: rendering.done, total: rendering.total })}
             </div>
           )}
           <div className="pdf-pages" ref={pagesRef} />

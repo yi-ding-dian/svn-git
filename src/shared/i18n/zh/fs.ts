@@ -30,6 +30,7 @@ export const fs = {
   'fs.office.tooLarge': '文件过大（{size}），请下载后查看',
   'fs.office.download': '下载文件',
   'fs.office.pageInfo': '第 {n} / {total} 页',
+  'fs.office.pageJumpTip': '点击输入页码，回车跳转',
   'fs.office.pageIndicator': '{cur}/{total} 页',
   'fs.office.prevPage': '上一页',
   'fs.office.nextPage': '下一页',

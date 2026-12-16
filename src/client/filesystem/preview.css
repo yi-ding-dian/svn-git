@@ -10,8 +10,23 @@
 }
 .pdf-view { display: flex; flex-direction: column; }
 .pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 6px 0 20px; }
-.pdf-page { background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .18); border-radius: 2px; line-height: 0; }
+.pdf-page { background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .18); border-radius: 2px; line-height: 0; position: relative; }
 .pdf-page canvas { display: block; border-radius: 2px; }
+/* 按需渲染：占位页渲染中在中央显示小转圈 */
+.pdf-page.loading::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px;
+  border: 3px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite;
+}
+/* 工具栏页码：点击变输入框（回车跳页） */
+.pdf-page-info { border: none; background: transparent; color: var(--dim); font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 4px; cursor: pointer; }
+.pdf-page-info:hover:not(:disabled) { background: var(--panel2); color: var(--text); }
+.pdf-page-info:disabled { cursor: default; }
+.pdf-page-input {
+  width: 52px; padding: 1px 4px; text-align: center;
+  font-family: inherit; font-size: 12px;
+  border: 1px solid var(--accent); border-radius: 4px;
+  background: var(--panel); color: var(--text); outline: none;
+}
 /* docx-preview 自带灰底 wrapper → 改成页面居中白纸 + 阴影的阅读样式 */
 .office-docx { padding: 4px 0 16px; }
 .office-docx .docx-wrapper {
@@ -92,6 +107,14 @@
   background: rgba(128, 128, 128, 0.14);
   backdrop-filter: blur(2px);
 }
+/* PDF 悬浮页码可点击输入跳转 */
+.office-page-indicator.clickable { pointer-events: auto; }
+.office-page-indicator.clickable:hover { background: rgba(128, 128, 128, 0.24); color: var(--text); }
+.office-page-indicator-btn {
+  border: none; background: transparent; color: inherit; cursor: pointer;
+  font-family: inherit; font-size: 12px; line-height: 1.6; padding: 0;
+}
+.office-page-indicator-input { width: 44px; padding: 0 4px; font-size: 12px; line-height: 1.5; }
 
 /* 预览返回后静默刷新目录（增删行）期间浏览器滚动锚定会擅自挪动滚动位置；
    关闭锚定，由返回逻辑把 scrollTop 校准回原位置 */

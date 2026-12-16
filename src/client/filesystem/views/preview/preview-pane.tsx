@@ -5,7 +5,7 @@
  *  - 键盘：预览打开期间的按键由本组件处理（/ 开搜索、搜索中 Esc 关搜索、Esc/←/Backspace 返回列表、
  *    其余键吞掉不让列表响应），与列表联动的焦点/滚动/跨行跳转定位逻辑保留在 FsView。
  *  - 错误分两级回调：文本读取失败（致命，退回列表）与展示类错误（图片加载失败，仅红条提示）。 */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../../../shared/i18n/index.js';
 import { get } from '../../../shared/api.js';
 import { isImeComposing } from '../../../shared/utils.js';
@@ -240,6 +240,17 @@ export function PreviewPane(props: Props) {
   /** 办公文档当前页/总页数（预览区底部中央悬浮页码指示；null = 不显示） */
   const [officePage, setOfficePage] = useState<{ cur: number; total: number } | null>(null);
   const [indicatorPos, setIndicatorPos] = useState<{ left: number; bottom: number } | null>(null);
+  /** PDF 页码跳转函数（PdfView 注册；仅 PDF 时底部悬浮页码可点击输入跳转） */
+  const pdfJumpRef = useRef<((page: number) => void) | null>(null);
+  const [pdfCanJump, setPdfCanJump] = useState(false);
+  const [pageIndicatorEdit, setPageIndicatorEdit] = useState<string | null>(null);
+  const registerPdfJump = useCallback((fn: ((page: number) => void) | null) => {
+    pdfJumpRef.current = fn;
+    setPdfCanJump(Boolean(fn));
+  }, []);
+  useEffect(() => {
+    setPageIndicatorEdit(null);
+  }, [target.rel]);
   /** 右键目录按钮：展开时弹固定菜单；未展开只吞掉浏览器默认菜单（不提供功能） */
   const onTocButtonContext = (e: React.MouseEvent, open: boolean) => {
     e.preventDefault();
@@ -775,13 +786,49 @@ export function PreviewPane(props: Props) {
 
   return (
     <div className={full ? 'pv-full' : undefined} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      {/* 办公文档悬浮页码（底部居中、半透明；滚动时跟随当前页更新） */}
+      {/* 办公文档悬浮页码（底部居中、半透明；滚动时跟随当前页更新；PDF 可点击输入页码跳转） */}
       {showPageIndicator && indicatorPos && officePage ? (
         <div
-          className="office-page-indicator"
+          className={`office-page-indicator${pdfCanJump ? ' clickable' : ''}`}
           style={{ left: indicatorPos.left, bottom: indicatorPos.bottom }}
         >
-          {t('fs.office.pageIndicator', { cur: officePage.cur, total: officePage.total })}
+          {pdfCanJump ? (
+            pageIndicatorEdit !== null ? (
+              <input
+                className="pdf-page-input office-page-indicator-input"
+                autoFocus
+                inputMode="numeric"
+                aria-label={t('fs.office.pageJumpTip')}
+                value={pageIndicatorEdit}
+                onChange={(e) => setPageIndicatorEdit(e.target.value.replace(/[^\d]/g, ''))}
+                onFocus={(e) => e.currentTarget.select()}
+                onKeyDown={(e) => {
+                  if (isImeComposing(e)) return;
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const n = Number(pageIndicatorEdit);
+                    setPageIndicatorEdit(null);
+                    if (Number.isFinite(n) && n >= 1) pdfJumpRef.current?.(n);
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setPageIndicatorEdit(null);
+                  }
+                }}
+                onBlur={() => setPageIndicatorEdit(null)}
+              />
+            ) : (
+              <button
+                type="button"
+                className="office-page-indicator-btn"
+                title={t('fs.office.pageJumpTip')}
+                onClick={() => setPageIndicatorEdit(String(officePage.cur))}
+              >
+                {t('fs.office.pageIndicator', { cur: officePage.cur, total: officePage.total })}
+              </button>
+            )
+          ) : (
+            t('fs.office.pageIndicator', { cur: officePage.cur, total: officePage.total })
+          )}
         </div>
       ) : null}
       <div className="row" style={{ marginBottom: full ? 0 : 8, flexWrap: 'wrap' }}>
@@ -1305,6 +1352,7 @@ export function PreviewPane(props: Props) {
             kind={officeKind}
             onDocxOutline={setDocxToc}
             onPage={setOfficePage}
+            onPageJumpReady={registerPdfJump}
           />
         ) : target.img ? (
           <ImageView
