@@ -259,7 +259,8 @@ export function PreviewPane(props: Props) {
         // 打开失败: {msg}
         .catch((e: Error) => props.onError(t('fs.menu.openFailed', { msg: e.message })));
     };
-    const canEditInline = !(fileEnc || fileTruncated);
+    // 办公文档（PDF/Word/Excel）只读预览、没有正文可内联编辑：菜单只给外部程序
+    const canEditInline = !officeKind && !(fileEnc || fileTruncated);
     // 外部程序走服务端、在应用所在机器上启动：远程访客看不到也操作不了服务器桌面，
     // 因此远程只保留浏览器内的「直接编辑」。
     const externalItems: CtxMenuItem[] = props.remote
@@ -1139,6 +1140,17 @@ export function PreviewPane(props: Props) {
             ⛶ {full ? t('fs.pv.exitFull') : t('fs.pv.full')}
           </button>
         </Tooltip>
+        {officeKind && !props.remote && (
+          // 办公文档只读预览：用其他程序（WPS/Office 等）打开，菜单同「编辑」的外部程序选择
+          <Tooltip content={t('fs.pv.openWithTitle')}>
+            <button className="mini" onClick={(ev) => void openEditMenu(ev)}>
+              <span className="row" style={{ gap: 4, alignItems: 'center' }}>
+                <IconExternal size={14} />
+                {t('fs.pv.openWith')}
+              </span>
+            </button>
+          </Tooltip>
+        )}
         {isMd && (
           // Markdown 渲染预览
           <Tooltip content={t('fs.pv.mdPreviewTitle')}>

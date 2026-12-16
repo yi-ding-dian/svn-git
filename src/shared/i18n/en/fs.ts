@@ -548,6 +548,8 @@ export const fs = {
   'fs.pv.mdGutterTitle': 'Right-side gutter: pick a ratio, 0 = full width (fullscreen, left layout)',
   'fs.pv.editTitle': 'Choose which application to open and edit this file with; press "Refresh" here afterwards to see the changes',
   'fs.pv.edit': 'Edit',
+  'fs.pv.openWith': 'Open with',
+  'fs.pv.openWithTitle': 'Open this file with another application (e.g. WPS); this preview is read-only',
   'fs.pv.editing': 'Editing',
   'fs.pv.editingEnc': 'Editing · save as {enc}',
   'fs.pv.keepCrlf': 'keep CRLF endings',

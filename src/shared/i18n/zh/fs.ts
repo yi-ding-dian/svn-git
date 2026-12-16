@@ -549,6 +549,8 @@ export const fs = {
   'fs.pv.mdGutterTitle': '正文右侧留白：点开选择比例，0 = 铺满（全屏浏览、靠左布局）',
   'fs.pv.editTitle': '选择用哪个程序打开来编辑这个文件；改完回到这里按「刷新」即可看到变更',
   'fs.pv.edit': '编辑',
+  'fs.pv.openWith': '其他方式打开',
+  'fs.pv.openWithTitle': '用其他程序（如 WPS）打开该文件；此预览只读，修改请用外部程序',
   'fs.pv.editing': '编辑中',
   'fs.pv.editingEnc': '编辑中 · 按 {enc} 保存',
   'fs.pv.keepCrlf': '保持 CRLF 行尾',
