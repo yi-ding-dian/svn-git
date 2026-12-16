@@ -46,6 +46,7 @@ export const srv = {
   'srv.gitOnly': '仅 Git 仓库支持',
   'srv.svnOnly': '仅 SVN 仓库支持',
   'srv.fileNotFound': '文件不存在',
+  'srv.dirSizeNotDir': '只能统计目录的大小',
   'srv.fileNotFoundAt': '文件不存在: {path}',
   'srv.unsupportedOp': '当前仓库不支持该操作',
   // 本地打包：找不到打包脚本 / 同一仓库已有打包任务在跑

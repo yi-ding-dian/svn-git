@@ -13,12 +13,22 @@ import type { FsEntry } from '../shared/api.js';
 import { t } from '../../shared/i18n/index.js';
 import { useDropUpload, moveItemsTo, MOVE_MIME, type ConflictChoice, type ClipItem } from './use-file-transfer.js';
 import { useDragToTrash } from './use-drag-to-trash.js';
+import { absPath } from '../shared/utils.js';
 import type { Mode, VisibleRow } from './utils.js';
+
+/** Electron preload 提供的原生拖出能力（浏览器模式没有这个对象） */
+interface SvngitDragBridge {
+  startFileDrag?: (filePath: string) => void;
+}
+const getNativeDragBridge = (): SvngitDragBridge | undefined =>
+  (window as unknown as { svngit?: SvngitDragBridge }).svngit;
 
 export function useFsDrag(opts: {
   dir: string;
   mode: Mode;
   repoType: 'svn' | 'git' | 'dir';
+  /** 仓库根绝对路径：打包版原生拖出时把 rel 拼成系统能接收的真实文件路径 */
+  repoRoot?: string | null;
   selected: Set<string>;
   rowsRef: React.MutableRefObject<(VisibleRow | FsEntry)[]>;
   rowRel: (r: VisibleRow | FsEntry) => string;
@@ -66,10 +76,29 @@ export function useFsDrag(opts: {
   const [dragRels, setDragRels] = useState<Set<string>>(new Set());
   /** 自定义拖拽图像（多点拖动时跟随鼠标的「N 项」卡片）；浏览器在下一帧才取快照，所以挂到 body 上、dragend 再摘 */
   const dragGhostRef = useRef<HTMLElement | null>(null);
+  /** 打包版原生拖出（Electron startDrag）进行中的条目：拖回窗口时识别为内部移动而不是外部文件复制 */
+  const nativeDragRef = useRef<{ rel: string; abs: string } | null>(null);
 
   // 拖到窗口边缘「丢回收站」手势：热区内松手 → 弹「移到回收站」确认（复用 fs-delete 全流程）；
   // 拖出窗口外/落在目录行上 → 不触发（详见 use-drag-to-trash.ts 头注释）
-  const trashGesture = useDragToTrash({ onTrash });
+  const trashGesture = useDragToTrash({
+    onTrash,
+    isNativeDragActive: () => nativeDragRef.current !== null,
+  });
+  const trashEndRef = useRef(trashGesture.end);
+  trashEndRef.current = trashGesture.end;
+  /** 原生拖出后鼠标移回窗口（拖拽已结束、没有落回本窗口）→ 清掉原生拖拽状态。
+   *  原生拖拽进行期间浏览器不派发 mousemove，所以第一次 mousemove 即代表拖拽结束。 */
+  useEffect(() => {
+    const onMove = () => {
+      if (!nativeDragRef.current) return;
+      nativeDragRef.current = null;
+      dragItemsRef.current = [];
+      trashEndRef.current();
+    };
+    window.addEventListener('mousemove', onMove, true);
+    return () => window.removeEventListener('mousemove', onMove, true);
+  }, []);
 
   /** 拖起一行/一格：拖的是选中集合里的一员就整批搬，否则只搬它自己 */
   const onRowDragStart = (ev: React.DragEvent, rel: string, name: string, isDir: boolean, code: string) => {
@@ -77,6 +106,25 @@ export function useFsDrag(opts: {
       selected.has(rel) && selected.size > 1
         ? rowsRef.current.filter((r) => selected.has(rowRel(r))).map((r) => ({ rel: rowRel(r), name: r.name, isDir: r.isDir, code: r.code }))
         : [{ rel, name, isDir, code }];
+    // 打包版（Electron preload 提供 startFileDrag）：单个文件拖起改走系统原生拖拽，外部程序可直接接收；
+    // 多选 / 目录仍走 HTML5（原生一次只拖一个文件，且多选移动/回收站手势保留原逻辑）。
+    // 拖回本窗口时会按外部文件拖入事件回来，由 isNativeDragActive 识别为项目内移动/回收站手势。
+    const nativeDrag = getNativeDragBridge()?.startFileDrag;
+    const root = opts.repoRoot;
+    if (nativeDrag && root && picked.length === 1 && !picked[0]!.isDir && code !== '!') {
+      const item = picked[0]!;
+      const abs = absPath(root, item.rel);
+      ev.preventDefault(); // 取消 HTML5 拖拽，交给主进程 webContents.startDrag
+      setTip(null);
+      dragItemsRef.current = picked;
+      nativeDragRef.current = { rel: item.rel, abs };
+      trashGesture.begin(picked, repoType);
+      setDragRels(new Set()); // 原生拖拽结束没有 dragend 可恢复，不整批淡化
+      nativeDrag(abs);
+      return;
+    }
+    // 走到普通 HTML5 拖拽：清掉可能残留的上次原生拖出状态（结束事件没收到时），再正常开始
+    nativeDragRef.current = null;
     dragItemsRef.current = picked;
     setDragRels(new Set(picked.map((i) => i.rel)));
     // 拖动期间不挂悬浮卡：卡片是拖起来之前悬停弹出来的，不关掉它会一直停在原处挡路
@@ -100,6 +148,8 @@ export function useFsDrag(opts: {
     }
   };
   const onRowDragEnd = () => {
+    // 原生拖出由系统接管：HTML5 dragend 可能立刻触发或根本不触发，状态由拖回 drop / 鼠标移回清理
+    if (nativeDragRef.current) return;
     dragItemsRef.current = []; // 拖到窗口外松手不会触发 drop，这里兜底清掉
     setDragRels(new Set());
     dragGhostRef.current?.remove();
@@ -113,15 +163,23 @@ export function useFsDrag(opts: {
     // 远程只读共享：拖入直接拒绝，松手时提示原因（不弹"松开即复制"横幅）
     readOnly: shareReadOnly,
     onBlocked: () => onToast(t('fs.drop.readOnly'), true),
+    isNativeDragActive: () => nativeDragRef.current !== null,
     /** 项目内拖拽落在目录上 → 移动过去（规则与剪切粘贴同一套：版本化走 svn move / git mv） */
     onMoveDrop: (destDir) => {
       const items = dragItemsRef.current;
       dragItemsRef.current = [];
+      // 原生拖回窗口：延迟到本轮事件传播结束再清（document 上的边缘回收站 drop 还要读这个状态）
+      if (nativeDragRef.current) {
+        window.setTimeout(() => {
+          nativeDragRef.current = null;
+          trashEndRef.current();
+        }, 0);
+      }
       // 松开在非文件夹上 = 用户自己放弃了这次拖拽：静默结束，不弹提示（拖没拖动他看得见）
       if (destDir === null) return;
       if (items.length === 0) return;
       void (async () => {
-        const outcome = await moveItemsTo(items, destDir, onToast);
+        const outcome = await moveItemsTo(items, destDir, onToast, repoType === 'dir');
         if (outcome !== 'ok') return;
         // 移动同时改了两个目录（源与目标）→ 失效目录缓存再静默强刷（保留渲染中的不闪）
         invalidateCache();

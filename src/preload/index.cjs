@@ -15,4 +15,6 @@ contextBridge.exposeInMainWorld('svngit', {
   platform: process.platform,
   /** 同步系统标题栏按钮区的底色/符号色（跟随界面主题；非 Windows 主进程直接忽略） */
   setTitleBarOverlay: (options) => ipcRenderer.send('svngit:titlebar-overlay', options),
+  /** 打包版：把文件交给系统原生拖拽（从文件列表拖出到外部程序） */
+  startFileDrag: (filePath) => ipcRenderer.send('svngit:start-file-drag', filePath),
 });

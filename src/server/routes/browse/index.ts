@@ -3,6 +3,7 @@
 import type { Ctx } from '../../http/response.js';
 import { handle as handleSearch } from './search.js';
 import { handle as handleDirectoryList } from './directory-list.js';
+import { handle as handleDirectorySize } from './directory-size.js';
 import { handle as handleFileContent } from './file-content.js';
 import { handle as handleFileVersions } from './file-versions.js';
 import { handle as handleLineScan } from './line-scan.js';
@@ -12,6 +13,7 @@ import { handle as handleCodeStats } from './code-stats.js';
 export async function handle(ctx: Ctx): Promise<boolean> {
   if (await handleSearch(ctx)) return true;
   if (await handleDirectoryList(ctx)) return true;
+  if (await handleDirectorySize(ctx)) return true;
   if (await handleFileContent(ctx)) return true;
   if (await handleFileVersions(ctx)) return true;
   if (await handleLineScan(ctx)) return true;

@@ -51,7 +51,7 @@ interface EdgeGlow {
   left: HTMLElement;
 }
 
-export function useDragToTrash(opts: { onTrash: (rels: string[]) => void }) {
+export function useDragToTrash(opts: { onTrash: (rels: string[]) => void; isNativeDragActive?: () => boolean }) {
   /** 可删批的 rels；null = 本批未启用手势（含不可删条目 / 不在拖动中） */
   const armedRef = useRef<string[] | null>(null);
   /** 本次拖拽是否发生过 drop（任何落点）：dragend 补判定据此避免与正常投放重复触发 */
@@ -62,6 +62,9 @@ export function useDragToTrash(opts: { onTrash: (rels: string[]) => void }) {
   /** onTrash 走 ref 镜像：document 监听只在挂载时挂一次，回调总取最新 */
   const onTrashRef = useRef(opts.onTrash);
   onTrashRef.current = opts.onTrash;
+  /** 打包版原生拖出拖回本窗口：dataTransfer 无 MOVE_MIME，但同样算项目内拖拽（可丢回收站） */
+  const isNativeRef = useRef(opts.isNativeDragActive);
+  isNativeRef.current = opts.isNativeDragActive;
 
   /** 进入删除态：按光标位置点亮对应边缘的红光带 + 被拖的行泛红（幂等，每帧调用） */
   const showHot = useCallback((x: number, y: number) => {
@@ -98,7 +101,7 @@ export function useDragToTrash(opts: { onTrash: (rels: string[]) => void }) {
     const onDragOver = (ev: DragEvent) => {
       leftWindowRef.current = false; // 回到窗口内了
       const rels = armedRef.current;
-      if (!rels || !isInternalDrag(ev.dataTransfer)) return;
+      if (!rels || !(isInternalDrag(ev.dataTransfer) || (isNativeRef.current?.() ?? false))) return;
       // 落在目录行上 → 让位给"移动"（现有高亮/drop 逻辑接管），不进入删除态
       if (nearEdge(ev.clientX, ev.clientY) && !onDirTarget(ev.target)) {
         ev.preventDefault(); // 允许 drop——与"变红"同条件：没变红的位置不可 drop，防惊吓
@@ -118,7 +121,7 @@ export function useDragToTrash(opts: { onTrash: (rels: string[]) => void }) {
     const onDrop = (ev: DragEvent) => {
       droppedRef.current = true; // 任何落点发生过 drop（dragend 补判定用）
       const rels = armedRef.current;
-      if (!rels || !isInternalDrag(ev.dataTransfer)) return;
+      if (!rels || !(isInternalDrag(ev.dataTransfer) || (isNativeRef.current?.() ?? false))) return;
       if (nearEdge(ev.clientX, ev.clientY) && !onDirTarget(ev.target)) {
         ev.preventDefault();
         armedRef.current = null;

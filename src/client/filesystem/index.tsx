@@ -37,6 +37,7 @@ import { RowActions } from './views/row-actions.js';
 import { compareName } from '../../shared/types.js';
 import { useDirPreload } from './use-dir-preload.js';
 import { useFsData } from './use-fs-data.js';
+import { useDirSizes, formatDirSize } from './use-dir-sizes.js';
 import { useFsStatus } from './use-fs-status.js';
 import { useFsFavorites } from './use-fs-favorites.js';
 import { useFsContextMenu } from './use-fs-context-menu.js';
@@ -379,7 +380,7 @@ export function FsView(props: Props) {
   const shiftAnchorRef = useRef<string | null>(null); // Shift 范围选择锚点（上次单击项）
   const [focusIndex, setFocusIndex] = useState(0);
   // 网格目录悬浮提示（替代原生 title：状态字母带颜色、紧凑排列）
-  const [tip, setTip] = useState<{ x: number; y: number; name: string; isDir?: boolean; count?: number; size?: number; mtime?: string; perm?: string; owner?: string; mode?: number; code?: string; codes?: string[]; miss?: boolean; nestedWc?: boolean; draft?: boolean; tc?: { state: 'missing' | 'present' | 'unknown'; inner?: boolean; innerCount?: number }; tcItem?: { fromRev?: string; fromAuthor?: string; fromDate?: string } } | null>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; name: string; isDir?: boolean; count?: number; size?: number; mtime?: string; perm?: string; owner?: string; mode?: number; dirSizeText?: string; code?: string; codes?: string[]; miss?: boolean; nestedWc?: boolean; draft?: boolean; tc?: { state: 'missing' | 'present' | 'unknown'; inner?: boolean; innerCount?: number }; tcItem?: { fromRev?: string; fromAuthor?: string; fromDate?: string } } | null>(null);
   /** 忽略写入去向的说明（JSX 用；状态本身在 useIgnoreFlow 里）。每次渲染重建，故可直接 t() */
   const IGNORE_WHERE_LABEL: Record<'gitignore' | 'global' | 'exclude', string> = {
     // 仓库 .gitignore（随仓库分发）
@@ -682,6 +683,24 @@ export function FsView(props: Props) {
     const list = filterEntries(data.entries.filter((e) => showHidden || !e.name.startsWith('.')), filters);
     return sortListEntries(list, sort);
   }, [data, showHidden, filters, sort]);
+
+  /** 当前列表里目录项的总大小（列表/网格里目录的大小列异步填充；树模式不显示、不请求） */
+  const dirRelsForSize = useMemo(() => {
+    if (mode === 'tree') return [];
+    const prefix = data?.dir ? `${data.dir}/` : '';
+    return listEntries.filter((e) => e.isDir && !e.miss).map((e) => `${prefix}${e.name}`);
+  }, [mode, listEntries, data?.dir]);
+  /** 列表条目签名作为目录大小的重置条件：条目增删/改大小或时间（如移动进文件夹）后重算；
+   *  仅状态角标刷新（内容未变）不重扫 */
+  const dirSizeResetKey = useMemo(() => {
+    const sig = (data?.entries ?? []).map((e) => `${e.name}:${e.isDir ? 'd' : e.size}:${e.mtime ?? ''}`).join('|');
+    return `${props.tick}:${data?.dir ?? ''}:${sig}`;
+  }, [data, props.tick]);
+  const dirSizes = useDirSizes({
+    root: props.repoRoot ?? data?.root ?? null,
+    dirs: dirRelsForSize,
+    resetKey: dirSizeResetKey,
+  });
 
   /** 图片预览导航：当前目录可见图片（按当前排序/过滤），供上一张/下一张、键盘 ←/→ 与缩略图条 */
   const imageNav = useMemo(() => {
@@ -1174,6 +1193,7 @@ export function FsView(props: Props) {
     dir,
     mode,
     repoType: props.repoType,
+    repoRoot: props.repoRoot ?? data?.root ?? null,
     selected,
     rowsRef,
     rowRel,
@@ -1264,6 +1284,8 @@ export function FsView(props: Props) {
     startCreate,
     startRename,
     startBatchRename: (items) => setBatchRenameItems(items),
+    sort,
+    toggleSort,
   });
   /** 「打开方式」异步取到程序列表后替换菜单第 owIdx 项的子菜单（菜单已关闭则安全跳过） */
   const menuPatchItems = (owIdx: number, subs: CtxMenuItem[]) => {
@@ -1380,6 +1402,7 @@ export function FsView(props: Props) {
   const clipFlow = useCopyPaste({
     dir,
     repoRoot: data?.root ?? '',
+    repoType: props.repoType,
     askConflict,
     askCrossCut,
     onToast: props.onToast,
@@ -1547,7 +1570,7 @@ export function FsView(props: Props) {
         <span className="dim small nowrap fs-col-type" title={fileTypeLabel(e.name, e.isDir)}>
           {fileTypeLabel(e.name, e.isDir)}
         </span>
-        <span className="dim small nowrap fs-col-size">{e.isDir ? '' : formatFileSize(e.size)}</span>
+        <span className="dim small nowrap fs-col-size">{e.isDir ? (formatDirSize(dirSizes.get(rel)) ?? '') : formatFileSize(e.size)}</span>
         <span className="dim small nowrap fs-col-mtime">{e.mtime}</span>
       </div>
     );
@@ -2202,6 +2225,7 @@ export function FsView(props: Props) {
                   dragSrc={dragRels.has(rel)}
                   draft={!e.isDir && draftRels.has(rel)}
                   dropHover={drop.hoverDir === rel}
+                  dirSizeText={e.isDir && !e.miss ? formatDirSize(dirSizes.get(rel)) : undefined}
                   onDragStart={(ev) => onRowDragStart(ev, rel, e.name, e.isDir, e.code)}
                   onDragEnd={onRowDragEnd}
                   renaming={inline?.kind === 'rename' && inline.rel === rel ? inlineInput('center', e.name) : undefined}
@@ -2226,6 +2250,7 @@ export function FsView(props: Props) {
                     setTip({
                       x: ev.clientX, y: ev.clientY, name: e.name, isDir: e.isDir,
                       size: e.size, mtime: e.mtime, perm: e.perm, owner: e.owner, mode: e.mode,
+                      dirSizeText: e.isDir && !e.miss ? formatDirSize(dirSizes.get(rel)) : undefined,
                       code: e.code, codes: e.codes, count: e.count,
                       miss: e.miss, nestedWc: e.nestedWc,
                       draft: !e.isDir && draftRels.has(rel),

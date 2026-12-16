@@ -31,6 +31,7 @@ export const srv = {
   'srv.gitOnly': 'Only Git repositories are supported',
   'srv.svnOnly': 'Only SVN repositories are supported',
   'srv.fileNotFound': 'File not found',
+  'srv.dirSizeNotDir': 'Size can only be computed for directories',
   'srv.fileNotFoundAt': 'File not found: {path}',
   'srv.unsupportedOp': 'This operation is not supported for the current repository',
   // Local build: no build script / another build already running for this repo

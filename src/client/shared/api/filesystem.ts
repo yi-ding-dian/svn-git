@@ -224,6 +224,11 @@ export const getFilesystem = {
   /** 读文件头判断是否二进制（未知扩展名用）：含 NUL 字节即二进制 */
   fileKind: (rel: string) =>
     api<{ ok: boolean; binary?: boolean; error?: string }>(`/api/file-kind?path=${encodeURIComponent(rel)}`),
+  /** 目录递归总大小（列表/网格里给文件夹显示大小；partial = 超过后端扫描上限，仅统计了部分） */
+  dirSize: (rel: string, force = false) =>
+    api<{ ok: boolean; size?: number; files?: number; partial?: boolean; error?: string }>(
+      `/api/dir-size?path=${encodeURIComponent(rel)}${force ? '&force=1' : ''}`,
+    ),
   /** 终端 Tab 补全的路径候选（dir = 终端工作目录，prefix = 正在补的词；相对仓库根） */
   terminalComplete: (dir: string, prefix: string) =>
     api<{ items: { path: string; isDir: boolean }[] }>(

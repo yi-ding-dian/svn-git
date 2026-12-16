@@ -43,6 +43,8 @@ export function GridItem(props: {
   draft?: boolean;
   /** false = 文件夹项目（无版本控制）：不渲染状态角标与变更数 */
   statusEnabled?: boolean;
+  /** 目录总大小展示文本（异步统计：''/…/12.3 MB/12.3 MB+）；目录项才有 */
+  dirSizeText?: string;
 }) {
   const e = props.entry;
   const dirCodes =
@@ -108,13 +110,15 @@ export function GridItem(props: {
           {props.renaming ?? e.name}
         </span>
       </Tooltip>
-      {!e.isDir && (
+      {!e.isDir ? (
         <span className="dim small nowrap">
           {formatFileSize(e.size)}
           {/* 磁盘大小 + 「未保存」：草稿只在本机，大小列不能代表编辑中的内容 */}
           {props.draft && <span className="draft-mark" title={t('fs.draft.tip')}> · {t('fs.draft.mark')}</span>}
         </span>
-      )}
+      ) : props.dirSizeText ? (
+        <span className="dim small nowrap">{props.dirSizeText}</span>
+      ) : null}
     </div>
   );
 }
@@ -133,6 +137,8 @@ export interface TipData {
   owner?: string;
   /** 权限数字（0o644）；Windows 上无 */
   mode?: number;
+  /** 目录总大小展示文本（异步统计结果；文件用 size，目录用这个） */
+  dirSizeText?: string;
   code?: string;
   codes?: string[];
   /** 磁盘上已缺失：悬浮卡第一行提示可还原 */
@@ -246,11 +252,11 @@ export function FileTipCard(props: { tip: TipData | null; statusEnabled?: boolea
           )}
         </div>
       )}
-      {!tip.isDir && (tip.size !== undefined || tip.mtime) && (
+      {((!tip.isDir && (tip.size !== undefined || tip.mtime)) || (tip.isDir && tip.dirSizeText)) && (
         <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>
-          {tip.size !== undefined ? formatFileSize(tip.size) : ''}
-          {tip.size !== undefined && tip.mtime ? ' · ' : ''}
-          {tip.mtime ?? ''}
+          {tip.isDir
+            ? tip.dirSizeText
+            : `${tip.size !== undefined ? formatFileSize(tip.size) : ''}${tip.size !== undefined && tip.mtime ? ' · ' : ''}${tip.mtime ?? ''}`}
         </div>
       )}
       {/* 权限位 / 所有者（Linux/WSL；Windows 上没有这两个字段） */}

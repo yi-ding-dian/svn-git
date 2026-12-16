@@ -97,6 +97,18 @@ async function openUI(url: string) {
         /* 窗口已销毁：忽略 */
       }
     });
+    // 打包版：单个文件拖出交给系统原生拖拽（用户从文件列表拖到外部程序/桌面）
+    electron.ipcMain.on('svngit:start-file-drag', (e, filePath: unknown) => {
+      // 只认本窗口渲染进程；只允许真实存在的普通文件
+      if (e.sender !== win.webContents || typeof filePath !== 'string' || !filePath) return;
+      try {
+        if (!fs.statSync(filePath).isFile()) return;
+        const iconPath = path.join(import.meta.dirname ?? '.', '..', 'client', 'icon.png');
+        e.sender.startDrag({ file: filePath, icon: iconPath });
+      } catch {
+        /* 文件不存在 / 拖拽启动失败：忽略 */
+      }
+    });
     // 关闭窗口 = 退出应用（停止服务）
     win.on('closed', () => electron.app.quit());
     await win.loadURL(url);

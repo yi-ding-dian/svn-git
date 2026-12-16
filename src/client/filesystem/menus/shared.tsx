@@ -6,7 +6,7 @@ import { absPath } from '../../shared/utils.js';
 import { IconCopy, IconCut, IconPaste, IconTerminal, IconErr, IconArchive } from '../../ui/icons.js';
 import type { CtxMenuItem } from '../../ui/context-menu.js';
 import type { Clip, ClipItem } from '../use-file-transfer.js';
-import type { Mode } from '../utils.js';
+import type { FsSort, FsSortKey, Mode } from '../utils.js';
 import { copyText } from '../../shared/clipboard.js';
 
 
@@ -86,6 +86,10 @@ export interface MenuServices {
   pasteInto: (destDir?: string) => void;
   /** 清空剪贴板（不粘贴任何内容）：菜单里的「取消复制 / 取消剪切」 */
   clearClip: () => void;
+  /** 当前排序（网格/列表共用）：空白右键「排序方式」子菜单展示用 */
+  sort: FsSort;
+  /** 切换排序（点当前列翻转升降序；点其他列切换为升序） */
+  toggleSort: (key: FsSortKey) => void;
 }
 
 /** 剪贴板菜单项：复制 / 剪切（行菜单与多选菜单共用同一份文案与图标） */

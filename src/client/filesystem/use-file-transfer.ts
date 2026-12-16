@@ -115,8 +115,11 @@ export function useDropUpload(opts: {
   /** 项目内拖拽落到目录上时调用（`null` = 没落在任何目录上，松开等于取消）。
    *  拖的是哪些条目由调用方自己记着——拖拽期间浏览器的安全限制读不到 dataTransfer 的内容。 */
   onMoveDrop?: (destDir: string | null) => void;
+  /** 打包版原生拖出（Electron startDrag）正在拖回本窗口：dataTransfer 是 Files 类型、
+   *  没有 MOVE_MIME，但语义仍是项目内移动（不是外部文件复制） */
+  isNativeDragActive?: () => boolean;
 }) {
-  const { dir, askConflict, onDone, readOnly, onBlocked, onMoveDrop } = opts;
+  const { dir, askConflict, onDone, readOnly, onBlocked, onMoveDrop, isNativeDragActive } = opts;
   const [dragging, setDragging] = useState(false); // 外部文件悬停中（显示"松开即复制到…"横幅）
   const [hoverDir, setHoverDir] = useState<string | null>(null);
   /** 上传进度：done/total 是文件个数；name/size 是当前文件；pct 是**当前文件**的字节百分比
@@ -264,7 +267,7 @@ export function useDropUpload(opts: {
    *  用 MIME 标记区分——外部拖的是 'Files'，内部拖的是 MOVE_MIME。 */
   const fileAreaProps = {
     onDragOver: (e: React.DragEvent) => {
-      const internal = isInternalDrag(e.dataTransfer);
+      const internal = isInternalDrag(e.dataTransfer) || Boolean(isNativeDragActive?.());
       if (!internal && !hasFiles(e.dataTransfer)) return;
       // 远程只读共享：外部文件不接。仍 preventDefault 让自己成为投放目标——
       // 松手时要能收到 drop、给一句明确原因；光标显示禁止，且**不弹**"松开即复制"横幅（那个横幅意味着可以复制）
@@ -289,7 +292,7 @@ export function useDropUpload(opts: {
       setHoverDir(null);
     },
     onDrop: (e: React.DragEvent) => {
-      const internal = isInternalDrag(e.dataTransfer);
+      const internal = isInternalDrag(e.dataTransfer) || Boolean(isNativeDragActive?.());
       if (!internal && !hasFiles(e.dataTransfer)) return;
       e.preventDefault();
       const target = dirTargetOf(e);
@@ -353,6 +356,8 @@ export async function moveItemsTo(
   items: ClipItem[],
   dest: string,
   onToast: (m: string, err?: boolean) => void,
+  /** 文件夹项目（无版本控制）：全部走纯磁盘移动（DIR 项目条目 code 为空串） */
+  dirProject = false,
 ): Promise<MoveOutcome> {
   const toRel = (name: string): string => (dest ? `${dest}/${name}` : name);
   // 已经在目标目录里的（如全选后原地粘贴/拖回原处）：不算失败，但也无事可做
@@ -374,8 +379,9 @@ export async function moveItemsTo(
   let ok = 0;
   for (const it of moving) {
     try {
-      // 未版本化条目版本库不认识，只能纯文件系统搬（与「重命名」的分流规则一致）
-      const r = isUnversioned(it.code)
+      // 未版本化条目版本库不认识，只能纯文件系统搬（与「重命名」的分流规则一致）；
+      // 文件夹项目没有版本库，全部走磁盘移动
+      const r = dirProject || isUnversioned(it.code)
         ? await post.fsMove(it.rel, toRel(it.name))
         : await post.move(it.rel, toRel(it.name));
       if (r.ok) ok++;
@@ -400,6 +406,8 @@ export function useCopyPaste(opts: {
   dir: string;
   /** 仓库根绝对路径（/api/copy-into 要源文件的绝对路径） */
   repoRoot: string;
+  /** 仓库类型：文件夹项目（dir）剪贴板搬运全部走磁盘移动 */
+  repoType: 'svn' | 'git' | 'dir';
   /** 有同名冲突时问用户选策略（可顺带逐个改名，与拖入上传共用同一个弹窗）；返回 null = 取消 */
   askConflict: (conflicts: string[]) => Promise<ConflictChoice | null>;
   /** 跨仓库「剪切」含版本化文件时弹窗（版本化不能跨仓库移动）：versioned=被跳过的项名；
@@ -447,7 +455,7 @@ export function useCopyPaste(opts: {
     try {
       if (c.mode === 'cut' && !crossRepo) {
         // 同项目移动：规则见 moveItemsTo（与应用内拖拽共用同一套）
-        const outcome = await moveItemsTo(c.items, dest, onToast);
+        const outcome = await moveItemsTo(c.items, dest, onToast, optsRef.current.repoType === 'dir');
         // 搬完/本就在原位都算这一轮结束；被冲突挡下则保留剪贴板，用户改完能直接再粘
         if (outcome !== 'blocked') setClip(null);
         if (outcome === 'ok') onDone();
@@ -458,13 +466,13 @@ export function useCopyPaste(opts: {
       /** 本次实际要粘贴的条目：复制 / 同仓库剪切 = 全部；跨仓库剪切被弹窗过滤后 = 未版本化的 */
       let pasteItems = c.items;
       if (c.mode === 'cut' && crossRepo) {
-        const versionedItems = c.items.filter((i) => !isUnversioned(i.code));
+        const versionedItems = optsRef.current.repoType === 'dir' ? [] : c.items.filter((i) => !isUnversioned(i.code));
         if (versionedItems.length > 0) {
           const unversionedCount = c.items.length - versionedItems.length;
           const keep = await askCrossCut(versionedItems.map((i) => i.name), unversionedCount);
           if (!keep) return; // 用户取消（保留剪贴板）
           if (unversionedCount === 0) return; // 全版本化：仅告知；剪贴板保留，可回源仓库移动
-          pasteItems = c.items.filter((i) => isUnversioned(i.code));
+          pasteItems = optsRef.current.repoType === 'dir' ? c.items : c.items.filter((i) => isUnversioned(i.code));
         }
       }
 
