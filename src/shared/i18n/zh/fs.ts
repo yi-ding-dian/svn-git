@@ -27,7 +27,7 @@ export const fs = {
   // 办公文档预览（PDF / Word / Excel）
   'fs.office.loading': '正在解析文档…',
   'fs.office.parseError': '解析失败：{msg}',
-  'fs.office.tooLarge': '文件过大（{size}），请下载后查看',
+  'fs.office.tooLarge': '文件过大（{size}），请用右上角「其他方式打开」查看',
   'fs.office.download': '下载文件',
   'fs.office.pageInfo': '第 {n} / {total} 页',
   'fs.office.pageJumpTip': '点击输入页码，回车跳转',

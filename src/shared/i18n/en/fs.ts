@@ -27,7 +27,7 @@ export const fs = {
   // Office document preview (PDF / Word / Excel)
   'fs.office.loading': 'Parsing document…',
   'fs.office.parseError': 'Failed to parse: {msg}',
-  'fs.office.tooLarge': 'File is too large ({size}) — download it to view',
+  'fs.office.tooLarge': 'File is too large ({size}) — use "Open With" at the top right to view',
   'fs.office.download': 'Download file',
   'fs.office.pageInfo': 'Page {n} / {total}',
   'fs.office.pageJumpTip': 'Click to enter a page number; press Enter to jump',
