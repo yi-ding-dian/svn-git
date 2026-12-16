@@ -233,6 +233,28 @@
 .batch-rename-head { border-bottom: 1px solid var(--border); margin-bottom: 2px; padding-bottom: 4px; }
 .batch-rename-row.err .mono { color: var(--err); }
 
+/* 清理助手 */
+.cleanup-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.cleanup-exclude-chip { gap: 3px; cursor: pointer; color: var(--dim); }
+.cleanup-progress { margin-bottom: 8px; }
+.cleanup-bar { height: 4px; margin-top: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.cleanup-bar-fill { height: 100%; background: var(--accent); border-radius: 2px; transition: width .15s ease; }
+.cleanup-bar-fill.indet { width: 35%; animation: cleanup-indet 1.1s ease-in-out infinite; }
+@keyframes cleanup-indet {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+.cleanup-summary { gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.cleanup-list { max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px 0; }
+.cleanup-row { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: 12.5px; }
+.cleanup-row:hover { background: var(--panel2); }
+.cleanup-row.selected { background: var(--panel2); }
+.cleanup-row input[type="checkbox"] { flex-shrink: 0; width: 14px; height: 14px; margin: 0; }
+.cleanup-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cleanup-locate { flex-shrink: 0; }
+.cleanup-group + .cleanup-group { border-top: 1px solid var(--border); }
+.cleanup-group-head { padding: 4px 10px; gap: 6px; }
+
 /* 「浏览」按钮 + 网格图标大小选择气泡 */
 .grid-size-pop {
   position: fixed; z-index: 330;

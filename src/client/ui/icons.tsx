@@ -390,6 +390,32 @@ export function IconLock({ size = 14 }: IconProps) {
   );
 }
 
+/** 清理助手：彩色扫帚 + 星光（替代 emoji 🧹） */
+export function IconCleanup({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" style={{ verticalAlign: 'middle', flexShrink: 0 }}>
+      <defs>
+        <linearGradient id="ic-cleanup-broom" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#ffd166" />
+          <stop offset="1" stopColor="#f4a261" />
+        </linearGradient>
+        <linearGradient id="ic-cleanup-handle" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#8ecae6" />
+          <stop offset="1" stopColor="#219ebc" />
+        </linearGradient>
+      </defs>
+      {/* 蓝色手柄（斜放） */}
+      <path d="M20.5 3.5L11.8 12.2" stroke="url(#ic-cleanup-handle)" strokeWidth="2.6" strokeLinecap="round" />
+      {/* 金黄色扫帚头 */}
+      <path d="M11.6 11.4l3 3c-.6 2.2-2.6 4.6-6.4 6.4-2 .9-4 1.1-5.2.8-.4-1.2-.2-3.2.7-5.2 1.8-3.8 4.2-5.8 6.4-6.4z" fill="url(#ic-cleanup-broom)" />
+      <path d="M9.4 13.4l1.2 1.2M7.8 15.2l1.2 1.2M6.6 17.4l1.2 1.2" stroke="#b4690e" strokeWidth="1" strokeLinecap="round" opacity="0.75" />
+      {/* 彩色星光 */}
+      <path d="M19 11.4l.55 1.45L21 13.4l-1.45.55L19 15.4l-.55-1.45L17 13.4l1.45-.55z" fill="#ffd166" />
+      <circle cx="4.6" cy="4.4" r="1" fill="#8ecae6" />
+    </svg>
+  );
+}
+
 /** 解锁：橙色开锁 */
 export function IconUnlock({ size = 14 }: IconProps) {
   return (

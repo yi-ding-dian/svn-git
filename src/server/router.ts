@@ -27,6 +27,7 @@ import { handle as handleModuleIndex } from './routes/module-index.js';
 import { handle as handleUpload } from './routes/upload.js';
 import { handle as handleWc } from './routes/wc.js';
 import { handle as handleArchive } from './routes/archive.js';
+import { handle as handleCleanup } from './routes/cleanup.js';
 import { handle as handleTerminal } from './routes/terminal.js';
 import { handle as handleShare } from './routes/share.js';
 import { handle as handleSystemStats } from './routes/system-stats.js';
@@ -61,6 +62,7 @@ const HANDLERS: ReadonlyArray<(ctx: Ctx) => Promise<boolean>> = [
   handleUpload,
   handleWc,
   handleArchive,
+  handleCleanup,
   handleTerminal,
   handleShare,
   handleSystemStats,

@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../shared/i18n/index.js';
 import { get, post, CODE_DESC, codeRank, type FsData, type FsEntry } from '../shared/api.js';
-import { IconDiff, IconEyeClosed, IconEye, IconLock, IconPlus, IconClean, IconList, IconTree, IconGrid, IconHome, IconUp, GridIcon, MiniIcon } from '../ui/icons.js';
+import { IconDiff, IconEyeClosed, IconEye, IconLock, IconPlus, IconClean, IconCleanup, IconList, IconTree, IconGrid, IconHome, IconUp, GridIcon, MiniIcon } from '../ui/icons.js';
 import { CodeBadge, DirBadge, TreeConflictBadge } from './badges.js';
 import { Tooltip } from '../ui/tooltip.js';
 import { ContextMenu, type CtxMenuItem } from '../ui/context-menu.js';
@@ -50,6 +50,7 @@ import { StatusIncompleteBanner } from './status-incomplete-banner.js';
 import type { RenderPickDir } from './archive-dialog.js';
 import { useFsArchive } from './use-fs-archive.js';
 import { BatchRenameDialog, type BatchRenameItem } from './batch-rename-dialog.js';
+import { CleanupDialog } from './cleanup-dialog.js';
 import { GridSizePopover, type GridSize } from './views/grid-size-popover.js';
 
 /** 磁盘存在且可改名（renameItem 内部按状态分流：?/I 走磁盘改名，其余走 svn/git move）：
@@ -270,6 +271,8 @@ export function FsView(props: Props) {
   const [pathEdit, setPathEdit] = useState<string | null>(null);
   /** 批量重命名弹窗的条目（null = 未打开） */
   const [batchRenameItems, setBatchRenameItems] = useState<BatchRenameItem[] | null>(null);
+  /** 清理助手弹窗开关 */
+  const [cleanupOpen, setCleanupOpen] = useState(false);
   /** 网格图标大小档位（localStorage 持久化） */
   const [gridSize, setGridSize] = useState<GridSize>(() => {
     try {
@@ -1684,6 +1687,9 @@ export function FsView(props: Props) {
               {/* 浏览 */}
               <IconGrid /> {t('fs.toolbar.browse')}
             </button>
+            <button className="mini tool-btn" onClick={() => setCleanupOpen(true)} title={t('fs.cleanup.title')}>
+              <IconCleanup size={15} /> {t('fs.cleanup.button')}
+            </button>
             {props.repoType === 'svn' && (
               // 常用文件夹：指定后后台预加载缓存，进入秒开
               <Tooltip content={t('fs.toolbar.favTitle')}>
@@ -2530,6 +2536,18 @@ export function FsView(props: Props) {
           onPick={pickGridSize}
           onMouseEnter={cancelGridPopClose}
           onMouseLeave={scheduleGridPopClose}
+        />
+      )}
+      {cleanupOpen && (
+        <CleanupDialog
+          dir={dir}
+          repoType={props.repoType}
+          onClose={() => setCleanupOpen(false)}
+          onLocate={(rel) => {
+            setCleanupOpen(false);
+            jumpToFile(rel);
+          }}
+          onDelete={(paths) => props.onAction('fs-delete', paths)}
         />
       )}
       {batchRenameItems && (

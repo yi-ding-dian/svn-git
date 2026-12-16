@@ -2,6 +2,26 @@
 import { api, json, type FileStatus, type RepoInfo, type VcsResult } from './core.js';
 import type { LineCondition } from '../../../shared/types.js';
 
+/** 清理助手扫描结果条目 */
+export interface CleanupScanFile {
+  rel: string;
+  size: number;
+  mtime: number;
+}
+export interface CleanupScanGroup {
+  size: number;
+  hash: string;
+  files: CleanupScanFile[];
+}
+export interface CleanupScanResult {
+  mode?: 'large' | 'duplicate';
+  truncated?: boolean;
+  scanned?: number;
+  totalBytes?: number;
+  files?: CleanupScanFile[];
+  groups?: CleanupScanGroup[];
+}
+
 /** 还原前预检（只读）：目标版本 vs 当前工作区。与 src/vcs/types.ts 的 RestorePreview 同构 */
 export interface RestorePreview {
   kind: 'file' | 'dir';
@@ -375,6 +395,21 @@ export const postFilesystem = {
       '/api/archive-extract',
       json({ file, destDir }, signal),
     ),
+  /** 清理助手：后台扫描任务（start → 轮询 status → 可选 cancel） */
+  cleanupScanStart: (opts: { scope: 'project' | 'dir'; dir: string; mode: 'large' | 'duplicate'; exclude: string[] }) =>
+    api<{ ok: boolean; id?: string; error?: string }>('/api/cleanup-scan-start', json(opts)),
+  cleanupScanStatus: (id: string) =>
+    api<{
+      ok: boolean;
+      state?: 'running' | 'done' | 'error' | 'canceled';
+      phase?: 'walk' | 'hash' | 'done';
+      scanned?: number;
+      hashed?: number;
+      candidates?: number;
+      result?: CleanupScanResult;
+      error?: string;
+    }>(`/api/cleanup-scan-status?id=${encodeURIComponent(id)}`),
+  cleanupScanCancel: (id: string) => api<{ ok: boolean }>('/api/cleanup-scan-cancel', json({ id })),
   /** 压缩包只读浏览：列出内部条目（zip / tar / tar.gz） */
   archiveList: (file: string, signal?: AbortSignal) =>
     api<{ ok: boolean; kind?: string; entries: { name: string; size: number; isDir: boolean }[]; error?: string }>(
