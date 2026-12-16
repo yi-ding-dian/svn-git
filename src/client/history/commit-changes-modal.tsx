@@ -170,7 +170,7 @@ export function CommitChangesModal(props: {
 
   return (
     <div className="modal-mask">
-      <ResizableModal width={1180} maxed maxedWidth="98vw" maxedHeight="96vh" onEsc={props.onClose}>
+      <ResizableModal width={1180} maxed maxedWidth="98vw" maxedHeight="96vh" onEsc={props.onClose} hideCloseX>
         <div className="row" style={{ alignItems: 'center' }}>
           <h3
             style={{

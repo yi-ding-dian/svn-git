@@ -20,7 +20,7 @@ export function ModalShell(props: {
   foot?: React.ReactNode;
   /** 底部操作区额外样式（如压缩内边距） */
   footStyle?: React.CSSProperties;
-  /** 标题栏右上角显示 × 关闭按钮（选择型弹窗用，替代底部「关闭」） */
+  /** 标题栏右上角 × 关闭按钮（默认显示；传 false 可隐藏） */
   closeIcon?: boolean;
   /** × 按钮的悬浮提示（默认「关闭」；两级视图的弹窗在"返回上级"时可传「返回」） */
   closeIconTitle?: string;
@@ -42,6 +42,7 @@ export function ModalShell(props: {
         maxed={props.maxable ? maxed : undefined}
         onToggleMax={props.maxable ? () => setMaxed((m) => !m) : undefined}
         onEsc={props.onClose}
+        hideCloseX
       >
         <h3 style={{ position: 'relative' }}>
           {props.icon && <span style={{ marginRight: 8 }}>{props.icon}</span>}
@@ -66,7 +67,7 @@ export function ModalShell(props: {
               {maxed ? '🗗' : '⛶'}
             </button>
           )}
-          {props.closeIcon && (
+          {props.closeIcon !== false && (
             // 关闭（或「返回」：两级视图时由调用方指定）
             <button
               className="modal-x"
@@ -178,6 +179,12 @@ export function ResizableModal(props: {
   style?: React.CSSProperties;
   /** 按 Esc 时回调(关闭弹窗);不传则 Esc 无操作(事件仍被拦截,不会穿透到底层视图) */
   onEsc?: () => void;
+  /** 右上角默认关闭 × 的点击回调；不传则回退 onEsc；两者都没有时不显示 × */
+  onClose?: () => void;
+  /** 不渲染右上角默认 ×（ModalShell 已在标题栏内自带 × 时传） */
+  hideCloseX?: boolean;
+  /** 右上角 × 的悬浮提示（默认「关闭」；两级视图可传「返回」） */
+  closeXTitle?: string;
   children: React.ReactNode;
 }) {
   // 本弹窗在栈里的身份（StrictMode 下也只分配一次）
@@ -356,6 +363,8 @@ export function ResizableModal(props: {
   const maxWidth = props.maxed ? (props.maxedWidth ?? '96vw') : (props.maxWidth ?? '96vw');
   const maxHeight = props.maxed ? (props.maxedHeight ?? '92vh') : (props.maxHeight ?? '92vh');
 
+  const closeX = props.onClose ?? props.onEsc;
+  const showCloseX = !props.hideCloseX && Boolean(closeX);
   return (
     <div
       ref={elRef}
@@ -373,6 +382,16 @@ export function ResizableModal(props: {
       onClick={(e) => e.stopPropagation()}
     >
       {props.children}
+      {showCloseX && (
+        <button
+          className="modal-corner-x"
+          title={props.closeXTitle ?? t('common.close')}
+          aria-label={props.closeXTitle ?? t('common.close')}
+          onClick={closeX}
+        >
+          ✕
+        </button>
+      )}
       {/* 8 方向拖拽热区:四边 + 四角（最大化且无法还原时不渲染，避免跑出屏幕 / 遮挡内部控件） */}
       {!(props.maxed && !props.onToggleMax) &&
         EDGES.map((ed) => (

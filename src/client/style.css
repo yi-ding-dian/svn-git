@@ -736,7 +736,17 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   border: none; background: transparent; color: var(--dim); font-size: 17px; line-height: 1;
   cursor: pointer; border-radius: 4px;
 }
-.modal-x:hover { background: var(--panel2); color: var(--text); }
+/* ResizableModal 默认右上角关闭 ×（不在 h3 内的弹窗）：贴弹窗右上角 */
+.modal > .modal-corner-x {
+  position: absolute; top: 12px; right: 12px; z-index: 8; transform: none;
+  width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
+  border: none; background: transparent; color: var(--dim); font-size: 17px; line-height: 1;
+  cursor: pointer; border-radius: 4px;
+}
+.modal-x:hover,
+.modal > .modal-corner-x:hover { background: var(--panel2); color: var(--text); }
+/* 有右上角 × 的自定义标题（非 ModalShell 的 h3）右侧留白，避免长标题压到 × */
+.modal:has(> .modal-corner-x) > h3 { padding-right: 44px; }
 .modal-x:disabled { opacity: .4; cursor: default; background: transparent; color: var(--dim); }
 /* 标题栏「?」说明按钮（ModalShell help）：紧跟标题的小图标（说明收进悬浮提示，不占高度） */
 .modal-help {

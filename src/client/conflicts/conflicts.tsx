@@ -167,6 +167,7 @@ export function ConflictResolverModal(props: {
         maxedHeight="96vh"
         onToggleMax={() => setExpanded(false)}
         onEsc={props.onClose}
+        hideCloseX
       >
         <div className="row" style={{ alignItems: 'center' }}>
           {/* ⚠ 解决冲突（{n}） */}
