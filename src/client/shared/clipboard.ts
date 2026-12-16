@@ -33,3 +33,22 @@ export async function copyText(text: string): Promise<boolean> {
     return false;
   }
 }
+
+/** 复制富文本到剪贴板：同时写 text/html 与 text/plain（表格选区粘贴到 WPS/Excel 还原结构，
+ *  纯文本处仍能粘贴）。剪贴板富文本 API 不可用/被拒时回退为只写纯文本。 */
+export async function copyRichText(text: string, html: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+          'text/html': new Blob([html], { type: 'text/html' }),
+        }),
+      ]);
+      return true;
+    }
+  } catch {
+    /* 权限被拒 / 非安全上下文：回退纯文本 */
+  }
+  return copyText(text);
+}

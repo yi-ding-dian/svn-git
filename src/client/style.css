@@ -2515,15 +2515,65 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
   display: flex; flex-direction: column; align-items: center;
 }
 .office-docx .docx-wrapper > section.docx { box-shadow: 0 2px 10px rgba(0, 0, 0, .18); margin-bottom: 14px; }
-.office-xlsx { padding-bottom: 16px; }
-.xlsx-tabs { gap: 4px; position: static; }
-.xlsx-table { border-collapse: collapse; table-layout: fixed; font-size: 12.5px; background: var(--panel); color: var(--text); }
+/* Excel 预览：白纸黑字（不跟暗色主题）、浅灰网格线、列标行号与表头常驻（sticky）、
+   宽表在独立滚动区里横/纵滚动，底部工作表标签；尽量贴近 WPS/Excel 的观感 */
+.office-xlsx { display: flex; flex-direction: column; height: 100%; min-height: 0; padding-bottom: 2px; }
+.xlsx-meta { flex-shrink: 0; color: var(--dim); margin-bottom: 6px; }
+.xlsx-scroll {
+  flex: 1; min-height: 0; overflow: auto;
+  background: #fff; color: #1f1f1f;
+  border: 1px solid #b3b3b3; border-radius: 2px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .12);
+}
+.xlsx-scroll:focus { outline: none; }
+.xlsx-table {
+  border-collapse: separate; border-spacing: 0; table-layout: fixed;
+  font-family: Calibri, "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  font-size: 14px; line-height: 19px; background: #fff; color: #1f1f1f;
+  user-select: none;
+}
+.xlsx-table th, .xlsx-table td { box-sizing: border-box; padding: 0 6px; height: 21px; vertical-align: middle; }
+.xlsx-corner, .xlsx-colhead, .xlsx-rownum {
+  background: #f2f3f4; color: #5f6368; font-weight: 400; font-size: 12px; text-align: center;
+  border-right: 1px solid #c9c9c9; border-bottom: 1px solid #c9c9c9; user-select: none;
+}
+.xlsx-corner { position: sticky; top: 0; left: 0; z-index: 7; }
+.xlsx-colhead { position: sticky; top: 0; z-index: 4; height: 22px; }
+.xlsx-rownum { position: sticky; left: 0; z-index: 3; }
 .xlsx-td {
-  border: 1px solid var(--border); padding: 3px 6px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 520px;
+  border-right: 1px solid #d4d4d4; border-bottom: 1px solid #d4d4d4;
+  background: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 520px;
 }
 .xlsx-td.align-r { text-align: right; }
 .xlsx-td.align-c { text-align: center; }
+.xlsx-sheet-tabs {
+  flex-shrink: 0; display: flex; gap: 2px; overflow-x: auto;
+  padding: 4px 6px 0; background: #eef0f1; border: 1px solid #b3b3b3; border-top: none;
+}
+.xlsx-sheet-tab {
+  flex-shrink: 0; padding: 3px 14px; border: 1px solid transparent; border-radius: 3px 3px 0 0;
+  background: transparent; color: #444; font-size: 12.5px; cursor: pointer; white-space: nowrap;
+}
+.xlsx-sheet-tab:hover { background: #e0e3e4; }
+.xlsx-sheet-tab.active {
+  background: #fff; border-color: #b3b3b3; border-bottom-color: #fff;
+  color: #1f7a3f; font-weight: 600;
+}
+/* 被截断单元格的悬停全文浮层：白底卡片（跟表格一致），可移入选中复制 */
+.xlsx-cell-tip {
+  position: fixed; z-index: 1000;
+  max-width: min(420px, calc(100vw - 16px));
+  max-height: min(50vh, 360px); overflow: auto;
+  padding: 8px 10px;
+  background: #fff; color: #1f1f1f;
+  border: 1px solid #c2c2c2; border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .18), 0 2px 6px rgba(0, 0, 0, .08);
+  font-family: Calibri, "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  font-size: 13px; line-height: 1.5;
+  white-space: pre-wrap; word-break: break-word;
+  user-select: text; cursor: text;
+  animation: tip-in .12s ease-out;
+}
 
 /* Word 目录跳转定位：标题上方留一点间距 */
 .office-docx section.docx [id^="docx-h-"] { scroll-margin-top: 12px; }
