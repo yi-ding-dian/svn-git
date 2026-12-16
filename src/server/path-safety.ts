@@ -32,6 +32,14 @@ export function  inRepoRoot(root: string, abs: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+/** 词法边界校验（不解析 symlink）：只看路径字面是否在仓库根内。
+ *  用于只读媒体预览：允许仓库内的符号链接指向外部真实文件（如 ~/Music 里
+ *  指向 /usr/share/music 的系统音乐链接）；`../` 与绝对路径越界仍会被拦。 */
+export function  inRepoRootLexical(root: string, abs: string): boolean {
+  const rel = path.relative(path.resolve(root), path.resolve(abs));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
 /** 仓库相对路径 → 绝对路径并做 realpath 边界校验；越界返回 null。
  *  **新端点一律走这里**：裸 `startsWith(repoRoot)` 是词法比较，仓库内 symlink 指向仓库外时会被骗过。 */
 export function  resolveRepoPath(repo: RepoInfo, rel: string): string | null {

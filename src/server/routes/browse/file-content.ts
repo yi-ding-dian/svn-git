@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { detectTextEncoding } from '../../../shared/text.js';
-import { isBinaryFile, inRepoRoot } from '../../path-safety.js';
+import { isBinaryFile, inRepoRoot, inRepoRootLexical } from '../../path-safety.js';
 import { sendJson, type Ctx } from '../../http/response.js';
 import { readTextFileChecked, MAX_READ_BYTES, TOO_LARGE_PLACEHOLDER } from '../../text-file.js';
 import { vcsOf } from '../../repo-context.js';
@@ -329,7 +329,9 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     }
     const root = path.resolve(repo.root);
     const abs = path.resolve(root, rel);
-    if (!inRepoRoot(repo.root, abs)) {
+    // 词法边界：仓库内的符号链接（如 ~/Music/bensound-sunny.mp3 → /usr/share/music/…）
+    // 是合法可播放文件，不能按 realpath 当成越界拒掉（用户实报 + 截图「无法播放」）
+    if (!inRepoRootLexical(root, abs)) {
       sendJson(res, 400, { error: MSG_PATH_OUT_OF_BOUNDS() });
       return true;
     }
