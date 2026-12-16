@@ -38,6 +38,8 @@ interface Props {
   labels?: DiffLabels;
   /** 全屏查看/编辑整个工作区文件（与文件预览的全屏完全相同；历史只读时不提供） */
   onFullscreen?: (path: string) => void;
+  /** 切换到相邻的变更文件（工作区对比：上一个/下一个有变更的文件） */
+  onNavigate?: (path: string) => void;
 }
 
 export function DiffView(props: Props) {
@@ -53,6 +55,40 @@ export function DiffView(props: Props) {
   const blocksRef = useRef<DiffBlock[]>([]);
   const curBlockRef = useRef(0);
   curBlockRef.current = curBlock;
+  // 上一个/下一个有变更的文件：工作区对比模式下，从项目变更列表取同批文本文件
+  const [siblingPaths, setSiblingPaths] = useState<string[]>([]);
+  const canNavFiles = !props.embedded && !props.readOnly && Boolean(props.onNavigate);
+  useEffect(() => {
+    if (!canNavFiles || !props.active) return;
+    let cancelled = false;
+    void get
+      .status()
+      .then((r) => {
+        if (cancelled) return;
+        const paths = [
+          ...new Set(
+            r.items
+              .filter((it) => !it.isDir && it.code !== '!' && it.code !== '?' && !isBinaryFile(it.path))
+              .map((it) => it.path),
+          ),
+        ].sort();
+        setSiblingPaths(paths);
+      })
+      .catch(() => {
+        /* 状态获取失败：不显示文件导航 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canNavFiles, props.active, props.tick, props.target?.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  const curPath = props.target?.path ?? '';
+  const curIdx = siblingPaths.indexOf(curPath);
+  const prevPath = curIdx > 0 ? siblingPaths[curIdx - 1] : undefined;
+  const nextPath = curIdx >= 0 && curIdx < siblingPaths.length - 1 ? siblingPaths[curIdx + 1] : undefined;
+  const goPrevFile = prevPath && props.onNavigate ? () => props.onNavigate!(prevPath) : undefined;
+  const goNextFile = nextPath && props.onNavigate ? () => props.onNavigate!(nextPath) : undefined;
+  const fileNavRef = useRef<{ prev?: () => void; next?: () => void }>({});
+  fileNavRef.current = { prev: goPrevFile, next: goNextFile };
   // 行右键菜单（左右栏文本复制）；selRef：右键 mousedown 时快照选区——
   // 浏览器右键按下会清空文本选区（contextmenu 时 getSelection 已空），mousedown 捕获仍在
   const [lineCtx, setLineCtx] = useState<{ x: number; y: number; items: CtxMenuItem[] } | null>(null);
@@ -334,6 +370,15 @@ export function DiffView(props: Props) {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      // Alt+←/→：切换到上一个/下一个有变更的文件
+      if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        const fn = e.key === 'ArrowLeft' ? fileNavRef.current.prev : fileNavRef.current.next;
+        if (fn) {
+          e.preventDefault();
+          fn();
+          return;
+        }
+      }
       // 嵌入弹窗时 ←/Esc 归弹窗管（Esc 关窗），这里只保留差异块导航
       if (!props.embedded && (e.key === 'ArrowLeft' || e.key === 'Escape')) {
         e.preventDefault();
@@ -413,6 +458,18 @@ export function DiffView(props: Props) {
           showAll={showAll}
           syncMode={syncMode}
           setSyncMode={setSyncMode}
+          fileNav={
+            curIdx >= 0 && siblingPaths.length > 1 && props.onNavigate
+              ? {
+                  index: curIdx,
+                  total: siblingPaths.length,
+                  hasPrev: Boolean(goPrevFile),
+                  hasNext: Boolean(goNextFile),
+                  onPrev: () => goPrevFile?.(),
+                  onNext: () => goNextFile?.(),
+                }
+              : undefined
+          }
           onBack={props.onBack}
         />
       )}

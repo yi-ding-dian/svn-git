@@ -125,6 +125,10 @@ export const hist = {
 
   // ---- 差异视图工具栏（差异块导航 / 同步滚动）----
   'hist.blockCounter': 'Change {i}/{n}',
+  'hist.prevFile': '‹ Previous file',
+  'hist.nextFile': 'Next file ›',
+  'hist.prevFileTitle': 'Previous changed file (Alt+←)',
+  'hist.nextFileTitle': 'Next changed file (Alt+→)',
   'hist.prevBlock': 'Previous ↑',
   'hist.nextBlock': 'Next ↓',
   'hist.syncScroll': '↔ Sync Scroll',

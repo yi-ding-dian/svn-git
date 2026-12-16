@@ -53,6 +53,8 @@ export function DiffTopBar(props: {
   showAll: boolean;
   syncMode: boolean;
   setSyncMode: React.Dispatch<React.SetStateAction<boolean>>;
+  /** 变更文件导航（上一个/下一个有变更的文件） */
+  fileNav?: { index: number; total: number; hasPrev: boolean; hasNext: boolean; onPrev: () => void; onNext: () => void };
   onBack: () => void;
 }) {
   const { target, title, sideMode, blocks, curBlock, goPrevBlock, goNextBlock, showAll, syncMode, setSyncMode, onBack } = props;
@@ -83,6 +85,17 @@ export function DiffTopBar(props: {
               </button>
             </Tooltip>
           )}
+        </>
+      )}
+      {props.fileNav && props.fileNav.total > 1 && (
+        <>
+          <span className="dim small nowrap">{props.fileNav.index + 1} / {props.fileNav.total}</span>
+          <button className="mini" disabled={!props.fileNav.hasPrev} onClick={props.fileNav.onPrev} title={t('hist.prevFileTitle')}>
+            {t('hist.prevFile')}
+          </button>
+          <button className="mini" disabled={!props.fileNav.hasNext} onClick={props.fileNav.onNext} title={t('hist.nextFileTitle')}>
+            {t('hist.nextFile')}
+          </button>
         </>
       )}
       {/* ← 键返回 */}

@@ -170,6 +170,13 @@ export function App() {
     [view, showToast]
   );
 
+  /** 对比视图内切换相邻变更文件：只换对比目标，不改变返回来源 */
+  const navigateDiff = useCallback((path: string) => {
+    setDiffTarget({ path });
+    setLogPath(path);
+    setLogIsDir(false);
+  }, []);
+
   const showLog = useCallback((path?: string, isDir = false) => {
     setLogPath(path);
     setLogIsDir(isDir);
@@ -528,6 +535,7 @@ export function App() {
                       ts: Date.now(),
                     });
                   }}
+                  onNavigate={navigateDiff}
                   onBack={() => {
                     setView(diffFrom);
                     // 从「提交修改的文件」弹窗双击进入差异：返回时恢复该弹窗

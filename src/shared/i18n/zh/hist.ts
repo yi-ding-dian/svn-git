@@ -125,6 +125,10 @@ export const hist = {
 
   // ---- 差异视图工具栏（差异块导航 / 同步滚动）----
   'hist.blockCounter': '差异点 {i}/{n}',
+  'hist.prevFile': '‹ 上一个文件',
+  'hist.nextFile': '下一个文件 ›',
+  'hist.prevFileTitle': '上一个有变更的文件（Alt+←）',
+  'hist.nextFileTitle': '下一个有变更的文件（Alt+→）',
   'hist.prevBlock': '上一个 ↑',
   'hist.nextBlock': '下一个 ↓',
   'hist.syncScroll': '↔ 同步滚动',
