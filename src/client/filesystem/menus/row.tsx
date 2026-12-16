@@ -2,16 +2,15 @@
 import type React from 'react';
 import { t } from '../../../shared/i18n/index.js';
 import { get, post } from '../../shared/api.js';
-import { absPath } from '../../shared/utils.js';
-import { cmdOfRepo } from '../../shared/cmd-preview.js';
-import { IconDownload, IconUpload, IconHistory, IconCopy, IconPlus, IconRevert, IconClean, IconTrash, IconDiff, IconFile, IconInfo, IconIgnore, IconEyeClosed, IconExternal, IconLock, IconUnlock, IconLater } from '../../ui/icons.js';
+import { absPath, isRunnableExecutable } from '../../shared/utils.js';
+import { cmdOfRepo } from '../../shared/cmd-preview.js';import { IconDownload, IconUpload, IconHistory, IconCopy, IconPlus, IconRevert, IconClean, IconTrash, IconDiff, IconFile, IconInfo, IconIgnore, IconEyeClosed, IconExternal, IconLock, IconUnlock, IconLater } from '../../ui/icons.js';
 import type { CtxMenuItem } from '../../ui/context-menu.js';
 import { AppIcon } from '../../ui/ui.js';
 import { addSession, loadListPos } from '../../shared/file-sessions.js';
 import { flyToSessionPill, findRowEl } from '../../animations/index.js';
 import { removableFromRepo, renameableCode, renameItem, revertName } from '../utils.js';
 import { copyText } from '../../shared/clipboard.js';
-import { archiveItems, clipItems, isRunnableScript, pasteItem, remoteTerminalItem, runScriptItem, scriptRunCommand, sshTerminalItem, type MenuServices } from './shared.js';
+import { archiveItems, clipItems, isRunnableScript, pasteItem, remoteTerminalItem, runExecutableItem, runScriptItem, scriptRunCommand, sshTerminalItem, type MenuServices } from './shared.js';
 
 /** 单选行右键菜单（ev 传入以便"查看历史"使用点击坐标提示无记录） */
 export function buildRowItems(row: { isDir: boolean; code: string; rel: string; name: string; treeConflicted?: boolean; codes?: string[] }, ev: React.MouseEvent, s: MenuServices): CtxMenuItem[] {
@@ -295,6 +294,8 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
     // 终端运行只对脚本文件（.bat/.cmd/.sh）显示，与「打开方式」同组。
     // 远程访客看不到服务器桌面终端，服务端也拒绝（localOnly）
     if (!s.remote && isRunnableScript(row.name)) items.push(runScriptItem(row, s));
+    // 可运行程序（AppImage / exe / msi / bat / cmd）：直接运行（等效双击；远程同样不可用）
+    if (!s.remote && isRunnableExecutable(row.name)) items.push(runExecutableItem(row, s));
     const ext = row.name.split('.').pop()!.toLowerCase();
     // 先 push 占位项，程序列表异步取回后按 owIdx 回填它的 submenu。
     // 不能省这一步：组件端要校验 items[owIdx].label === '打开方式…' 才回填，没有占位项就整个静默丢弃

@@ -159,6 +159,17 @@ try {
     check('run-script 非脚本类型 500 + ok:false', bad.code === 500 && bad.body.ok === false, `got=${bad.code} ${JSON.stringify(bad.body)}`);
   }
 
+  // ---------- 2.2 /api/run-executable 守卫（直接运行 AppImage） ----------
+  {
+    // 同样只钉拒绝侧三条守卫：越界 / 不存在 / 非 .AppImage。
+    const esc = await post('/api/run-executable', { path: '../escape.AppImage' });
+    check('run-executable 越界 400', esc.code === 400, `got=${esc.code}`);
+    const nf = await post('/api/run-executable', { path: 'no-such.AppImage' });
+    check('run-executable 不存在 404', nf.code === 404, `got=${nf.code}`);
+    const bad = await post('/api/run-executable', { path: 'readme.md' });
+    check('run-executable 非 AppImage 类型 500 + ok:false', bad.code === 500 && bad.body.ok === false, `got=${bad.code} ${JSON.stringify(bad.body)}`);
+  }
+
   // ---------- 3. CSRF 与 Origin 放行 ----------
   {
     const evil = await post('/api/shutdown', {}, { Origin: 'http://evil.com' });

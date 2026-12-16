@@ -61,7 +61,7 @@ import { GridSizePopover, type GridSize } from './views/grid-size-popover.js';
 /** 重命名菜单项：不在版本库（?/I）→ 磁盘改名（无命令预览）；版本化 → svn/git move（占位预览，新名弹窗输入） */
 import { IgnoreModal } from './ignore-modal.js';
 import { FavDirsModal } from './fav-dirs.js';
-import { isArchiveFile, isBinaryFile, isImageFile, isKnownTextFile, isImeComposing, mediaKindOf, officeKindOf } from '../shared/utils.js';
+import { isRunnableExecutable, isArchiveFile, isBinaryFile, isImageFile, isKnownTextFile, isImeComposing, mediaKindOf, officeKindOf } from '../shared/utils.js';
 import { formatFileSize } from '../shared/format-size.js';
 import { ModalShell } from '../ui/modal-shell.js';
 import { FormRow } from '../ui/ui.js';
@@ -893,6 +893,16 @@ export function FsView(props: Props) {
     async (name: string, code: string, rel: string) => {
       keepPreviewRef.current = false; // 用户主动打开别的文件：恢复期的保护结束
       setTip(null); // 双击打开时关闭悬浮卡片（视图切换后不会再触发 mouseleave,需主动清）
+      // 可运行程序（AppImage / exe / msi / bat / cmd）：像原生文件管理器一样双击直接运行（远程访客不能启动本机程序，退回下面的提示）
+      if (!props.remote && isRunnableExecutable(rel)) {
+        void post
+          .runExecutable(rel)
+          // 已运行: {name}
+          .then((x) => props.onToast(x.message ?? t('fs.menu.ranExecutable', { name }), !x.ok))
+          // 运行失败: {msg}
+          .catch((er: Error) => props.onToast(t('fs.menu.runFailed', { msg: er.message }), true));
+        return;
+      }
       // 图片文件：双击直接看图（不读文本/diff,避免二进制乱码与"不支持文本对比"提示）
       if (isImageFile(rel)) {
         setPreview({ name, rel, img: true });

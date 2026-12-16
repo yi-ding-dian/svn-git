@@ -359,6 +359,28 @@ export const linux: Platform = {
     return launchDetached([term.bin, ...term.argv], t('plat.ranScript', { rel }));
   },
 
+  async runExecutable(abs, rel) {
+    // 仅 .AppImage 有「双击直接运行」入口（Windows 专属可执行文件给跨平台提示，其余仍走「打开方式」）。
+    // 与原生文件管理器一致：没有执行位也能跑——按 chmod +x 语义补上（已可读的位对应加执行位）
+    const ext = path.extname(abs).toLowerCase();
+    if (ext !== '.appimage') {
+      if (['.exe', '.msi', '.bat', '.cmd'].includes(ext)) return { ok: false, message: t('plat.windowsOnlyExecutable') };
+      return { ok: false, message: t('plat.notAppImage') };
+    }
+    try {
+      const st = fs.statSync(abs);
+      if ((st.mode & 0o111) === 0) {
+        const perm = st.mode & 0o777;
+        fs.chmodSync(abs, perm | ((perm & 0o444) >> 2));
+      }
+    } catch (e) {
+      // 无法添加执行权限: {msg}
+      return { ok: false, message: t('plat.chmodFail', { msg: (e as Error).message }) };
+    }
+    // 直接启动 GUI 程序（不经终端窗口）；工作目录设为文件所在目录，与文件管理器双击一致
+    return launchDetached([abs], t('plat.ranExecutable', { rel }), { cwd: path.dirname(abs) });
+  },
+
   resolveAppIcon(key) {
     return findLinuxIcon(key);
   },

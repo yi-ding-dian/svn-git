@@ -158,6 +158,12 @@ export function isBinaryFile(path: string): boolean {
   return BINARY_EXTS.has(ext);
 }
 
+/** 是否为可直接运行的可执行文件（Linux: .AppImage；Windows: .exe/.msi/.bat/.cmd；双击/右键直接启动，不是打开预览） */
+export function isRunnableExecutable(path: string): boolean {
+  const n = path.toLowerCase();
+  return ['.appimage', '.exe', '.msi', '.bat', '.cmd'].some((ext) => n.endsWith(ext));
+}
+
 /** 是否为可直接显示的图片（双击进图片预览 / 视图里显示缩略图）。
  *  支持集单一事实源在 src/shared/types.ts 的 IMAGE_EXTS。
  *  注：不能写成 `/.(png|…)$/`——首个点不转义会误判 `apng`、`xsvg` 之类（旧代码的既有小 bug）。 */

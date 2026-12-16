@@ -473,6 +473,8 @@ export const postFilesystem = {
     api<{ ok: boolean; message?: string; error?: string }>('/api/open-in-browser', json({ path })),
   /** 在系统外部终端窗口里运行脚本（.bat/.cmd/.sh，右键「终端运行」） */
   runScript: (path: string) => api<{ ok: boolean; message: string }>('/api/run-script', json({ path })),
+  /** 直接运行可执行文件（Linux：.AppImage；双击/右键「运行」，缺执行位自动补上） */
+  runExecutable: (path: string) => api<{ ok: boolean; message: string }>('/api/run-executable', json({ path })),
   /** 拖入上传：冲突预检（只传相对路径列表，不传文件内容；先探路再决定怎么传） */
   uploadCheck: (dir: string, paths: string[]) => api<{ conflicts: string[] }>('/api/upload-check', json({ dir, paths })),
   /** 打包版拖入快路径：源已在磁盘上（Electron 拿到绝对路径），让后端 fs.cp 直接复制。

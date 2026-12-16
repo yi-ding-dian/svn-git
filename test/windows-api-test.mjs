@@ -123,6 +123,21 @@ await record('apps-for ts', 'GET', '/api/apps-for?ext=ts');
 await record('apps-for pdf', 'GET', '/api/apps-for?ext=pdf');
 await record('icon notepad.exe', 'GET', '/api/icon?k=' + enc('C:\\WINDOWS\\system32\\notepad.exe'));
 
+// ---------- /api/run-executable 拒绝侧（不真启动程序）：越界 / 不存在 / 非可执行类型 ----------
+{
+  const cases = [
+    ['run-executable 越界', { path: '../escape.exe' }, 400],
+    ['run-executable 不存在', { path: 'no-such.exe' }, 404],
+    ['run-executable 非可执行类型', { path: 'a.txt' }, 500],
+  ];
+  for (const [name, body, want] of cases) {
+    const r = await req('POST', '/api/run-executable', body);
+    const ok = r.status === want && r.problems.length === 0;
+    results.push({ name, ok, status: r.status, problems: r.problems });
+    if (!ok) console.log(`  ⬇ ${name} status=${r.status} want=${want} problems=${JSON.stringify(r.problems)}`);
+  }
+}
+
 // ---------- 写入（仅在临时仓库上） ----------
 await record('add new.txt', 'POST', '/api/add', { paths: ['new.txt'] });
 await record('ignore new.txt', 'POST', '/api/ignore', { path: 'new.txt', pattern: '*.test' });

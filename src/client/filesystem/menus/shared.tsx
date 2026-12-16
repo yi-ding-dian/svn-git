@@ -3,7 +3,7 @@ import type React from 'react';
 import { t } from '../../../shared/i18n/index.js';
 import { post } from '../../shared/api.js';
 import { absPath } from '../../shared/utils.js';
-import { IconCopy, IconCut, IconPaste, IconTerminal, IconErr, IconArchive } from '../../ui/icons.js';
+import { IconCopy, IconCut, IconPaste, IconTerminal, IconErr, IconArchive, IconExternal } from '../../ui/icons.js';
 import type { CtxMenuItem } from '../../ui/context-menu.js';
 import type { Clip, ClipItem } from '../use-file-transfer.js';
 import type { Mode } from '../utils.js';
@@ -160,6 +160,26 @@ export function runScriptItem(row: { rel: string; name: string }, s: MenuService
         .runScript(row.rel)
         // 已在系统终端中运行: {name}
         .then((x) => s.onToast(x.message ?? t('fs.menu.ranScript', { name: row.name }), !x.ok))
+        // 运行失败: {msg}
+        .catch((er: Error) => s.onToast(t('fs.menu.runFailed', { msg: er.message }), true));
+    },
+  };
+}
+
+/** 「运行」菜单项：直接启动可执行文件（AppImage / exe / msi / bat / cmd；Linux 缺执行位由服务端自动补上）。
+ *  与「终端运行」同属系统集成动作，调用方把它排在同一分组里 */
+export function runExecutableItem(row: { rel: string; name: string }, s: MenuServices): CtxMenuItem {
+  return {
+    icon: <IconExternal />,
+    // 运行
+    label: t('fs.act.runProgram'),
+    // 直接运行此程序（Linux 上缺少执行权限时自动补上）
+    title: t('fs.menu.runProgramTitle'),
+    action: () => {
+      void post
+        .runExecutable(row.rel)
+        // 已运行: {name}
+        .then((x) => s.onToast(x.message ?? t('fs.menu.ranExecutable', { name: row.name }), !x.ok))
         // 运行失败: {msg}
         .catch((er: Error) => s.onToast(t('fs.menu.runFailed', { msg: er.message }), true));
     },

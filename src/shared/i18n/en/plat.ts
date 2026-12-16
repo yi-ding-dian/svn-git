@@ -19,6 +19,14 @@ export const plat = {
   'plat.notScript': 'Unsupported file type (only .bat / .cmd / .sh)',
   'plat.winOnlyScript': 'Only .sh scripts can run on Linux (.bat / .cmd are Windows-only)',
 
+  // ---- Run an executable directly (Linux: AppImage) ----
+  'plat.ranExecutable': 'Launched: {rel}',
+  'plat.notAppImage': 'Unsupported file type (only .AppImage)',
+  'plat.notWinExecutable': 'Unsupported file type (only .exe / .msi / .bat / .cmd)',
+  'plat.windowsOnlyExecutable': 'Only Windows can run .exe / .msi / .bat / .cmd files',
+  'plat.appImageLinuxOnly': 'Running .AppImage is only supported on Linux',
+  'plat.chmodFail': 'Failed to add executable permission: {msg}',
+
   // ---- System application menu integration (Linux: .desktop + hicolor icon) ----
   /** Value of the .desktop Name= field (app name shown in the system menu) */
   'plat.desktopName': 'svn-git Version Control',

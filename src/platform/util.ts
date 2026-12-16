@@ -36,9 +36,9 @@ export function parseAppCommand(exec: string, abs: string): string[] {
  *  opts.detach：默认 true；**经 `powershell -Command` 中转的调用必须传 false** —— 实测（Win11 + PS 5.1）
  *  detached（DETACHED_PROCESS）下 powershell 连 -Command 都不执行就静默 exit 0：spawn 事件照常触发，
  *  调用方拿到的是假成功，外部看不到任何报错。中转 powershell 秒退，本就不需要 detached 保活。 */
-export function launchDetached(cmd: string[], okMsg: string, opts?: { windowsHide?: boolean; detach?: boolean }): Promise<LaunchResult> {
+export function launchDetached(cmd: string[], okMsg: string, opts?: { windowsHide?: boolean; detach?: boolean; cwd?: string }): Promise<LaunchResult> {
   return new Promise((resolve) => {
-    const child = spawn(cmd[0]!, cmd.slice(1), { detached: opts?.detach !== false, stdio: 'ignore', windowsHide: opts?.windowsHide === true });
+    const child = spawn(cmd[0]!, cmd.slice(1), { detached: opts?.detach !== false, stdio: 'ignore', windowsHide: opts?.windowsHide === true, cwd: opts?.cwd });
     // 启动失败: {msg}
     child.once('error', (e) => resolve({ ok: false, message: t('plat.launchFail', { msg: e.message }) }));
     child.once('spawn', () => {

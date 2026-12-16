@@ -665,6 +665,26 @@ export const win32: Platform = {
     return winStartProcess('cmd.exe', ['/k', `"${abs}"`], dir, okMsg);
   },
 
+  async runExecutable(abs, rel) {
+    const ext = path.extname(abs).toLowerCase();
+    // .AppImage 是 Linux 专属格式，Windows 上无法直接运行；其余非可执行类型给通用不支持提示
+    if (ext === '.appimage') return { ok: false, message: t('plat.appImageLinuxOnly') };
+    if (!['.exe', '.msi', '.bat', '.cmd'].includes(ext)) return { ok: false, message: t('plat.notWinExecutable') };
+    const dir = path.dirname(abs);
+    // 已运行: {rel}
+    const okMsg = t('plat.ranExecutable', { rel });
+    if (ext === '.bat' || ext === '.cmd') {
+      // 双击语义：新控制台窗口跑，跑完关闭（与右键「终端运行」cmd /k 保留窗口并存）
+      return winStartProcess('cmd.exe', ['/c', `"${abs}"`], dir, okMsg);
+    }
+    if (ext === '.msi') {
+      // 安装包双击 = Windows Installer 安装（系统按需弹 UAC）
+      return winStartProcess('msiexec.exe', ['/i', abs], dir, okMsg);
+    }
+    // .exe：Start-Process（ShellExecute）等价资源管理器双击（UAC、工作目录、快捷方式规则一致）
+    return winStartProcess(abs, [], dir, okMsg);
+  },
+
   resolveAppIcon(key) {
     const exe = key.replace(/"/g, '');
     if (/\.(exe|ico)$/i.test(exe) && /^[a-zA-Z]:[\\/]/.test(exe)) {

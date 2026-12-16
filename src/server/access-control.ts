@@ -30,6 +30,7 @@ const LOCAL_ONLY_PATHS = new Set([
   '/api/pick-dir',
   '/api/env-install/stream',
   '/api/run-script',
+  '/api/run-executable',
   '/api/app-menu',
   // 应用自身升级：触发网络下载/安装等于控制本机，远程一律拒绝
   '/api/app-update/check',

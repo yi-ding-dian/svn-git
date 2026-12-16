@@ -24,6 +24,14 @@ export const plat = {
   'plat.notScript': '不支持的文件类型（仅 .bat / .cmd / .sh）',
   'plat.winOnlyScript': '仅 .sh 脚本可在 Linux 上运行（.bat / .cmd 是 Windows 专属）',
 
+  // ---- 直接运行可执行文件（Linux：AppImage）----
+  'plat.ranExecutable': '已运行: {rel}',
+  'plat.notAppImage': '不支持的文件类型（仅 .AppImage）',
+  'plat.notWinExecutable': '不支持的文件类型（仅 .exe / .msi / .bat / .cmd）',
+  'plat.windowsOnlyExecutable': '仅 Windows 可运行 .exe / .msi / .bat / .cmd 文件',
+  'plat.appImageLinuxOnly': '仅 Linux 支持运行 .AppImage',
+  'plat.chmodFail': '无法添加执行权限: {msg}',
+
   // ---- 系统应用菜单集成（Linux：生成 .desktop + hicolor 图标）----
   /** .desktop 的 Name= 值（系统菜单里显示的应用名，与 main.title 一致） */
   'plat.desktopName': 'svn-git文件版本管理',
