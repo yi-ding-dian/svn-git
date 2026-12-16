@@ -1719,9 +1719,10 @@ export function FsView(props: Props) {
               else setPendingLocate({ rel, at });
             }}
           />
-          {/* ⌨ 键盘操作说明：常驻一行太长（会换行挤占一行），收进悬浮提示 */}
+          {/* ⌨ 键盘操作说明：常驻一行太长（会换行挤占一行），收进悬浮提示。
+              不要加原生 title：会和自定义 Tooltip 同时出现叠在一起挡住文案（aria-label 够无障碍用） */}
           <Tooltip content={t('fs.toolbar.keysTip')}>
-            <button className="mini" aria-label={t('fs.toolbar.keys')} title={t('fs.toolbar.keys')}>
+            <button className="mini" aria-label={t('fs.toolbar.keys')}>
               ⌨
             </button>
           </Tooltip>
