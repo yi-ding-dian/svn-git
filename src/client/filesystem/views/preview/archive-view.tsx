@@ -11,6 +11,7 @@ import { OfficeBytesView } from './office/office-view.js';
 import { IconResizeHorizontal } from '../../../ui/icons.js';
 import { ResizeCursor, useResizeCursor } from '../../../ui/use-resize-cursor.js';
 import { ArchiveTreeView, buildTree, toggleCollapsed, type ArchiveEntry, type TreeNode } from './archive-tree.js';
+import { AudioPlayer } from './audio-player.js';
 
 type PreviewState =
   | { kind: 'loading'; path: string }
@@ -242,7 +243,10 @@ export function ArchiveView(props: { rel: string; name: string; onError: (msg: s
           <video className="media-video archive-media" controls playsInline preload="metadata" src={preview.url} />
         )}
         {preview?.kind === 'audio' && (
-          <audio className="media-audio archive-media" controls preload="metadata" src={preview.url} />
+          <AudioPlayer
+            src={preview.url}
+            onError={() => onError(t('fs.pv.mediaFailed', { name: preview.path.split('/').pop() ?? preview.path }))}
+          />
         )}
         {preview?.kind === 'office' && (
           <div className="archive-office diff">

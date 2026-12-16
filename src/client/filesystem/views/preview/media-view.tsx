@@ -1,6 +1,7 @@
-/** 音视频预览：原生 <video>/<audio> 播放（流式走 /api/media，支持 Range 拖动进度/分段加载）。 */
+/** 音视频预览：视频用原生 <video>；音频用自定义播放器 AudioPlayer（流式走 /api/media，支持 Range）。 */
 import React from 'react';
 import { t } from '../../../../shared/i18n/index.js';
+import { AudioPlayer } from './audio-player.js';
 
 export function MediaView(props: {
   kind: 'audio' | 'video';
@@ -21,13 +22,7 @@ export function MediaView(props: {
           onError={() => props.onError(t('fs.pv.mediaFailed', { name: props.name }))}
         />
       ) : (
-        <audio
-          className="media-audio"
-          controls
-          preload="metadata"
-          src={src}
-          onError={() => props.onError(t('fs.pv.mediaFailed', { name: props.name }))}
-        />
+        <AudioPlayer src={src} onError={() => props.onError(t('fs.pv.mediaFailed', { name: props.name }))} />
       )}
     </div>
   );
