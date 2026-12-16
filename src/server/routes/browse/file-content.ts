@@ -432,8 +432,19 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
       svg: 'image/svg+xml', webp: 'image/webp', bmp: 'image/bmp', ico: 'image/x-icon',
     };
-    res.writeHead(200, { 'Content-Type': IMG_MIME[ext] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
-    res.end(fs.readFileSync(abs));
+    // 有版本参数 v（缩略图 URL 带 size-mtime）→ 长缓存：文件没变时命中浏览器缓存，不反复拉原图；
+    // 无 v（主图/临时取图）保持 no-store，避免文件改动后看到旧图
+    const cacheControl = url.searchParams.has('v') ? 'private, max-age=31536000, immutable' : 'no-store';
+    res.writeHead(200, {
+      'Content-Type': IMG_MIME[ext] ?? 'application/octet-stream',
+      'Content-Length': imgSize,
+      'Cache-Control': cacheControl,
+    });
+    // 流式发送：大图 / 多张缩略图并发时不再 readFileSync 整块同步读阻塞事件循环
+    const stream = fs.createReadStream(abs);
+    res.on('close', () => stream.destroy());
+    stream.on('error', () => res.destroy());
+    stream.pipe(res);
     return true;
   }
 

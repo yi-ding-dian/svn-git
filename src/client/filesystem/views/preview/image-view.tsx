@@ -8,6 +8,7 @@
  *  - 图片加载失败由 onError 顶部提示，这里同步给出占位，不一直转圈 */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../../../shared/i18n/index.js';
+import { MiniIcon } from '../../../ui/icons.js';
 
 export interface ImageNavItem {
   name: string;
@@ -24,9 +25,122 @@ export interface ImageNav {
 
 const MIN_SCALE = 0.05;
 const MAX_SCALE = 16;
+/** GIF 缩略图静态帧尺寸（56px 显示、2x 清晰度） */
+const GIF_THUMB_SIZE = 112;
+/** 小于这个体积的 GIF 缩略图直接播放动画（体积小、解码开销低，给动图直观预览）；大的用静态首帧 */
+const GIF_AUTOPLAY_MAX_BYTES = 1024 * 1024;
+/** 查看器缩略图体积上限：超过则显示类型图标（服务端 /api/file 硬上限 50MB，这里保守取 32MB） */
+const VIEWER_THUMB_MAX_BYTES = 32 * 1024 * 1024;
+/** GIF 缩略图全部显示，但静态首帧解码并发控制在 2 个，避免瞬间内存/CPU 峰值 */
+const GIF_THUMB_CONCURRENCY = 2;
+let gifThumbActive = 0;
+const gifThumbWaiters: (() => void)[] = [];
+async function withGifSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (gifThumbActive >= GIF_THUMB_CONCURRENCY) {
+    await new Promise<void>((resolve) => gifThumbWaiters.push(resolve));
+  }
+  gifThumbActive += 1;
+  try {
+    return await fn();
+  } finally {
+    gifThumbActive -= 1;
+    gifThumbWaiters.shift()?.();
+  }
+}
+/** 会话级 GIF 静态缩略图缓存（切图/重开预览不重复 fetch+解码） */
+const gifThumbCache = new Map<string, string>();
+const GIF_THUMB_CACHE_MAX = 300;
 
 function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
+}
+
+/** 缩略图条里的单张缩略图（全部显示，但都不播放动画）：
+ *  - GIF：取第一帧画成 112px 静态 PNG（主视图/灯箱里才播放动画）；并发受控 + 会话级缓存
+ *  - 其他图片：普通懒加载 <img>（URL 带 v=size-mtime，配合服务端长缓存）
+ *  - 超过体积上限 / 失败：类型图标占位 */
+function Thumb({ item }: { item: ImageNavItem }) {
+  const isGif = item.name.toLowerCase().endsWith('.gif');
+  const autoPlayGif = isGif && item.size > 0 && item.size <= GIF_AUTOPLAY_MAX_BYTES;
+  const staticGif = isGif && !autoPlayGif;
+  const tooBig = item.size <= 0 || item.size > VIEWER_THUMB_MAX_BYTES;
+  const url = `/api/file?path=${encodeURIComponent(item.rel)}&v=${encodeURIComponent(`${item.size}-${item.mtime}`)}`;
+  const cacheKey = `${item.rel}|${item.size}-${item.mtime}`;
+  const [gifData, setGifData] = useState<string | null>(() =>
+    staticGif && !tooBig ? (gifThumbCache.get(cacheKey) ?? null) : null,
+  );
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!staticGif || tooBig) return;
+    const hit = gifThumbCache.get(cacheKey);
+    if (hit) {
+      setGifData(hit);
+      return;
+    }
+    let cancelled = false;
+    void withGifSlot(async () => {
+      if (cancelled) return;
+      let bmp: ImageBitmap | null = null;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(String(res.status));
+        const blob = await res.blob();
+        if (cancelled) return;
+        // createImageBitmap 对动图只解出第一帧（静态），不会像 <img> 那样持续播放动画
+        bmp = await createImageBitmap(blob);
+        if (cancelled) return;
+        const scale = Math.min(GIF_THUMB_SIZE / bmp.width, GIF_THUMB_SIZE / bmp.height);
+        const w = Math.max(1, Math.round(bmp.width * scale));
+        const h = Math.max(1, Math.round(bmp.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('no 2d context');
+        ctx.drawImage(bmp, 0, 0, w, h);
+        const data = canvas.toDataURL('image/png');
+        gifThumbCache.set(cacheKey, data);
+        if (gifThumbCache.size > GIF_THUMB_CACHE_MAX) {
+          const oldest = gifThumbCache.keys().next().value;
+          if (oldest !== undefined) gifThumbCache.delete(oldest);
+        }
+        if (!cancelled) setGifData(data);
+      } catch {
+        if (!cancelled) setFailed(true);
+      } finally {
+        bmp?.close();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [staticGif, tooBig, url, cacheKey]);
+
+  if (tooBig || failed) {
+    return (
+      <span className="img-thumb-fallback">
+        <MiniIcon isDir={false} name={item.name} size={22} />
+      </span>
+    );
+  }
+  if (autoPlayGif) {
+    // 小于 1MB 的 GIF 缩略图直接播放动画：体积小、解码开销低，给动图直观预览
+    return (
+      <img src={url} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} />
+    );
+  }
+  if (isGif) {
+    return gifData ? (
+      <img src={gifData} alt="" draggable={false} />
+    ) : (
+      <span className="img-thumb-fallback">
+        <MiniIcon isDir={false} name={item.name} size={22} />
+      </span>
+    );
+  }
+  return (
+    <img src={url} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} />
+  );
 }
 
 export function ImageView(props: {
@@ -342,13 +456,7 @@ export function ImageView(props: {
               title={it.name}
               onClick={() => nav.onSelect(it)}
             >
-              <img
-                src={`/api/file?path=${encodeURIComponent(it.rel)}&v=${encodeURIComponent(`${it.size}-${it.mtime}`)}`}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                draggable={false}
-              />
+              <Thumb item={it} />
             </button>
           ))}
         </div>

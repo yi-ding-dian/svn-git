@@ -13,7 +13,7 @@ import { isImageFile } from '../../shared/utils.js';
 
 /** 超过这个体积不做缩略图：浏览器要把整图解码后再缩小，列表里几十张大图会明显拖慢；
  *  服务端 /api/file 的硬上限是 50MB，这里取更保守的一档。 */
-const THUMB_MAX_BYTES = 8 * 1024 * 1024;
+export const THUMB_MAX_BYTES = 8 * 1024 * 1024;
 
 export function ThumbIcon(props: {
   rel: string;
