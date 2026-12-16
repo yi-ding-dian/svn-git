@@ -65,7 +65,7 @@ export interface PreviewTarget {
   /** 内容搜索跳入：读**工作区**版本（搜的是工作区内容，打开的必须同一份；否则行号对不上） */
   worktree?: boolean;
   /** 从挂起会话恢复：打开后切到对应模式并定位 */
-  restore?: { mode: 'raw' | 'md' | 'editing'; line?: number; scrollTop?: number };
+  restore?: { mode: 'raw' | 'md' | 'editing'; line?: number; scrollTop?: number; page?: number; scrollLeft?: number };
   /** 打开即全屏浏览（对比视图「全屏」复用文件预览） */
   full?: boolean;
   /** 从对比视图进入：退出全屏时回到对比（由父级处理） */
@@ -418,10 +418,98 @@ export function PreviewPane(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 文本就绪后应用一次
   }, [text, target, draftText]);
 
+  /** 办公文档从会话恢复阅读位置：PDF 按页码、Word/Excel 按滚动位置。
+   *  这些类型的 text 恒为 null（不走上面的文本恢复），要等文档加载/渲染出对应 DOM 后再应用（最多等 15 秒） */
+  useEffect(() => {
+    const r = target.restore;
+    if (!officeKind || !r || restoreDone.current) return;
+    if (r.page == null && r.scrollTop == null && r.scrollLeft == null) return;
+    let cancelled = false;
+    let raf = 0;
+    let lastDocxH = -1;
+    const deadline = Date.now() + 15_000;
+    const tick = (): void => {
+      if (cancelled || restoreDone.current) return;
+      const host = diffRef.current;
+      const wait = (): void => {
+        if (Date.now() < deadline) raf = requestAnimationFrame(tick);
+      };
+      if (!host) {
+        wait();
+        return;
+      }
+      if (officeKind === 'pdf') {
+        // 用页码定位：未渲染的占位页按首页尺寸铺，页面尺寸不一致时按像素恢复会偏
+        if (r.page != null) {
+          const el = host.querySelector<HTMLElement>(`.pdf-page[data-page="${r.page}"]`);
+          if (!el) {
+            wait();
+            return;
+          }
+          restoreDone.current = true;
+          host.scrollTop += el.getBoundingClientRect().top - host.getBoundingClientRect().top - 8;
+          return;
+        }
+        if (!host.querySelector('.pdf-page')) {
+          wait();
+          return;
+        }
+        restoreDone.current = true;
+        host.scrollTop = r.scrollTop ?? 0;
+        return;
+      }
+      if (officeKind === 'docx') {
+        // docx-preview 全部渲染完 + 适应宽度 zoom 生效（onPage 上报）后，再等滚动高度连续两帧稳定
+        if (!host.querySelector('section.docx') || !officePage) {
+          wait();
+          return;
+        }
+        if (lastDocxH !== host.scrollHeight) {
+          lastDocxH = host.scrollHeight;
+          raf = requestAnimationFrame(tick);
+          return;
+        }
+        restoreDone.current = true;
+        host.scrollTop = r.scrollTop ?? 0;
+        return;
+      }
+      // Excel：滚动在表格自己的 .xlsx-scroll 里
+      const sc = host.querySelector<HTMLElement>('.xlsx-scroll');
+      if (!sc || !sc.querySelector('.xlsx-table')) {
+        wait();
+        return;
+      }
+      restoreDone.current = true;
+      sc.scrollTop = r.scrollTop ?? 0;
+      sc.scrollLeft = r.scrollLeft ?? 0;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [officeKind, target, officePage]);
+
+  /** Excel 预览的滚动在表格内部 .xlsx-scroll（不冒泡到外层 .diff）：捕获阶段监听，持续写入会话快照 */
+  useEffect(() => {
+    if (officeKind !== 'xlsx') return;
+    const host = diffRef.current;
+    if (!host) return;
+    const onScroll = (e: Event): void => {
+      const el = e.target;
+      if (!(el instanceof HTMLElement) || !el.classList.contains('xlsx-scroll')) return;
+      patchActiveSession({ scrollTop: el.scrollTop, scrollLeft: el.scrollLeft });
+    };
+    host.addEventListener('scroll', onScroll, true);
+    return () => host.removeEventListener('scroll', onScroll, true);
+  }, [officeKind, target]);
+
   /** 把当前预览状态报到会话模块：切换项目时 capture 成右侧悬浮胶囊（diff 等视图不经过这里） */
   useEffect(() => {
     if (!props.repoRoot || !props.repoType || target.img || target.media || target.archive) return;
     const mode = editing ? 'editing' : mdPreview ? 'md' : 'raw';
+    // 办公文档滚动容器不同：Excel 在表格内部 .xlsx-scroll，PDF/Word 在外层 .diff
+    const xlsxScroller = officeKind === 'xlsx' ? diffRef.current?.querySelector<HTMLElement>('.xlsx-scroll') : null;
     setActiveSession({
       root: props.repoRoot,
       type: props.repoType,
@@ -430,7 +518,10 @@ export function PreviewPane(props: Props) {
       mode,
       dirty: editing ? editDirty : Boolean(draftText && text !== null && draftText !== text),
       line: editing ? cursorLine : jumpLine,
-      scrollTop: diffRef.current?.scrollTop,
+      scrollTop: officeKind === 'xlsx' ? (xlsxScroller?.scrollTop ?? 0) : diffRef.current?.scrollTop,
+      // PDF 记页码（懒渲染下按像素恢复不准）；Excel 额外记横向滚动
+      ...(officeKind === 'pdf' && officePage ? { page: officePage.cur } : null),
+      ...(officeKind === 'xlsx' ? { scrollLeft: xlsxScroller?.scrollLeft ?? 0 } : null),
       ts: Date.now(),
     });
   }, [
@@ -444,6 +535,8 @@ export function PreviewPane(props: Props) {
     text,
     props.repoRoot,
     props.repoType,
+    officeKind,
+    officePage,
   ]);
   // 离开预览（组件卸载）时清掉活动快照，避免切到别处后还挂着旧文件
   useEffect(() => () => setActiveSession(null), []);

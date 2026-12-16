@@ -22,8 +22,12 @@ export interface FileSession {
   dirty?: boolean;
   /** 编辑光标所在行（1-based）；预览态用作跳转行 */
   line?: number;
-  /** 预览容器的滚动位置 */
+  /** 预览容器的滚动位置（文本/Word 为外层 .diff；Excel 为表格内 .xlsx-scroll 的纵向滚动） */
   scrollTop?: number;
+  /** 办公文档阅读位置：PDF 当前页码（1-based）；Word/Excel 用 scrollTop，Excel 另用 scrollLeft */
+  page?: number;
+  /** 办公文档横向滚动位置（Excel 表格内 .xlsx-scroll） */
+  scrollLeft?: number;
   /** 挂起时文件列表所在的目录（相对仓库根）与列表滚动位置：恢复时一起还原 */
   listDir?: string;
   listScroll?: number;
