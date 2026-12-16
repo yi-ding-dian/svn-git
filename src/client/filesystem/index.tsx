@@ -942,6 +942,8 @@ export function FsView(props: Props) {
     rowsRef,
     focusIndex,
     focusRef,
+    selectedRef,
+    rowRel,
     gridRef,
     listRef: listScrollRef,
     ctx,

@@ -25,6 +25,10 @@ export function useFsKeyboard(opts: {
   focusIndex: number;
   /** 焦点下标引用：外部（快捷键、拖拽起手）也在读它 */
   focusRef: React.MutableRefObject<number>;
+  /** 当前选中集合（focusIndex=-1 时快捷键回退到选中项，而不是列表首项） */
+  selectedRef: React.MutableRefObject<Set<string>>;
+  /** 行 → 相对仓库根路径（与选中集合的 rel 对齐） */
+  rowRel: (row: VisibleRow | FsEntry) => string;
   /** 网格容器：browse 模式按列数跳行要量它的宽度 */
   gridRef: React.RefObject<HTMLDivElement | null>;
   /** 当前列表/树滚动容器：PageUp/PageDown 按可视高度算翻页步长 */
@@ -47,7 +51,7 @@ export function useFsKeyboard(opts: {
   /** Delete：移到回收站（多选范围与可删条件由调用方按菜单同一规则过滤） */
   onDelete: (row: VisibleRow | FsEntry) => void;
 }) {
-  const { active, mode, dir, rows, rowsRef, focusIndex, focusRef, gridRef, listRef, ctx, preview, closeCtx, toggleExpand, openFile, setFocusIndex, setDir, clearLocate, onSelectAll, onRename, onDelete } = opts;
+  const { active, mode, dir, rows, rowsRef, focusIndex, focusRef, selectedRef, rowRel, gridRef, listRef, ctx, preview, closeCtx, toggleExpand, openFile, setFocusIndex, setDir, clearLocate, onSelectAll, onRename, onDelete } = opts;
 
   // 只在按键回调里读、不值得进依赖的最新值
   const modeRef = useRef(mode);
@@ -71,7 +75,17 @@ export function useFsKeyboard(opts: {
       if (list.length === 0) return;
       const k = e.key;
       const fi = focusRef.current;
-      const cur = list[fi] ?? list[0]!;
+      // 当前操作对象：有键盘焦点用焦点行；鼠标悬停会把焦点清成 -1（行 onMouseEnter），
+      // 此时回退到「选中项」而不是列表首项——刚点过的那一行才是用户要操作的对象
+      const cur = (() => {
+        if (fi >= 0 && list[fi]) return list[fi]!;
+        const sel = selectedRef.current;
+        if (sel.size > 0) {
+          const hit = list.find((r) => sel.has(rowRel(r)));
+          if (hit) return hit;
+        }
+        return list[0]!;
+      })();
 
       /** 翻页步长：网格 = 列数 × 每屏行数；列表/树 = 每屏行数 */
       const pageSize = (): number => {
