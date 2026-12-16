@@ -931,6 +931,14 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .grid-view.grid-size-l { grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); }
 .grid-view.grid-size-l .grid-icon-wrap { zoom: 1.4; }
 .grid-view.grid-size-l .grid-name { font-size: 15px; }
+/* ---------- 大目录性能：屏外条目跳过布局/绘制 ----------
+ * 文件浏览网格/列表/树是全量 DOM 渲染（未做虚拟滚动）；content-visibility:auto 让视口外
+ * 条目跳过布局与绘制，滚动只处理可见区域。contain-intrinsic-block-size 是屏外占位高度
+ * （取实测卡片/行高；auto 会记住实际渲染过的高度），避免滚动条与框选偏移。 */
+.grid-item { content-visibility: auto; contain-intrinsic-block-size: auto 115px; }
+.grid-view.grid-size-s .grid-item { contain-intrinsic-block-size: auto 104px; }
+.grid-view.grid-size-l .grid-item { contain-intrinsic-block-size: auto 133px; }
+.tree-row { content-visibility: auto; contain-intrinsic-block-size: auto 26px; }
 /* Ctrl+L 路径跳转输入 */
 .path-edit-input {
   width: 100%; font-family: inherit; font-size: 13px; padding: 3px 8px;
