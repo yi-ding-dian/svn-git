@@ -56,7 +56,7 @@ import { useFsArchive } from './use-fs-archive.js';
 /** 重命名菜单项：不在版本库（?/I）→ 磁盘改名（无命令预览）；版本化 → svn/git move（占位预览，新名弹窗输入） */
 import { IgnoreModal } from './ignore-modal.js';
 import { FavDirsModal } from './fav-dirs.js';
-import { isBinaryFile, isImageFile, isKnownTextFile, isImeComposing, officeKindOf } from '../shared/utils.js';
+import { isArchiveFile, isBinaryFile, isImageFile, isKnownTextFile, isImeComposing, mediaKindOf, officeKindOf } from '../shared/utils.js';
 import { formatFileSize } from '../shared/format-size.js';
 import { ModalShell } from '../ui/modal-shell.js';
 import { FormRow } from '../ui/ui.js';
@@ -209,6 +209,8 @@ export function FsView(props: Props) {
         rel: p.rel,
         // 图片必须带 img：原来没传，双击能正常看的图片从胶囊打开会被当文本读（卡死）
         ...(isImageFile(p.rel) ? { img: true } : null),
+        ...(mediaKindOf(p.rel) ? { media: mediaKindOf(p.rel)! } : null),
+        ...(isArchiveFile(p.rel) ? { archive: true } : null),
         ...(p.worktree ? { worktree: true } : null),
         restore: { mode: p.mode, line: p.line, scrollTop: p.scrollTop },
         full: p.full,
@@ -241,6 +243,8 @@ export function FsView(props: Props) {
     name: string;
     rel: string;
     img?: boolean;
+    media?: 'audio' | 'video';
+    archive?: boolean;
     code?: string;
     line?: number;
     worktree?: boolean;
@@ -765,6 +769,17 @@ export function FsView(props: Props) {
       // 图片文件：双击直接看图（不读文本/diff,避免二进制乱码与"不支持文本对比"提示）
       if (isImageFile(rel)) {
         setPreview({ name, rel, img: true });
+        return;
+      }
+      // 音视频文件：原生播放器（流式 /api/media，支持 Range）
+      const media = mediaKindOf(rel);
+      if (media) {
+        setPreview({ name, rel, media });
+        return;
+      }
+      // 压缩包（zip / tar / tar.gz）：只读浏览条目 + 内联预览文本/图片
+      if (isArchiveFile(rel)) {
+        setPreview({ name, rel, archive: true });
         return;
       }
       // 办公文档（PDF / Word .docx / Excel .xlsx）：进专用预览（不走文本读取/diff，预览组件自行取文件）

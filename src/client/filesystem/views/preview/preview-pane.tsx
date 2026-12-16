@@ -24,6 +24,8 @@ import type { TocItem } from '../../../ui/md-toc.js';
 import { officeKindOf, type OfficeFileKind } from '../../../shared/utils.js';
 import { OfficeView } from './office/office-view.js';
 import { ImageView, type ImageNav } from './image-view.js';
+import { MediaView } from './media-view.js';
+import { ArchiveView } from './archive-view.js';
 import { MarkdownPreview } from './markdown-preview.js';
 import { TextLines } from './text-lines.js';
 import { BlameLines } from './blame-lines.js';
@@ -54,6 +56,10 @@ export interface PreviewTarget {
   code?: string;
   /** 图片文件：直接显示原图（不经文本读取/diff） */
   img?: boolean;
+  /** 音视频文件：原生 audio/video 播放（不经文本读取/diff） */
+  media?: 'audio' | 'video';
+  /** 压缩包：只读浏览条目（不经文本读取/diff） */
+  archive?: boolean;
   /** 内容搜索跳入的定位行（1-based）：文本就绪后滚动居中并高亮该行（独立于预览内搜索的高亮） */
   line?: number;
   /** 内容搜索跳入：读**工作区**版本（搜的是工作区内容，打开的必须同一份；否则行号对不上） */
@@ -279,7 +285,7 @@ export function PreviewPane(props: Props) {
 
   /** 顶部说明文案（与旧 openFile 打开时生成的 note 一致；img 目标无说明） */
   // 未版本化文件（原文） / 无差异 — 文件原文
-  const note = target.img
+  const note = target.img || target.media || target.archive
     ? undefined
     : target.worktree
       ? t('fs.pv.worktree') // 内容搜索跳入：显示的是工作区版本（可能含未提交修改），不能说"无差异"
@@ -345,7 +351,7 @@ export function PreviewPane(props: Props) {
     setImgViewer(null);
     setDocxToc([]);
     setOfficePage(null);
-    if (target.img || officeKind) {
+    if (target.img || officeKind || target.media || target.archive) {
       setText(null);
       return;
     }
@@ -403,7 +409,7 @@ export function PreviewPane(props: Props) {
 
   /** 把当前预览状态报到会话模块：切换项目时 capture 成右侧悬浮胶囊（diff 等视图不经过这里） */
   useEffect(() => {
-    if (!props.repoRoot || !props.repoType || target.img) return;
+    if (!props.repoRoot || !props.repoType || target.img || target.media || target.archive) return;
     const mode = editing ? 'editing' : mdPreview ? 'md' : 'raw';
     setActiveSession({
       root: props.repoRoot,
@@ -661,6 +667,10 @@ export function PreviewPane(props: Props) {
   imageNavRef.current = props.imageNav;
   const targetImgRef = useRef(Boolean(target.img));
   targetImgRef.current = Boolean(target.img);
+  const mediaPreviewRef = useRef(Boolean(target.media));
+  mediaPreviewRef.current = Boolean(target.media);
+  const archivePreviewRef = useRef(Boolean(target.archive));
+  archivePreviewRef.current = Boolean(target.archive);
   useEffect(() => {
     if (!props.active) return; // 视图隐藏时键盘不响应（防止穿透到其他视图）
     const onKey = (e: KeyboardEvent) => {
@@ -735,7 +745,7 @@ export function PreviewPane(props: Props) {
         return;
       }
       if (e.key === '/') {
-        if (officeKindRef.current) return;
+        if (officeKindRef.current || mediaPreviewRef.current || archivePreviewRef.current) return;
         e.preventDefault();
         setSearchActive(true);
         setSearchQ('');
@@ -786,7 +796,7 @@ export function PreviewPane(props: Props) {
             </span>
           </Tooltip>
         )}
-        {!officeKind && (searchActive ? (
+        {!officeKind && !target.media && !target.archive && (searchActive ? (
           <span className="row" style={{ gap: 6 }}>
             <input
               autoFocus
@@ -825,7 +835,7 @@ export function PreviewPane(props: Props) {
         {!editing && (
           <>
         {/* 代码大纲（非 md）：函数 / 类 / 方法，点一条滚到对应行 */}
-        {!isMd && !target.img && !officeKind && outlineItems.length > 0 && (
+        {!isMd && !target.img && !target.media && !target.archive && !officeKind && outlineItems.length > 0 && (
           <Tooltip content={t('fs.pv.outlineTitle')}>
             <button
               className={`mini${outlinePop ? ' primary' : ''}`}
@@ -841,7 +851,7 @@ export function PreviewPane(props: Props) {
         )}
         {/* 追溯：只给有版本历史的文件。DIR 项目（无版本控制）以及未版本化（?）/ 忽略（I）
             的文件都没有提交记录，不显示这个入口（而不是显示一个禁用按钮——整目录都是灰按钮） */}
-        {props.repoType !== 'dir' && target.code !== '?' && target.code !== 'I' && !officeKind && (
+        {props.repoType !== 'dir' && target.code !== '?' && target.code !== 'I' && !officeKind && !target.media && !target.archive && (
           <button
             className={`mini ${blameMode ? 'primary' : ''}`}
             onClick={() => void toggleBlame()}
@@ -993,7 +1003,7 @@ export function PreviewPane(props: Props) {
             **只给文本**：图片这类没有"文本编辑"的意义（二进制文档更进不到预览——双击时就被拦下了）。
             改完不回读内容：文件在别的程序手里、什么时候保存我们不知道；用户自己按「刷新」即可。
             **预览态不显示**（用户要求）：目录按钮占这个位置，且看渲染稿时想编辑本就该先切回原文。 */}
-        {!target.img && !mdPreview && !officeKind && (
+        {!target.img && !mdPreview && !officeKind && !target.media && !target.archive && (
           // 选择用哪个程序打开来编辑这个文件；改完回到这里按「刷新」即可看到变更
           <Tooltip content={t('fs.pv.editTitle')}>
             <button
@@ -1283,8 +1293,8 @@ export function PreviewPane(props: Props) {
             : null),
         }}
         // 图片/办公文档没有可复制的文本行，保留浏览器原生右键行为
-        onContextMenu={target.img || officeKind ? undefined : copyMenu.openMenu}
-        onMouseDownCapture={target.img || officeKind ? undefined : copyMenu.captureSelection}
+        onContextMenu={target.img || target.media || target.archive || officeKind ? undefined : copyMenu.openMenu}
+        onMouseDownCapture={target.img || target.media || target.archive || officeKind ? undefined : copyMenu.captureSelection}
       >
         {/* 办公文档预览（PDF / Word / Excel）：纯前端解析渲染，只读 */}
         {officeKind ? (
@@ -1306,6 +1316,10 @@ export function PreviewPane(props: Props) {
             onError={props.onError}
             onToast={props.onToast}
           />
+        ) : target.media ? (
+          <MediaView kind={target.media} rel={target.rel} name={target.name} onError={props.onError} />
+        ) : target.archive ? (
+          <ArchiveView rel={target.rel} name={target.name} onError={props.onError} />
         ) : text === null ? (
           // 文本读取中（旧实现读完才进入预览；抽组件后先挂载面板壳、内容异步加载，失败由 onOpenError 退回列表）
           <div className="loading">

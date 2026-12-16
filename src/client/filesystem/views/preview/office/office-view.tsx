@@ -21,6 +21,20 @@ function fmtSize(n: number): string {
   return `${n} B`;
 }
 
+/** 办公文档渲染（字节已在手）：OfficeView 与压缩包内条目预览共用，不做文件下载与大小校验 */
+export function OfficeBytesView(props: {
+  rel: string;
+  name: string;
+  kind: OfficeFileKind;
+  buf: ArrayBuffer;
+  onDocxOutline?: (items: TocItem[]) => void;
+  onPage?: (info: { cur: number; total: number } | null) => void;
+}) {
+  if (props.kind === 'pdf') return <PdfView buf={props.buf} onPage={props.onPage} />;
+  if (props.kind === 'docx') return <DocxView buf={props.buf} onOutline={props.onDocxOutline} onPage={props.onPage} />;
+  return <XlsxView buf={props.buf} />;
+}
+
 export function OfficeView(props: {
   rel: string;
   name: string;
@@ -84,7 +98,14 @@ export function OfficeView(props: {
       </div>
     );
   }
-  if (props.kind === 'pdf') return <PdfView buf={buf} onPage={props.onPage} />;
-  if (props.kind === 'docx') return <DocxView buf={buf} onOutline={props.onDocxOutline} onPage={props.onPage} />;
-  return <XlsxView buf={buf} />;
+  return (
+    <OfficeBytesView
+      rel={props.rel}
+      name={props.name}
+      kind={props.kind}
+      buf={buf}
+      onDocxOutline={props.onDocxOutline}
+      onPage={props.onPage}
+    />
+  );
 }

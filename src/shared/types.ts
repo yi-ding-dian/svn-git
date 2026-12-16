@@ -42,6 +42,10 @@ export const BINARY_EXTS = new Set([
  *  前端三处共用：双击打开预览 / 列表与网格的缩略图。注意 svg 不在 BINARY_EXTS 里（它是文本） */
 export const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg']);
 
+/** 音视频扩展名（浏览器 <audio>/<video> 原生可解码的常见格式）——前后端共用单一事实源 */
+export const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'opus']);
+export const VIDEO_EXTS = new Set(['mp4', 'm4v', 'webm', 'ogv', 'mov']);
+
 /** 常见**文本**扩展名（已知能当文本预览）——判断"未知扩展名"用：
  *  既不在 BINARY_EXTS、也不在这里的（如自定义的 .tgg、无扩展名文件）→ 读文件头探测是否二进制，
  *  避免把自定义二进制格式当文本读成乱码/卡界面。不在表里不影响功能，只是多一次探测请求。 */

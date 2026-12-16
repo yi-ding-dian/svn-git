@@ -286,6 +286,30 @@ export function readZipEntries(abs: string): ZipEntry[] {
 /** 解压 ZIP 到 destAbs（调用方已做冲突预检）。
  *  `created` 由调用方持有并传入：解压中途失败/取消时它仍能看到已写入的路径（用于清理），
  *  所以不靠返回值收集。 */
+/** 读取单个条目内容到内存（只读预览用；仅普通文件，限制 maxBytes 防 zip 炸弹）。找不到返回 null */
+export function readZipEntry(abs: string, name: string, maxBytes: number): Buffer | null {
+  const e = readZipEntries(abs).find((x) => x.name === name && !x.isDir);
+  if (!e) return null;
+  if (e.flags & 1) throw new Error('encrypted');
+  if (e.method !== 0 && e.method !== 8) throw new Error('unsupported method');
+  if (e.usize > maxBytes) throw Object.assign(new Error('entry too large'), { code: 'ELIMIT' });
+  const fd = fs.openSync(abs, 'r');
+  try {
+    const lh = Buffer.alloc(30);
+    fs.readSync(fd, lh, 0, 30, e.localOffset);
+    if (lh.readUInt32LE(0) !== SIG_LOCAL) throw new Error('bad zip');
+    const nameLen = lh.readUInt16LE(26);
+    const extraLen = lh.readUInt16LE(28);
+    const dataStart = e.localOffset + 30 + nameLen + extraLen;
+    const comp = Buffer.alloc(e.csize);
+    if (e.csize > 0) fs.readSync(fd, comp, 0, e.csize, dataStart);
+    if (e.method === 0) return comp;
+    return zlib.inflateRawSync(comp);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 export async function extractZip(
   abs: string,
   destAbs: string,

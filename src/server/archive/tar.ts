@@ -244,6 +244,42 @@ export async function readTarEntries(abs: string, kind: 'tar' | 'tar.gz'): Promi
   }
 }
 
+/** 读取单个普通文件条目内容到内存（只读预览用；限制 maxBytes）。找不到返回 null */
+export async function readTarEntry(
+  abs: string,
+  kind: 'tar' | 'tar.gz',
+  name: string,
+  maxBytes: number,
+): Promise<Buffer | null> {
+  const raw = fs.createReadStream(abs);
+  const src = kind === 'tar.gz' ? raw.pipe(zlib.createGunzip()) : raw;
+  const reader = new StreamReader(src as AsyncIterable<Buffer>);
+  let pendingPath: string | null = null;
+  try {
+    for (;;) {
+      const block = await reader.read(BLOCK);
+      const h = parseHeader(block);
+      if (!h) break;
+      if (h.type === 'x' || h.type === 'L') {
+        const data = await reader.read(h.size);
+        await reader.skip(pad512(h.size));
+        pendingPath = h.type === 'x' ? paxPath(data) : data.toString('utf8').replace(/\0.*$/, '');
+        continue;
+      }
+      const entryName = pendingPath ?? h.name;
+      pendingPath = null;
+      if ((h.type === '0' || h.type === '\0') && entryName === name) {
+        if (h.size > maxBytes) throw Object.assign(new Error('entry too large'), { code: 'ELIMIT' });
+        return await reader.read(h.size);
+      }
+      await reader.skip(h.size + pad512(h.size));
+    }
+    return null;
+  } finally {
+    raw.destroy();
+  }
+}
+
 /** 解压 tar/tar.gz 到 destAbs。`created` 由调用方持有并传入：中途失败/取消时仍能看到已写入的路径。 */
 export async function extractTar(
   abs: string,

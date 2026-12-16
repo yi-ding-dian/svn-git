@@ -2,7 +2,7 @@
 import { useCallback, useState } from 'react';
 
 // 二进制文件扩展名集合：单一事实源在 src/shared/types.ts（server 与前端共用，避免双份维护）
-import { BINARY_EXTS, IMAGE_EXTS, TEXT_EXTS } from '../../shared/types.js';
+import { AUDIO_EXTS, BINARY_EXTS, IMAGE_EXTS, TEXT_EXTS, VIDEO_EXTS } from '../../shared/types.js';
 
 /** 弹窗宽度自适应最长文件名（mono 13px 约 7.6px/字符 + 勾选框/徽标/间距余量），钳制在 [minW, maxW] 防过窄/超宽 */
 export function pathAutoWidth(maxPathLen: number, minW = 620, maxW = 1400): number {
@@ -165,6 +165,25 @@ export function isImageFile(path: string): boolean {
   const name = path.split('/').pop() ?? '';
   const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
   return IMAGE_EXTS.has(ext);
+}
+
+/** 音视频类型（audio / video；非媒体返回 null） */
+export function mediaKindOf(path: string): 'audio' | 'video' | null {
+  const name = path.split('/').pop() ?? '';
+  const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
+  if (AUDIO_EXTS.has(ext)) return 'audio';
+  if (VIDEO_EXTS.has(ext)) return 'video';
+  return null;
+}
+
+export function isMediaFile(path: string): boolean {
+  return mediaKindOf(path) !== null;
+}
+
+/** 压缩包（后端 archive 支持的格式：zip / tar / tar.gz / tgz） */
+export function isArchiveFile(path: string): boolean {
+  const n = path.toLowerCase();
+  return n.endsWith('.zip') || n.endsWith('.tar') || n.endsWith('.tar.gz') || n.endsWith('.tgz');
 }
 
 /** 是否为已知能当文本看的扩展名（TEXT_EXTS）。

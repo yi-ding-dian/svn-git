@@ -172,6 +172,7 @@ export const srv = {
   'srv.readFailed': 'Read failed',
   'srv.readFailedDetail': 'Read failed: {msg}',
   'srv.imageOnly': 'Only image files are supported',
+  'srv.mediaOnly': 'Only audio/video files are supported',
   'srv.imageTooLarge': 'Image too large (over 50MB); cannot preview',
   'srv.fileTooLarge': 'File too large (over 50MB); cannot open',
 

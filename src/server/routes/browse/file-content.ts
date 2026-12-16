@@ -311,6 +311,88 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     return true;
   }
 
+  if (p === '/api/media') {
+    // 音视频预览：独立流式端点（支持 HTTP Range，视频才能拖动进度条/分段加载；不再整读入内存）
+    const { res, req, url } = ctx;
+    const { repo } = vcsOf();
+    const rel = url.searchParams.get('path') || '';
+    const MEDIA_MIME: Record<string, string> = {
+      mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', m4a: 'audio/mp4',
+      aac: 'audio/aac', flac: 'audio/flac', opus: 'audio/ogg',
+      mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime',
+    };
+    const ext = rel.split('.').pop()?.toLowerCase() ?? '';
+    const mime = MEDIA_MIME[ext];
+    if (!mime) {
+      sendJson(res, 400, { error: t('srv.mediaOnly') });
+      return true;
+    }
+    const root = path.resolve(repo.root);
+    const abs = path.resolve(root, rel);
+    if (!inRepoRoot(repo.root, abs)) {
+      sendJson(res, 400, { error: MSG_PATH_OUT_OF_BOUNDS() });
+      return true;
+    }
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(abs);
+    } catch {
+      sendJson(res, 404, { error: t('srv.fileNotFound') });
+      return true;
+    }
+    if (!st.isFile()) {
+      sendJson(res, 404, { error: t('srv.fileNotFound') });
+      return true;
+    }
+    const size = st.size;
+    const baseHeaders = { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' };
+    const range = req.headers.range;
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      if (!m || (m[1] === '' && m[2] === '')) {
+        res.writeHead(416, { ...baseHeaders, 'Content-Range': `bytes */${size}` });
+        res.end();
+        return true;
+      }
+      let start = 0;
+      let end = size - 1;
+      if (m[1] === '') {
+        // 后缀范围：bytes=-N（最后 N 字节）
+        start = Math.max(0, size - Number(m[2]));
+      } else {
+        start = Number(m[1]);
+        if (m[2] !== '') end = Math.min(Number(m[2]), size - 1);
+      }
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) {
+        res.writeHead(416, { ...baseHeaders, 'Content-Range': `bytes */${size}` });
+        res.end();
+        return true;
+      }
+      res.writeHead(206, {
+        ...baseHeaders,
+        'Content-Range': `bytes ${start}-${end}/${size}`,
+        'Content-Length': end - start + 1,
+      });
+      if (req.method === 'HEAD') {
+        res.end();
+        return true;
+      }
+      const stream = fs.createReadStream(abs, { start, end });
+      stream.on('error', () => res.destroy());
+      stream.pipe(res);
+      return true;
+    }
+    res.writeHead(200, { ...baseHeaders, 'Content-Length': size });
+    if (req.method === 'HEAD') {
+      res.end();
+      return true;
+    }
+    const stream = fs.createReadStream(abs);
+    stream.on('error', () => res.destroy());
+    stream.pipe(res);
+    return true;
+  }
+
   if (p === '/api/file') {
     // md 预览图片：读取仓库内文件（仅图片扩展名 + 防目录穿越）
     const { repo } = vcsOf();

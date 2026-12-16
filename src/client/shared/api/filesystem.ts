@@ -375,6 +375,12 @@ export const postFilesystem = {
       '/api/archive-extract',
       json({ file, destDir }, signal),
     ),
+  /** 压缩包只读浏览：列出内部条目（zip / tar / tar.gz） */
+  archiveList: (file: string, signal?: AbortSignal) =>
+    api<{ ok: boolean; kind?: string; entries: { name: string; size: number; isDir: boolean }[]; error?: string }>(
+      '/api/archive-list',
+      json({ file }, signal),
+    ),
   /** 用户主动触发的完整扫描（范围=当前操作范围）：超大工作副本浅扫描看不到子目录内部变更时使用。
    *  同步执行（界面可能短暂无响应），结果在服务端缓存 5 分钟；写操作后自动失效。仅本机可调用。 */
   statusFull: (signal?: AbortSignal) =>

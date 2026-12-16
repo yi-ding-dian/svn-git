@@ -23,8 +23,8 @@ import {
   insideRoot,
   safeArcName,
 } from '../archive/common.js';
-import { createZip, extractZip, readZipEntries } from '../archive/zip.js';
-import { createTarGz, extractTar, readTarEntries } from '../archive/tar.js';
+import { createZip, extractZip, readZipEntries, readZipEntry } from '../archive/zip.js';
+import { createTarGz, extractTar, readTarEntries, readTarEntry } from '../archive/tar.js';
 
 type ZipEntryLike = { name: string; size: number; isDir: boolean };
 
@@ -160,6 +160,78 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     return true;
   }
 
+  // ---------------- 只读浏览：条目列表 / 单条目内容 ----------------
+  if (p === '/api/archive-list' && req.method === 'POST') {
+    const { repo } = vcsOf();
+    const body = await readBody(req);
+    const fileRel = String(body.file ?? '').replace(/^\/+/, '');
+    const fileAbs = path.resolve(repo.root, fileRel);
+    if (!inRepoRoot(repo.root, fileAbs) || !fs.existsSync(fileAbs) || !fs.statSync(fileAbs).isFile()) {
+      sendJson(res, 400, { ok: false, error: MSG_PATH_OUT_OF_BOUNDS() });
+      return true;
+    }
+    const kind = archiveKindOf(fileAbs);
+    if (!kind) {
+      sendJson(res, 400, { ok: false, error: t('srv.archiveUnsupported') });
+      return true;
+    }
+    try {
+      const list =
+        kind === 'zip'
+          ? readZipEntries(fileAbs).map((e) => ({ name: e.name, size: e.usize, isDir: e.isDir }))
+          : (await readTarEntries(fileAbs, kind)).map((e) => ({ name: e.name, size: e.size, isDir: e.isDir }));
+      if (list.length > ARCHIVE_MAX_ENTRIES) {
+        sendJson(res, 400, { ok: false, error: t('srv.archiveTooMany') });
+        return true;
+      }
+      sendJson(res, 200, { ok: true, kind, entries: list });
+    } catch {
+      sendJson(res, 400, { ok: false, error: t('srv.archiveUnsupported') });
+    }
+    return true;
+  }
+  if (p === '/api/archive-entry' && req.method === 'GET') {
+    const { repo } = vcsOf();
+    const fileRel = (ctx.url.searchParams.get('file') || '').replace(/^\/+/, '');
+    const entry = ctx.url.searchParams.get('entry') || '';
+    const fileAbs = path.resolve(repo.root, fileRel);
+    if (!inRepoRoot(repo.root, fileAbs) || !fs.existsSync(fileAbs) || !fs.statSync(fileAbs).isFile()) {
+      sendJson(res, 400, { ok: false, error: MSG_PATH_OUT_OF_BOUNDS() });
+      return true;
+    }
+    const kind = archiveKindOf(fileAbs);
+    if (!kind) {
+      sendJson(res, 400, { ok: false, error: t('srv.archiveUnsupported') });
+      return true;
+    }
+    const MAX_ENTRY = 50 * 1024 * 1024;
+    try {
+      const data =
+        kind === 'zip' ? readZipEntry(fileAbs, entry, MAX_ENTRY) : await readTarEntry(fileAbs, kind, entry, MAX_ENTRY);
+      if (!data) {
+        sendJson(res, 404, { ok: false, error: t('srv.fileNotFound') });
+        return true;
+      }
+      const ext = entry.split('.').pop()?.toLowerCase() ?? '';
+      const IMG_MIME: Record<string, string> = {
+        png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+        webp: 'image/webp', bmp: 'image/bmp', ico: 'image/x-icon', svg: 'image/svg+xml',
+      };
+      const TEXT_RE = /^(txt|md|markdown|log|json|jsonc|ya?ml|toml|ini|cfg|conf|env|xml|html?|css|scss|less|js|mjs|cjs|ts|tsx|jsx|vue|svelte|py|rb|php|java|kt|kts|scala|groovy|lua|r|dart|c|h|cc|cpp|cxx|hpp|hh|m|mm|cs|go|rs|swift|sh|bash|zsh|fish|bat|cmd|ps1|sql|graphql|proto|cmake|mk|gradle|csv|tsv)$/;
+      const mime = IMG_MIME[ext] ?? (TEXT_RE.test(ext) ? 'text/plain; charset=utf-8' : 'application/octet-stream');
+      res.writeHead(200, { 'Content-Type': mime, 'Content-Length': data.length, 'Cache-Control': 'no-store' });
+      res.end(data);
+      return true;
+    } catch (e) {
+      if ((e as { code?: string }).code === 'ELIMIT') {
+        sendJson(res, 400, { ok: false, error: t('srv.archiveTooLarge') });
+        return true;
+      }
+      sendJson(res, 400, { ok: false, error: t('srv.archiveUnsupported') });
+      return true;
+    }
+  }
+
   // ---------------- 解压 ----------------
   if (p === '/api/archive-extract' && req.method === 'POST') {
     const { repo } = vcsOf();
@@ -177,7 +249,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       return true;
     }
     const destAbs = path.resolve(repo.root, destRel);
-    if (!inRepoRoot(repo.root, destAbs) || !fs.existsSync(destAbs) || !fs.statSync(destAbs).isDirectory()) {
+    // 目标目录允许不存在（如「解压到子文件夹 newdir/」）：extractZip/extractTar 内部会递归创建；存在则必须仍是目录
+    if (!inRepoRoot(repo.root, destAbs) || (fs.existsSync(destAbs) && !fs.statSync(destAbs).isDirectory())) {
       sendJson(res, 400, { ok: false, error: t('srv.archiveNoDest') });
       return true;
     }
