@@ -157,6 +157,10 @@ export function FsView(props: Props) {
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   /** 待恢复的列表滚动位置（挂载或胶囊恢复时设置；列表渲染出来后应用一次） */
   const restoreScrollRef = useRef<number | null>(initialListPos?.scrollTop ?? null);
+  /** 预览是否打开：onListScroll 据此忽略隐藏容器的伪滚动事件（别把位置冲成 0） */
+  const previewOpenRef = useRef(false);
+  /** 打开预览前的列表滚动位置（返回时校准用；单独存一份，避免隐藏期间被冲掉） */
+  const topBeforePreviewRef = useRef(0);
   const scrollSaveRaf = useRef(0);
   const dirRef = useRef(dir);
   dirRef.current = dir;
@@ -183,6 +187,7 @@ export function FsView(props: Props) {
   };
   /** 滚动时记住位置（每帧最多写一次；目录变化在下面的 effect 里记住） */
   const onListScroll = () => {
+    if (previewOpenRef.current) return; // 预览打开期间列表隐藏：忽略浏览器可能派发的伪滚动
     lastScrollTopRef.current = listScrollRef.current?.scrollTop ?? 0;
     if (!props.repoRoot || scrollSaveRaf.current) return;
     scrollSaveRaf.current = requestAnimationFrame(() => {
@@ -268,19 +273,12 @@ export function FsView(props: Props) {
     /** 从对比视图进入：退出全屏时返回对比 */
     fromDiff?: boolean;
   } | null>(null);
-  /** 列表/网格最后一次滚动位置（内存实时跟踪）：打开预览时列表容器会被卸载，
-   *  靠它在预览关闭、列表重建后恢复到原位（而非跳回顶部） */
+  // 供 onListScroll 判断（内联箭头函数在渲染时重建，读到的始终是最新值）
+  previewOpenRef.current = Boolean(preview);
+  /** 列表/网格最后一次滚动位置（内存实时跟踪）：预览打开时视图容器隐藏（display:none），
+   *  返回时据此校准滚动位置（个别浏览器隐藏期间可能把 scrollTop 置 0） */
   const lastScrollTopRef = useRef(0);
   const prevPreviewRef = useRef<typeof preview>(null);
-  useEffect(() => {
-    const was = prevPreviewRef.current;
-    prevPreviewRef.current = preview;
-    // 刚打开预览（null → 目标）：记下当前列表滚动位置；胶囊恢复（applySession）已指定
-    // restoreScrollRef 时保留它（那是跨项目/挂起会话的精确位置）
-    if (!was && preview && restoreScrollRef.current == null) {
-      restoreScrollRef.current = lastScrollTopRef.current;
-    }
-  }, [preview]);
   const [showHidden, setShowHidden] = useState(false);
   const [filters, setFilters] = useState<Set<Filter>>(new Set());
   const [mode, setMode] = useState<Mode>('browse');
@@ -393,6 +391,49 @@ export function FsView(props: Props) {
   refreshCodesRef.current = refreshCodesImpl;
   scanCodesRef.current = scanCodesImpl;
   const { data, nodeData, error, setError, fsLoading, bigTip, load, loadNode, invalidateCache, reloadOpenNodes } = dataLayer;
+
+  /** 预览打开/关闭的状态切换：
+   *  - 打开（列表 → 预览）：视图容器已常驻（仅 display:none 隐藏，见下方 JSX），记下当前滚动位置；
+   *    胶囊恢复（applySession）已指定 restoreScrollRef 时保留它的精确位置
+   *  - 关闭（预览 → 列表）：校准滚动位置（隐藏期间个别浏览器可能把 scrollTop 清零），
+   *    并**静默刷新当前目录**——检测期间外部新增/删除的文件，没变化时界面不动 */
+  useEffect(() => {
+    const was = prevPreviewRef.current;
+    prevPreviewRef.current = preview;
+    if (!was && preview) {
+      // 打开预览：记下当前的列表滚动位置（胶囊恢复指定的 restoreScrollRef 优先）
+      topBeforePreviewRef.current = restoreScrollRef.current ?? lastScrollTopRef.current;
+      restoreScrollRef.current = null;
+      return;
+    }
+    if (was && !preview) {
+      const top = topBeforePreviewRef.current;
+      // 用户手动滚动过（滚轮/触摸）就不再抢滚动位置；否则静默刷新期间浏览器的滚动锚定
+      // 可能把位置挪走，这里在刷新完成后再校准回返回前的原位
+      let userMoved = false;
+      const cancel = (): void => {
+        userMoved = true;
+      };
+      window.addEventListener('wheel', cancel, { passive: true, once: true });
+      window.addEventListener('touchstart', cancel, { passive: true, once: true });
+      const restore = (): void => {
+        if (userMoved) return;
+        const el = listScrollRef.current;
+        if (el && Math.abs(el.scrollTop - top) > 1) el.scrollTop = top;
+      };
+      requestAnimationFrame(restore);
+      if (props.repoRoot) {
+        void Promise.resolve(load(dirRef.current, true, true)).finally(() => {
+          window.removeEventListener('wheel', cancel);
+          window.removeEventListener('touchstart', cancel);
+          requestAnimationFrame(restore);
+        });
+      } else {
+        window.removeEventListener('wheel', cancel);
+        window.removeEventListener('touchstart', cancel);
+      }
+    }
+  }, [preview, load, props.repoRoot]);
 
   // 有未保存草稿的文件（相对仓库根的 rel 集合）：编辑内容自动存本地草稿，磁盘文件本身还没写，
   // 列表大小照磁盘显示（可能 0 B）会让人以为数据丢了——列表/网格据此标「未保存」（用户实报）。
@@ -1877,9 +1918,9 @@ export function FsView(props: Props) {
             </span>
           </div>
         )}
-        {/* 树模式：行数结果 / 状态过滤树 / 普通树 */}
-        {mode === 'tree' && !preview && (
-          <>
+        {/* 树模式：行数结果 / 状态过滤树 / 普通树。预览打开时常驻挂载只隐藏（返回不重建、不闪） */}
+        {mode === 'tree' && (
+          <div style={{ display: preview ? 'none' : 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
             {lineActive && (
               <LineScanHeader
                 lineScan={lineScan}
@@ -1935,14 +1976,14 @@ export function FsView(props: Props) {
                 </>
               )}
             </div>
-          </>
+          </div>
         )}
-        {/* 列表模式 */}
-        {mode === 'list' && !preview && (
+        {/* 列表模式：预览打开时只隐藏（常驻挂载，返回不重建） */}
+        {mode === 'list' && (
           <div
             {...drop.fileAreaProps}
             className={`list${drop.dragging ? ' fs-drop-active' : ''}`}
-            style={{ overflow: 'auto', flex: 1 }}
+            style={{ overflow: 'auto', flex: 1, display: preview ? 'none' : undefined }}
             ref={attachListScroll}
             onScroll={onListScroll}
             onContextMenu={onBlankContext}
@@ -2022,11 +2063,12 @@ export function FsView(props: Props) {
             {listEntries.map((e, i) => renderEntryRow(e, i))}
           </div>
         )}
-        {/* 浏览模式：文件管理器图标网格 */}
-        {mode === 'browse' && !preview && (
+        {/* 浏览模式：文件管理器图标网格；预览打开时只隐藏（常驻挂载，返回不重建） */}
+        {mode === 'browse' && (
           <div
             {...drop.fileAreaProps}
             className={`grid-view${drop.dragging ? ' fs-drop-active' : ''}`}
+            style={{ display: preview ? 'none' : undefined }}
             onContextMenu={onBlankContext}
             ref={(el) => {
               gridRef.current = el;
@@ -2245,9 +2287,9 @@ export function FsView(props: Props) {
         {/* 条目数：固定在内容区底部居中（放在面包屑后面会跟着路径长度左右跳，且占一行） */}
         {!preview && <div className="fs-count-bar">{t('fs.toolbar.count', { n: rows.length })}</div>}
       </div>
-      {/* 详情面板（列表模式） */}
-      {mode === 'list' && sel && !preview && (
-        <div style={{ width: 240, flexShrink: 0 }}>
+      {/* 详情面板（列表模式）：预览打开时只隐藏（常驻挂载，返回不重建） */}
+      {mode === 'list' && sel && (
+        <div style={{ width: 240, flexShrink: 0, display: preview ? 'none' : undefined }}>
           <div className="panel">
             {/* 文件详情 */}
             <div className="panel-title">{t('fs.detail.title')}</div>

@@ -2588,3 +2588,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
   background: rgba(128, 128, 128, 0.14);
   backdrop-filter: blur(2px);
 }
+
+/* 预览返回后静默刷新目录（增删行）期间浏览器滚动锚定会擅自挪动滚动位置；
+   关闭锚定，由返回逻辑把 scrollTop 校准回原位置 */
+.grid-view, .list { overflow-anchor: none; }
