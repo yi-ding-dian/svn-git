@@ -26,6 +26,7 @@ import { MdTocDock, setMdTocDock, useMdTocDock } from '../ui/md-toc-dock.js';
 import type { TocItem } from '../ui/md-toc.js';
 import { officeKindOf, type OfficeFileKind } from '../shared/utils.js';
 import { OfficeView } from './views/office-view.js';
+import { ImageView, type ImageNav } from './views/image-view.js';
 import { useMdToc } from '../ui/use-md-toc.js';
 import { useSourceToc } from '../ui/use-source-toc.js';
 import { useSourceOutline } from '../ui/use-source-outline.js';
@@ -88,6 +89,9 @@ interface Props {
   repoType?: 'svn' | 'git' | 'dir';
   /** 远程共享访问：外部程序会在服务器桌面打开，访客看不到 → 只保留浏览器内编辑 */
   remote?: boolean;
+  /** 图片预览：当前目录可见图片列表与当前下标（上一张/下一张按钮、缩略图条、键盘切换用；
+   *  图片不在当前目录列表（如胶囊会话恢复）时为 undefined） */
+  imageNav?: ImageNav;
 }
 
 /** Word 目录跳转：把标题滚到预览区顶部（留 12px 间隙），直接到位不搞平滑动画。
@@ -855,6 +859,10 @@ export function PreviewPane(props: Props) {
   /** 办公文档：键盘「/」搜索不适用（正文不是文本行） */
   const officeKindRef = useRef<OfficeFileKind | null>(null);
   officeKindRef.current = officeKind;
+  const imageNavRef = useRef(props.imageNav);
+  imageNavRef.current = props.imageNav;
+  const targetImgRef = useRef(Boolean(target.img));
+  targetImgRef.current = Boolean(target.img);
   useEffect(() => {
     if (!props.active) return; // 视图隐藏时键盘不响应（防止穿透到其他视图）
     const onKey = (e: KeyboardEvent) => {
@@ -894,9 +902,38 @@ export function PreviewPane(props: Props) {
         }
         return;
       }
-      if (e.key === 'Escape' || e.key === 'ArrowLeft' || e.key === 'Backspace') {
+      if (e.key === 'Escape' || e.key === 'Backspace') {
         e.preventDefault();
-        props.onClose(); // ← 返回列表
+        props.onClose(); // Esc / Backspace 返回列表
+        return;
+      }
+      // 图片预览：←/→ 切上一张/下一张（有同目录图片列表时）；Ctrl/⌘+← 始终返回列表
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (targetImgRef.current) {
+          const mod = e.ctrlKey || e.metaKey;
+          if (e.key === 'ArrowLeft' && mod) {
+            e.preventDefault();
+            props.onClose();
+            return;
+          }
+          const nav = imageNavRef.current;
+          if (nav) {
+            e.preventDefault();
+            const item = nav.items[nav.index + (e.key === 'ArrowRight' ? 1 : -1)];
+            if (item) nav.onSelect(item);
+            return; // 图片模式：到头也不返回列表
+          }
+          // 不可切换（图片不在当前目录列表）：← 保持旧行为返回列表
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            props.onClose();
+          }
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          props.onClose(); // ← 返回列表
+        }
         return;
       }
       if (e.key === '/') {
@@ -1296,8 +1333,11 @@ export function PreviewPane(props: Props) {
           </>
         ) : (
           <>
-            {/* Esc 退出全屏 ·  / ← 键返回列表 · / 搜索 */}
-            <span className="dim small">{full ? t('fs.pv.hintFull') : ''}{t('fs.pv.hint')}</span>
+            {/* Esc 退出全屏 ·  / ← 键返回列表 · / 搜索（图片可切换时提示改为 ← → 切换图片） */}
+            <span className="dim small">
+              {full ? t('fs.pv.hintFull') : ''}
+              {target.img && props.imageNav ? t('fs.pv.hintImage') : t('fs.pv.hint')}
+            </span>
             {/* ← 返回列表 */}
             <button className="mini" onClick={props.onClose}>{t('fs.pv.back')}</button>
           </>
@@ -1515,19 +1555,15 @@ export function PreviewPane(props: Props) {
             onPage={setOfficePage}
           />
         ) : target.img ? (
-          <div
-            className="md-render"
-            onClick={onMdRenderClick}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100%', padding: 16 }}
-          >
-            <img
-              src={`/api/file?path=${encodeURIComponent(target.rel)}`}
-              alt={target.name}
-              style={{ maxWidth: '100%', maxHeight: 'calc(100% - 40px)', objectFit: 'contain', borderRadius: 6, cursor: 'zoom-in' }}
-              // 图片读取失败: {name}
-              onError={(e) => props.onError(t('fs.pv.imgFailed', { name: (e.target as HTMLImageElement).alt }))}
-            />
-          </div>
+          <ImageView
+            rel={target.rel}
+            name={target.name}
+            active={props.active}
+            nav={props.imageNav}
+            onClose={props.onClose}
+            onError={props.onError}
+            onToast={props.onToast}
+          />
         ) : text === null ? (
           // 文本读取中（旧实现读完才进入预览；抽组件后先挂载面板壳、内容异步加载，失败由 onOpenError 退回列表）
           <div className="loading">

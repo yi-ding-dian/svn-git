@@ -600,6 +600,24 @@ export function FsView(props: Props) {
     return sortListEntries(list, sort);
   }, [data, showHidden, filters, sort]);
 
+  /** 图片预览导航：当前目录可见图片（按当前排序/过滤），供上一张/下一张、键盘 ←/→ 与缩略图条 */
+  const imageNav = useMemo(() => {
+    if (!preview?.img || !data) return undefined;
+    const dirPrefix = data.dir ? `${data.dir}/` : '';
+    const items = listEntries
+      .filter((e) => !e.isDir && !e.miss && e.code !== '!' && isImageFile(e.name))
+      .map((e) => ({ name: e.name, rel: dirPrefix + e.name, size: e.size, mtime: e.mtime }));
+    const index = items.findIndex((it) => it.rel === preview.rel);
+    if (index < 0) return undefined;
+    return {
+      items,
+      index,
+      onSelect: (it: { name: string; rel: string; size: number; mtime: string }) => {
+        setPreview({ name: it.name, rel: it.rel, img: true });
+      },
+    };
+  }, [preview?.img, preview?.rel, data, listEntries]);
+
   // 过滤树（仅修改/仅新文件/仅删除）：拉取+折叠+扁平行由 useFilterTree 管理
   const ft = useFilterTree(data?.dir ?? '', filters, props.tick, showHidden);
   /** 过滤树双击文件 → 跳转到所在文件夹并选中（清除过滤恢复原视图） */
@@ -2250,6 +2268,7 @@ export function FsView(props: Props) {
           <PreviewPane
             target={preview}
             active={props.active}
+            imageNav={imageNav}
             repoRoot={props.repoRoot ?? undefined}
             repoType={props.repoType}
             remote={props.remote}
