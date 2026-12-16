@@ -26,6 +26,9 @@ files:
   - dist/**/*
   # 应用内「复制 AI 提示词」读取的指南；不带进包会提示指南文件不存在
   - docs/发版脚本生成指南.md
+  # pdfjs-dist 的可选依赖 @napi-rs/canvas 在 Linux 安装时带的是 Linux 平台原生库（gnu+musl 共 61MB），
+  # 前端 PDF 预览用浏览器 Canvas、Electron 渲染进程根本不需要它；打 Windows 包时会被误带进去
+  - '!node_modules/@napi-rs/**'
 asar: true
 npmRebuild: false
 linux:

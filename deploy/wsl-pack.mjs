@@ -296,6 +296,13 @@ async function main() {
 
     console.log('== 3/5 安装生产依赖（不含 Electron/TypeScript） ==');
     run(NPM, ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], dir);
+    // pdfjs-dist 的可选依赖 @napi-rs/canvas 只服务 Node 端 PDF 渲染；本项目 PDF 预览在浏览器端
+    // 用原生 <canvas> 渲染，用不上它。Linux 上 npm 会装出 61MB 平台二进制（gnu+musl），删掉减包
+    const napiDir = path.join(dir, 'node_modules', '@napi-rs');
+    if (fs.existsSync(napiDir)) {
+      fs.rmSync(napiDir, { recursive: true, force: true });
+      console.log('   已排除无用依赖 @napi-rs/canvas（浏览器端渲染 PDF 不需要）');
+    }
 
     if (WITH_NODE) {
       console.log(`== 4/5 下载内置 Node v${NODE_VERSION}（linux-x64） ==`);
