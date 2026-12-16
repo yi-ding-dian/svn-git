@@ -138,7 +138,7 @@ export const fs = {
   'fs.toolbar.up': '上级',
   // 键盘操作说明：常驻一行太长会换行挤占版面，收进工具栏 ⌨ 的悬浮提示（首次进入短暂展示）
   'fs.toolbar.keys': '键盘操作说明',
-  'fs.toolbar.keysTip': '↑↓ 选择 · →/Enter 进入 · ← 返回 · 空白处右键菜单',
+  'fs.toolbar.keysTip': '↑↓←→ 选择 · Enter / Ctrl+→ 打开 · Backspace / Ctrl+← 返回上级 · 空白处右键菜单',
   'fs.toolbar.count': '{n} 项',
 
   // ---- 过滤（仅修改/仅新文件/仅删除）----
@@ -154,7 +154,7 @@ export const fs = {
   // ---- 空态 ----
   'fs.empty.noMatchFilter': '没有符合条件的文件',
   'fs.empty.tree': '空文件夹（← 上级 · 空白处右键菜单）',
-  'fs.empty.list': '空文件夹（← 返回上级 · 空白处右键菜单）',
+  'fs.empty.list': '空文件夹（Backspace / Ctrl+← 返回上级 · 空白处右键菜单）',
   'fs.empty.deleted': '该目录下没有已删除的文件',
   'fs.empty.newChanged': '该目录下没有修改或未版本化的文件',
   'fs.empty.new': '该目录下没有未版本化的新文件',

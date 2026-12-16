@@ -138,7 +138,7 @@ export const fs = {
   'fs.toolbar.up': 'Up',
   // Keyboard help lives in the toolbar ⌨ tooltip (shown briefly on first visit) — a permanent row wrapped and wasted space
   'fs.toolbar.keys': 'Keyboard shortcuts',
-  'fs.toolbar.keysTip': '↑↓ select · →/Enter open · ← back · right-click blank area for menu',
+  'fs.toolbar.keysTip': '↑↓←→ select · Enter / Ctrl+→ open · Backspace / Ctrl+← go up · right-click blank area for menu',
   'fs.toolbar.count': '{n} items',
 
   // ---- Filters (modified / new / deleted) ----
@@ -154,7 +154,7 @@ export const fs = {
   // ---- Empty states ----
   'fs.empty.noMatchFilter': 'No files match the filter',
   'fs.empty.tree': 'Empty folder (← up · right-click blank area for menu)',
-  'fs.empty.list': 'Empty folder (← back · right-click blank area for menu)',
+  'fs.empty.list': 'Empty folder (Backspace / Ctrl+← back · right-click blank area for menu)',
   'fs.empty.deleted': 'No deleted files in this folder',
   'fs.empty.newChanged': 'No modified or unversioned files in this folder',
   'fs.empty.new': 'No new unversioned files in this folder',

@@ -1,4 +1,6 @@
 /** FsView 的键盘导航：↑↓/jk 选择 · →/Enter 进入 · ←/Backspace 返回 · Esc 关右键菜单。
+ *  浏览（网格）模式 ←/→ 改为同行横向选择（到行首/行尾停住）；
+ *  Ctrl/⌘+→ 相当于双击（进入/打开），Ctrl/⌘+← 返回上级目录（三种视图通用）。
  *
  *  从 index.tsx 的「---------- 键盘导航 ----------」一节抽出（那一节和视图状态混在一起、上百行）。
  *  只搬"按键 → 动作"这部分：`rows` / `focusRef` / `gridRef` 由调用方持有（别处也在用），按引用读写；
@@ -83,6 +85,19 @@ export function useFsKeyboard(opts: {
         } else {
           setFocusIndex(Math.max(0, fi - 1));
         }
+        return;
+      }
+      // 浏览（网格）模式：←/→ 在同一行横向移动焦点（到行首/行尾停住）；Ctrl/⌘+←/→ 仍走下面的返回/进入
+      if (modeRef.current === 'browse' && !e.ctrlKey && !e.metaKey && (k === 'ArrowLeft' || k === 'ArrowRight')) {
+        e.preventDefault();
+        const grid = gridRef.current;
+        // 只取真实文件条目（排除空态/inline 新建卡片）：顺序与 rows 一致
+        const items = grid ? Array.from(grid.querySelectorAll<HTMLElement>('.grid-item[data-fs-rel]')) : [];
+        const curEl = items[fi];
+        const delta = k === 'ArrowRight' ? 1 : -1;
+        const nextEl = items[fi + delta];
+        // 同一行才移动（offsetTop 相同）：到行首/行尾停住，不跨行
+        if (curEl && nextEl && nextEl.offsetTop === curEl.offsetTop) setFocusIndex(fi + delta);
         return;
       }
       if (k === 'Enter' || k === 'ArrowRight') {
