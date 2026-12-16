@@ -36,6 +36,26 @@ function formatBytes(bytes: number): string {
   return `${Math.round(bytes / 1024)} KB`;
 }
 
+/** 运行时长：按最大两个单位拼（3 天 2 小时 / 5 小时 12 分 / 23 分钟 / 45 秒） */
+function formatDuration(totalSec: number): string {
+  const sec = Math.max(0, Math.round(totalSec));
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (d > 0) return h > 0 ? t('shell.sysStats.durDayHour', { d, h }) : t('shell.sysStats.durDay', { d });
+  if (h > 0) return m > 0 ? t('shell.sysStats.durHourMin', { h, m }) : t('shell.sysStats.durHour', { h });
+  if (m > 0) return t('shell.sysStats.durMin', { m });
+  return t('shell.sysStats.durSec', { s });
+}
+
+/** 启动时间（MM-DD HH:mm）：由当前时间倒推系统运行秒数 */
+function formatBootTime(uptimeSec: number): string {
+  const d = new Date(Date.now() - uptimeSec * 1000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 /** 顶栏只放短型号：Intel 取 i7-10700 / AMD 取 Ryzen 7 5800X，其余去掉 (R)(TM)/频率 */
 function shortCpuModel(model: string): string {
   const intel = model.match(/\bi[3579]-\d{4,5}[A-Z]{0,2}\b/i);
@@ -85,6 +105,42 @@ export function SystemStats() {
       total: formatGb(stats.memory.total),
     }),
   );
+  if (stats.swap && stats.swap.total > 0) {
+    tipLines.push(
+      t('shell.sysStats.tipSwap', {
+        p: Math.round(stats.swap.percent),
+        used: formatGb(stats.swap.used),
+        total: formatGb(stats.swap.total),
+      }),
+    );
+  } else {
+    tipLines.push(t('shell.sysStats.tipSwapNone'));
+  }
+  tipLines.push(
+    t('shell.sysStats.tipUptime', {
+      dur: formatDuration(stats.uptime),
+      at: formatBootTime(stats.uptime),
+    }),
+  );
+  if (stats.service) {
+    tipLines.push(
+      t('shell.sysStats.tipService', {
+        dur: formatDuration(stats.service.uptime),
+        rss: formatBytes(stats.service.rss),
+      }),
+    );
+  }
+  if (stats.disk) {
+    tipLines.push(
+      t('shell.sysStats.tipDisk', {
+        path: stats.disk.path,
+        used: formatGb(stats.disk.used),
+        total: formatGb(stats.disk.total),
+        p: Math.round(stats.disk.percent),
+        avail: formatGb(stats.disk.available),
+      }),
+    );
+  }
   tipLines.push(stats.wsl ? t('shell.sysStats.noteWsl') : t('shell.sysStats.noteHost'));
   if (stats.network) {
     tipLines.push(

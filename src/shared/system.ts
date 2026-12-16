@@ -28,12 +28,18 @@ export interface SystemStats {
   cpuModel: string;
   /** 内存字节数：total=当前环境分配上限，used=已用（total - available） */
   memory: { total: number; used: number; percent: number };
+  /** Swap 字节数（total = 0 表示未启用 swap） */
+  swap: { total: number; used: number; percent: number };
   /** 1/5/15 分钟平均负载；Windows 恒为 0，看 loadSupported */
   load: number[];
   /** 当前平台是否提供负载数据（Windows 不提供） */
   loadSupported: boolean;
   /** 系统运行秒数 */
   uptime: number;
+  /** 本服务进程：运行秒数 + 常驻内存字节（排查长期运行/内存占用） */
+  service: { uptime: number; rss: number };
+  /** 磁盘使用（应用环境根分区/当前盘符）；平台不支持时为 null */
+  disk: { path: string; total: number; used: number; available: number; percent: number } | null;
   /** 是否运行在 WSL 里（顶栏提示口径用） */
   wsl: boolean;
   /** CPU ≥ 80% 时 CPU 最高的进程（高负载横幅点名用）；正常水平或平台不支持时为 null */

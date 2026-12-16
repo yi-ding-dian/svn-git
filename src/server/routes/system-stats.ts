@@ -6,6 +6,7 @@
  */
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import type { SystemStats } from '../../shared/system.js';
 import { sendJson, type Ctx } from '../http/response.js';
 import { topProcessSummary } from '../processes/sampler.js';
@@ -133,8 +134,47 @@ function memory(): { total: number; used: number; percent: number } {
   return { total, used, percent: total > 0 ? (used / total) * 100 : 0 };
 }
 
+/** Swap（交换分区）：Linux/WSL 读 /proc/meminfo；其他平台/未启用返回全 0 */
+function swap(): { total: number; used: number; percent: number } {
+  try {
+    const info = fs.readFileSync('/proc/meminfo', 'utf8');
+    const pick = (key: string): number | null => {
+      const m = info.match(new RegExp(`^${key}:\\s+(\\d+) kB`, 'm'));
+      return m ? Number(m[1]) * 1024 : null;
+    };
+    const total = pick('SwapTotal');
+    const free = pick('SwapFree');
+    if (total && free != null) {
+      const used = Math.max(0, total - free);
+      return { total, used, percent: (used / total) * 100 };
+    }
+  } catch {
+    /* 非 Linux：无 swap 数据 */
+  }
+  return { total: 0, used: 0, percent: 0 };
+}
+
+/** 磁盘：应用环境根分区（Windows 取当前盘符）的容量与使用率；平台不支持时返回 null */
+function diskUsage(): SystemStats['disk'] {
+  try {
+    const target = process.platform === 'win32' ? path.parse(process.cwd()).root : '/';
+    const s = fs.statfsSync(target);
+    const total = Number(s.bsize) * Number(s.blocks);
+    const free = Number(s.bsize) * Number(s.bfree);
+    const available = Number(s.bsize) * Number(s.bavail);
+    const used = Math.max(0, total - free);
+    // 与 df 一致：使用率按 已用 / (已用 + 可用) 算（预留块不计入分母）
+    const denom = used + available;
+    const percent = denom > 0 ? (used / denom) * 100 : 0;
+    return { path: target, total, used, available, percent: Math.round(percent * 10) / 10 };
+  } catch {
+    return null;
+  }
+}
+
 function snapshot(): SystemStats {
   const mem = memory();
+  const sw = swap();
   return {
     cpu: Math.round(cpuPercent * 10) / 10,
     cores: CORES,
@@ -144,9 +184,16 @@ function snapshot(): SystemStats {
       used: mem.used,
       percent: Math.round(mem.percent * 10) / 10,
     },
+    swap: {
+      total: sw.total,
+      used: sw.used,
+      percent: Math.round(sw.percent * 10) / 10,
+    },
     load: os.loadavg(),
     loadSupported: LOAD_SUPPORTED,
     uptime: os.uptime(),
+    service: { uptime: process.uptime(), rss: process.memoryUsage().rss },
+    disk: diskUsage(),
     wsl: IS_WSL,
     // 只在真正高负载时点名元凶：正常水平无需为遍历 /proc 付出任何开销
     topProcess: cpuPercent >= TOP_PROCESS_PERCENT ? topProcessSummary() : null,
