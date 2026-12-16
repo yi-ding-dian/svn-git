@@ -90,7 +90,10 @@ interface Props {
   remote?: boolean;
 }
 
-/** Word 目录跳转：与 md 目录同一策略（长距离直接到位；短距离平滑并在结束后校正，避免图片/字体加载导致偏移） */
+/** Word 目录跳转：把标题滚到预览区顶部（留 12px 间隙），直接到位不搞平滑动画。
+ *  ⚠ 不能直接用 getBoundingClientRect + scrollTop 一步算目标：旧 Chromium（如自带浏览器 93）的
+ *  CSS zoom 下两者单位尺度不一致（scrollTop 是未缩放单位、rect 是缩放后视觉像素），算出来的位置
+ *  会偏到一半；这里按实测反馈迭代校准（新浏览器 1 步到位，旧浏览器 2~3 步）。 */
 function scrollToDocxHeading(id: string): void {
   const el = document.getElementById(id);
   if (!el) return;
@@ -107,21 +110,22 @@ function scrollToDocxHeading(id: string): void {
     return;
   }
   const container: HTMLElement = sc;
-  const relTop = (): number => el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
-  const target = Math.max(0, relTop() - 12);
-  const fix = (): void => {
-    const top = Math.max(0, relTop() - 12);
-    if (Math.abs(top - container.scrollTop) > 2) container.scrollTop = top;
-  };
-  if (Math.abs(target - container.scrollTop) > container.clientHeight * 1.5) {
-    container.scrollTop = target;
-    requestAnimationFrame(fix);
-    return;
+  const offOf = (): number => el.getBoundingClientRect().top - container.getBoundingClientRect().top;
+  /** 视觉 px / scrollTop 单位 的换算比例（普通浏览器 = 1；旧 Chromium 的 CSS zoom 下 = 1/zoom 左右） */
+  let scale = 1;
+  for (let i = 0; i < 6; i++) {
+    const off = offOf();
+    const delta = off - 12;
+    if (Math.abs(delta) <= 1) break;
+    const before = container.scrollTop;
+    container.scrollTop = before + delta / scale;
+    const moved = container.scrollTop - before;
+    if (Math.abs(moved) < 0.5) break; // 到顶/到底滚不动了
+    const off2 = offOf();
+    const visualMoved = off - off2;
+    if (Math.abs(visualMoved) > 0.5) scale = Math.abs(visualMoved / moved);
+    if (Math.abs(off2 - 12) <= 1) break;
   }
-  const done = (): void => fix();
-  if ('onscrollend' in container) container.addEventListener('scrollend', done, { once: true });
-  else setTimeout(done, 600);
-  container.scrollTo({ top: target, behavior: 'smooth' });
 }
 
 export function PreviewPane(props: Props) {
