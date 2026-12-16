@@ -139,7 +139,13 @@ export const fs = {
   'fs.toolbar.up': '上级',
   // 键盘操作说明：常驻一行太长会换行挤占版面，收进工具栏 ⌨ 的悬浮提示（首次进入短暂展示）
   'fs.toolbar.keys': '键盘操作说明',
-  'fs.toolbar.keysTip': '↑↓←→ 选择 · Enter / Ctrl+→ 打开 · Backspace / Ctrl+← 返回上级 · F2 重命名 · Delete 回收站 · Ctrl+A 全选 · 空白处右键菜单',
+  'fs.toolbar.pathPlaceholder': '输入目录路径，回车跳转（Esc 取消）',
+  'fs.toolbar.gridSizeLabel': '图标大小',
+  'fs.toolbar.gridSizeTitle': '切换网格图标大小',
+  'fs.toolbar.gridSizeS': '小',
+  'fs.toolbar.gridSizeM': '中',
+  'fs.toolbar.gridSizeL': '大',
+  'fs.toolbar.keysTip': '↑↓←→ 选择 · Enter / Ctrl+→ 打开 · 空格 预览 · Backspace / Ctrl+← 返回上级 · F2 重命名 · Delete 回收站 · Ctrl+A 全选 · Ctrl+L 路径 · 空白处右键菜单',
   'fs.toolbar.count': '{n} 项',
 
   // ---- 过滤（仅修改/仅新文件/仅删除）----

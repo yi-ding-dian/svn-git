@@ -49,6 +49,7 @@ import { ModuleIndexDialog } from './module-index.js';
 import { StatusIncompleteBanner } from './status-incomplete-banner.js';
 import type { RenderPickDir } from './archive-dialog.js';
 import { useFsArchive } from './use-fs-archive.js';
+import { GridSizePopover, type GridSize } from './views/grid-size-popover.js';
 
 /** 磁盘存在且可改名（renameItem 内部按状态分流：?/I 走磁盘改名，其余走 svn/git move）：
  *  干净 / M / A / C / ? / I（D 已删调度、R/~/U 调度中或磁盘不在 → 均不可改名） */
@@ -264,6 +265,104 @@ export function FsView(props: Props) {
   const [showHidden, setShowHidden] = useState(false);
   const [filters, setFilters] = useState<Set<Filter>>(new Set());
   const [mode, setMode] = useState<Mode>('browse');
+  /** 路径跳转输入（Ctrl+L；null = 不在编辑） */
+  const [pathEdit, setPathEdit] = useState<string | null>(null);
+  /** 网格图标大小档位（localStorage 持久化） */
+  const [gridSize, setGridSize] = useState<GridSize>(() => {
+    try {
+      const v = localStorage.getItem('svngit:fs-grid-size');
+      return v === 's' || v === 'l' ? v : 'm';
+    } catch {
+      return 'm';
+    }
+  });
+  /** 「浏览」按钮悬浮/点击弹出的网格大小选择浮层位置（null = 收起） */
+  const [gridSizePop, setGridSizePop] = useState<{ x: number; y: number } | null>(null);
+  const gridPopOpenTimer = useRef<number | null>(null);
+  const gridPopCloseTimer = useRef<number | null>(null);
+  const clearGridPopTimers = () => {
+    if (gridPopOpenTimer.current != null) {
+      window.clearTimeout(gridPopOpenTimer.current);
+      gridPopOpenTimer.current = null;
+    }
+    if (gridPopCloseTimer.current != null) {
+      window.clearTimeout(gridPopCloseTimer.current);
+      gridPopCloseTimer.current = null;
+    }
+  };
+  useEffect(() => () => clearGridPopTimers(), []);
+  const openGridPopAt = (el: HTMLElement, delay = 200) => {
+    if (gridPopCloseTimer.current != null) {
+      window.clearTimeout(gridPopCloseTimer.current);
+      gridPopCloseTimer.current = null;
+    }
+    if (gridPopOpenTimer.current != null) return;
+    gridPopOpenTimer.current = window.setTimeout(() => {
+      gridPopOpenTimer.current = null;
+      const r = el.getBoundingClientRect();
+      const POP_W = 196;
+      const x = Math.min(Math.max(8, r.left), window.innerWidth - POP_W - 8);
+      setGridSizePop({ x, y: r.bottom + 4 });
+    }, delay);
+  };
+  const cancelGridPopOpen = () => {
+    if (gridPopOpenTimer.current != null) {
+      window.clearTimeout(gridPopOpenTimer.current);
+      gridPopOpenTimer.current = null;
+    }
+  };
+  const scheduleGridPopClose = () => {
+    cancelGridPopOpen();
+    if (gridPopCloseTimer.current != null) window.clearTimeout(gridPopCloseTimer.current);
+    gridPopCloseTimer.current = window.setTimeout(() => {
+      gridPopCloseTimer.current = null;
+      setGridSizePop(null);
+    }, 150);
+  };
+  const cancelGridPopClose = () => {
+    if (gridPopCloseTimer.current != null) {
+      window.clearTimeout(gridPopCloseTimer.current);
+      gridPopCloseTimer.current = null;
+    }
+  };
+  const pickGridSize = (size: GridSize) => {
+    setGridSize(size);
+    try {
+      localStorage.setItem('svngit:fs-grid-size', size);
+    } catch {
+      /* ignore */
+    }
+    clearGridPopTimers();
+    setGridSizePop(null);
+    if (mode !== 'browse') switchView('browse');
+  };
+  // 浮层打开时：点击外部 / Esc 收起
+  useEffect(() => {
+    if (!gridSizePop) return;
+    const onDown = (e: MouseEvent): void => {
+      const el = e.target as HTMLElement | null;
+      if (el?.closest('.grid-size-pop') || el?.closest('.browse-btn')) return;
+      if (gridPopOpenTimer.current != null) window.clearTimeout(gridPopOpenTimer.current);
+      if (gridPopCloseTimer.current != null) window.clearTimeout(gridPopCloseTimer.current);
+      gridPopOpenTimer.current = null;
+      gridPopCloseTimer.current = null;
+      setGridSizePop(null);
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return;
+      if (gridPopOpenTimer.current != null) window.clearTimeout(gridPopOpenTimer.current);
+      if (gridPopCloseTimer.current != null) window.clearTimeout(gridPopCloseTimer.current);
+      gridPopOpenTimer.current = null;
+      gridPopCloseTimer.current = null;
+      setGridSizePop(null);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [gridSizePop]);
   // 过滤激活时记住原视图（取消过滤恢复）
   const prevModeRef = useRef<Mode>(mode);
   // 多选：rel 集合（Ctrl 点选 / Shift 范围选 / 浏览模式拖拽框选）；右键项在集合内时菜单作用于整个集合
@@ -947,6 +1046,50 @@ export function FsView(props: Props) {
     setSelected,
   });
 
+  /** 空格快速预览焦点文件：按内容类型进预览（有修改的文件也看原文，不进 diff） */
+  const previewRow = (row: VisibleRow | FsEntry) => {
+    if (row.isDir) return;
+    const rel = rowRel(row);
+    const base = { name: row.name, rel };
+    if (isImageFile(rel)) {
+      setPreview({ ...base, img: true });
+      return;
+    }
+    const media = mediaKindOf(rel);
+    if (media) {
+      setPreview({ ...base, media });
+      return;
+    }
+    if (isArchiveFile(rel)) {
+      setPreview({ ...base, archive: true });
+      return;
+    }
+    if (officeKindOf(rel)) {
+      setPreview({ ...base, code: row.code });
+      return;
+    }
+    if (isBinaryFile(rel)) {
+      props.onToast(t('fs.tip.binary'), true);
+      return;
+    }
+    setPreview({ ...base, code: row.code });
+  };
+  /** Ctrl+L：打开路径输入（默认填入当前目录） */
+  const startPathEdit = () => setPathEdit(dir);
+  /** 提交路径输入：规范化（支持仓库根绝对路径）后跳转 */
+  const commitPathEdit = () => {
+    if (pathEdit == null) return;
+    let p = pathEdit.trim().replace(/\\/g, '/');
+    const rootPath = (data?.root ?? props.repoRoot ?? '').replace(/\\/g, '/');
+    if (rootPath && p.startsWith(rootPath)) p = p.slice(rootPath.length);
+    p = p.replace(/^\/+|\/+$/g, '').replace(/^\.\/+/, '');
+    setPathEdit(null);
+    setDir(p);
+    setPendingLocate(null);
+    setFocusIndex(0);
+    if (mode === 'tree') setExpanded(new Set());
+  };
+
   // 键盘导航（↑↓ 选择 · →/Enter 进入 · ← 返回 · Esc 关菜单）抽到 useFsKeyboard；
   // 焦点越界修正与网格模式下"焦点跟随滚动"也一并搬过去（都只服务键盘）
   useFsKeyboard({
@@ -987,6 +1130,8 @@ export function FsView(props: Props) {
         props.onAction('move', [rel]);
       }
     },
+    onPreview: previewRow,
+    onPathInput: startPathEdit,
     onDelete: (row) => {
       if (props.shareReadOnly) return;
       const curRel = rowRel(row);
@@ -1522,8 +1667,16 @@ export function FsView(props: Props) {
               {/* 树 */}
               <IconTree /> {t('fs.toolbar.tree')}
             </button>
-            {/* 文件浏览器视图 */}
-            <button className={`mini tool-btn ${mode === 'browse' ? 'primary' : ''}`} onClick={() => switchView('browse')} title={t('fs.toolbar.browseTitle')}>
+            {/* 文件浏览器视图：点击切浏览；鼠标悬浮弹出网格图标大小选择 */}
+            <button
+              className={`mini tool-btn browse-btn ${mode === 'browse' ? 'primary' : ''}`}
+              onClick={() => switchView('browse')}
+              title={t('fs.toolbar.browseTitle')}
+              onMouseEnter={(e) => {
+                if (!gridSizePop) openGridPopAt(e.currentTarget, 200);
+              }}
+              onMouseLeave={scheduleGridPopClose}
+            >
               {/* 浏览 */}
               <IconGrid /> {t('fs.toolbar.browse')}
             </button>
@@ -1586,7 +1739,26 @@ export function FsView(props: Props) {
         {/* 面包屑导航（所有模式，从仓库根开始）+ 右侧条目数 */}
         <div className="row" style={{ marginBottom: 8, gap: 8, alignItems: 'baseline', flexShrink: 0 }}>
           <div className="breadcrumb" ref={breadcrumbRef} style={{ marginBottom: 0, flex: 1, minWidth: 0, overflowX: 'auto', whiteSpace: 'nowrap' }}>
-          {breadcrumbs.map((b, i) => (
+          {pathEdit !== null ? (
+            <input
+              className="path-edit-input"
+              autoFocus
+              value={pathEdit}
+              placeholder={t('fs.toolbar.pathPlaceholder')}
+              onChange={(e) => setPathEdit(e.target.value)}
+              onKeyDown={(e) => {
+                if (isImeComposing(e)) return;
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  commitPathEdit();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setPathEdit(null);
+                }
+              }}
+              onBlur={() => setPathEdit(null)}
+            />
+          ) : breadcrumbs.map((b, i) => (
             <React.Fragment key={i}>
               {i > 0 && <span style={{ margin: '0 4px', color: 'var(--dim)' }}>›</span>}
               <a
@@ -1911,7 +2083,7 @@ export function FsView(props: Props) {
         {mode === 'browse' && (
           <div
             {...drop.fileAreaProps}
-            className={`grid-view${drop.dragging ? ' fs-drop-active' : ''}`}
+            className={`grid-view grid-size-${gridSize}${drop.dragging ? ' fs-drop-active' : ''}`}
             style={{ display: preview ? 'none' : undefined }}
             onContextMenu={onBlankContext}
             ref={(el) => {
@@ -2346,6 +2518,16 @@ export function FsView(props: Props) {
         />
       )}
 
+      {gridSizePop && (
+        <GridSizePopover
+          current={gridSize}
+          x={gridSizePop.x}
+          y={gridSizePop.y}
+          onPick={pickGridSize}
+          onMouseEnter={cancelGridPopClose}
+          onMouseLeave={scheduleGridPopClose}
+        />
+      )}
       {/* 右键菜单：延迟关闭/悬停保持逻辑在此控制（onMouseEnter/onMouseLeave 透传给菜单） */}
       {ctx && (
         <ContextMenu

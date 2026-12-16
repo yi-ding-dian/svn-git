@@ -50,8 +50,12 @@ export function useFsKeyboard(opts: {
   onRename: (row: VisibleRow | FsEntry) => void;
   /** Delete：移到回收站（多选范围与可删条件由调用方按菜单同一规则过滤） */
   onDelete: (row: VisibleRow | FsEntry) => void;
+  /** 空格：按内容类型进预览（不等同于双击：有修改的文件也看原文） */
+  onPreview: (row: VisibleRow | FsEntry) => void;
+  /** Ctrl/⌘+L：编辑路径跳转输入 */
+  onPathInput?: () => void;
 }) {
-  const { active, mode, dir, rows, rowsRef, focusIndex, focusRef, selectedRef, rowRel, gridRef, listRef, ctx, preview, closeCtx, toggleExpand, openFile, setFocusIndex, setDir, clearLocate, onSelectAll, onRename, onDelete } = opts;
+  const { active, mode, dir, rows, rowsRef, focusIndex, focusRef, selectedRef, rowRel, gridRef, listRef, ctx, preview, closeCtx, toggleExpand, openFile, setFocusIndex, setDir, clearLocate, onSelectAll, onRename, onDelete, onPreview, onPathInput } = opts;
 
   // 只在按键回调里读、不值得进依赖的最新值
   const modeRef = useRef(mode);
@@ -87,13 +91,27 @@ export function useFsKeyboard(opts: {
         return list[0]!;
       })();
 
+      /** 网格每行列数：用 DOM 实际排布（同一 offsetTop 的条目数），跟随缩略图大小档位 */
+      const gridCols = (): number => {
+        const grid = gridRef.current;
+        if (!grid) return 1;
+        const items = grid.querySelectorAll<HTMLElement>('.grid-item[data-fs-rel]');
+        const first = items[0];
+        if (!first) return 1;
+        let n = 0;
+        for (const el of items) {
+          if (el.offsetTop === first.offsetTop) n += 1;
+          else break;
+        }
+        return Math.max(1, n);
+      };
       /** 翻页步长：网格 = 列数 × 每屏行数；列表/树 = 每屏行数 */
       const pageSize = (): number => {
         if (modeRef.current === 'browse') {
           const grid = gridRef.current;
           if (!grid) return 6;
           const items = grid.querySelectorAll<HTMLElement>('.grid-item[data-fs-rel]');
-          const cols = Math.max(1, Math.floor(grid.clientWidth / 120));
+          const cols = gridCols();
           // 行高：有第二行用 offsetTop 差（含行距），否则用条目高度 + 间距
           const rowH =
             items.length > cols && items[cols]
@@ -108,6 +126,18 @@ export function useFsKeyboard(opts: {
         return Math.max(1, Math.floor(el.clientHeight / Math.max(1, rowH)));
       };
 
+      // Ctrl/⌘+L：输入目录路径跳转
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyL') {
+        e.preventDefault();
+        onPathInput?.();
+        return;
+      }
+      // 空格：快速预览焦点项
+      if (k === ' ') {
+        e.preventDefault();
+        onPreview(cur);
+        return;
+      }
       // Ctrl/⌘+A：全选当前列表
       if ((e.ctrlKey || e.metaKey) && (k === 'a' || k === 'A' || e.code === 'KeyA')) {
         e.preventDefault();
@@ -144,8 +174,7 @@ export function useFsKeyboard(opts: {
         e.preventDefault();
         // 网格模式按列数跳行，其余单行移动
         if (modeRef.current === 'browse') {
-          const w = gridRef.current?.clientWidth ?? 600;
-          const cols = Math.max(1, Math.floor(w / 120));
+          const cols = gridCols();
           setFocusIndex(Math.min(list.length - 1, fi + cols));
         } else {
           setFocusIndex(Math.min(list.length - 1, fi + 1));
@@ -155,8 +184,7 @@ export function useFsKeyboard(opts: {
       if (k === 'ArrowUp' || k === 'k') {
         e.preventDefault();
         if (modeRef.current === 'browse') {
-          const w = gridRef.current?.clientWidth ?? 600;
-          const cols = Math.max(1, Math.floor(w / 120));
+          const cols = gridCols();
           setFocusIndex(Math.max(0, fi - cols));
         } else {
           setFocusIndex(Math.max(0, fi - 1));
@@ -225,7 +253,7 @@ export function useFsKeyboard(opts: {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [ctx, preview, mode, toggleExpand, openFile, active, onSelectAll, onRename, onDelete]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ctx, preview, mode, toggleExpand, openFile, active, onSelectAll, onRename, onDelete, onPreview, onPathInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 焦点越界修正（切视图/目录后行数变少）
   useEffect(() => {

@@ -139,7 +139,13 @@ export const fs = {
   'fs.toolbar.up': 'Up',
   // Keyboard help lives in the toolbar ⌨ tooltip (shown briefly on first visit) — a permanent row wrapped and wasted space
   'fs.toolbar.keys': 'Keyboard shortcuts',
-  'fs.toolbar.keysTip': '↑↓←→ select · Enter / Ctrl+→ open · Backspace / Ctrl+← go up · F2 rename · Delete trash · Ctrl+A select all · right-click blank area for menu',
+  'fs.toolbar.pathPlaceholder': 'Type a directory path and press Enter (Esc cancels)',
+  'fs.toolbar.gridSizeLabel': 'Icon size',
+  'fs.toolbar.gridSizeTitle': 'Change grid icon size',
+  'fs.toolbar.gridSizeS': 'S',
+  'fs.toolbar.gridSizeM': 'M',
+  'fs.toolbar.gridSizeL': 'L',
+  'fs.toolbar.keysTip': '↑↓←→ select · Enter / Ctrl+→ open · Space preview · Backspace / Ctrl+← go up · F2 rename · Delete trash · Ctrl+A select all · Ctrl+L path · right-click blank area for menu',
   'fs.toolbar.count': '{n} items',
 
   // ---- Filters (modified / new / deleted) ----

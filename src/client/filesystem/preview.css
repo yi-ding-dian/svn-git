@@ -226,3 +226,24 @@
 .archive-tree-preview { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
 .archive-tree-view.compact .archive-entry { padding-top: 2px; padding-bottom: 2px; font-size: 12px; }
 
+/* 「浏览」按钮 + 网格图标大小选择气泡 */
+.grid-size-pop {
+  position: fixed; z-index: 330;
+  padding: 8px 10px;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .16), 0 1px 4px rgba(0, 0, 0, .08);
+  font-size: 12px;
+}
+.grid-size-pop-title { color: var(--dim); margin-bottom: 6px; }
+.grid-size-pop-opts { display: flex; gap: 6px; }
+.grid-size-opt {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  width: 54px; padding: 6px 4px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--panel2); color: var(--text);
+  cursor: pointer; font-family: inherit; font-size: 12px;
+}
+.grid-size-opt:hover { border-color: var(--accent); }
+.grid-size-opt.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.grid-size-opt-box { border: 1.5px solid currentColor; border-radius: 2px; opacity: .7; }
