@@ -60,9 +60,11 @@ export function AboutModal(props: {
   // 检查/下载中轮询状态（主进程自动检查可能先于弹窗开始，这里把结果接上来）
   const phase = update?.phase;
   useEffect(() => {
-    // 发布日志是检查完成（available）之后主进程才异步补拉的：这里要多轮询一小会儿，
-    // 否则拿到 available 快照时 notes 还没到、轮询又已停止，日志永远不显示（用户实报）。
-    const waitingNotes = phase === 'available' && !update?.notes;
+    // 发布日志是检查完成（available / latest）之后主进程才异步补拉的：这里要多轮询一小会儿，
+    // 否则拿到快照时 notes 还没到、轮询又已停止，日志永远不显示（用户实报）。
+    const waitingNotes =
+      (phase === 'available' && !update?.notes) ||
+      (phase === 'latest' && Boolean(update?.latestVersion) && !update?.latestNotes);
     if (phase !== 'downloading' && phase !== 'checking' && !waitingNotes) return;
     const started = Date.now();
     const timer = window.setInterval(() => {
@@ -71,7 +73,7 @@ export function AboutModal(props: {
       if (waitingNotes && Date.now() - started > 10_000) window.clearInterval(timer);
     }, 700);
     return () => window.clearInterval(timer);
-  }, [phase, update?.notes]);
+  }, [phase, update?.notes, update?.latestVersion, update?.latestNotes]);
 
   const check = async () => {
     setBusy(true);
@@ -205,6 +207,10 @@ export function AboutModal(props: {
     update?.phase === 'downloading' ||
     update?.phase === 'downloaded';
   const releaseDate = update?.releaseDate ? update.releaseDate.slice(0, 10) : '';
+  const latestDate = update?.latestReleaseDate ? update.latestReleaseDate.slice(0, 10) : '';
+  /** 发布说明：有新版用新版本的，已是最新时展示线上最新 Release 的 */
+  const shownNotes =
+    update?.phase === 'available' ? update.notes : update?.phase === 'latest' ? update.latestNotes : undefined;
 
   return (
     <ModalShell
@@ -306,8 +312,16 @@ export function AboutModal(props: {
           </div>
         )}
 
+        {/* 已是最新：仍展示线上最新 Release 的版本/日期（发布说明见下方） */}
+        {update?.phase === 'latest' && update.latestVersion && (
+          <div className="small dim" style={{ marginTop: 2 }}>
+            {t('shell.about.updateLatestRelease', { version: update.latestVersion })}
+            {latestDate ? ` · ${latestDate}` : ''}
+          </div>
+        )}
+
         {/* 发布日志：Release 正文（Markdown 原文按纯文本展示，超长时区域内滚动） */}
-        {update?.phase === 'available' && update.notes && (
+        {shownNotes && (
           <div style={{ marginTop: 8 }}>
             <div className="dim small">{t('shell.about.updateNotes')}</div>
             <div
@@ -324,7 +338,7 @@ export function AboutModal(props: {
                 padding: '6px 8px',
               }}
             >
-              {update.notes}
+              {shownNotes}
             </div>
           </div>
         )}
@@ -357,6 +371,15 @@ export function AboutModal(props: {
             <button className="mini" disabled={busy} onClick={download}>
               {t('shell.about.updateDownload')}
             </button>
+            <button className="mini" onClick={openReleases}>
+              {t('shell.about.updateReleasePage')}
+            </button>
+          </div>
+        )}
+
+        {/* 已是最新：给个去发布页的入口，查看完整发布信息 */}
+        {update?.phase === 'latest' && update.latestVersion && (
+          <div className="row" style={{ gap: 8, marginTop: 8 }}>
             <button className="mini" onClick={openReleases}>
               {t('shell.about.updateReleasePage')}
             </button>

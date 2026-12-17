@@ -244,6 +244,7 @@ export const shell = {
   'shell.about.updateCheckingBtn': 'Checking...',
   'shell.about.updateConnecting': 'Connecting...',
   'shell.about.updateLatest': 'You are up to date',
+  'shell.about.updateLatestRelease': 'Latest release: v{version}',
   'shell.about.updateAvailable': 'New version v{version} is available',
   'shell.about.updateNotes': 'Release notes: ',
   'shell.about.updateDownloading': 'Downloading {percent}%',

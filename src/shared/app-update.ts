@@ -60,6 +60,10 @@ export interface AppUpdateStatus {
   sizeBytes?: number;
   /** 新版本的发布日志（GitHub Release 正文；拿不到时不显示） */
   notes?: string;
+  /** 线上最新 Release 的信息：phase=latest（已是最新）时也填充，「关于」里仍展示最新发布信息 */
+  latestVersion?: string;
+  latestReleaseDate?: string;
+  latestNotes?: string;
   /** 下载进度 0–100 */
   percent?: number;
   bytesPerSecond?: number;

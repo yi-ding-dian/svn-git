@@ -80,6 +80,9 @@ function resetCheck(): void {
   status.releaseDate = undefined;
   status.sizeBytes = undefined;
   status.notes = undefined;
+  status.latestVersion = undefined;
+  status.latestReleaseDate = undefined;
+  status.latestNotes = undefined;
   status.percent = undefined;
   status.bytesPerSecond = undefined;
   status.transferred = undefined;
@@ -159,10 +162,19 @@ function createUpdater(): AppUpdater {
       if (notes && status.version === info.version) status.notes = notes;
     });
   });
-  autoUpdater.on('update-not-available', () => {
+  autoUpdater.on('update-not-available', (info) => {
     status.phase = 'latest';
     status.version = undefined;
     status.error = undefined;
+    // 没有新版也带出线上最新 Release 的版本/日期/说明（「关于」展示最新发布信息）
+    const latestVersion = info?.version;
+    if (latestVersion) {
+      status.latestVersion = latestVersion;
+      status.latestReleaseDate = info.releaseDate;
+      void fetchReleaseNotes(latestVersion).then((notes) => {
+        if (notes && status.phase === 'latest' && status.latestVersion === latestVersion) status.latestNotes = notes;
+      });
+    }
   });
   autoUpdater.on('download-progress', (progress) => {
     status.phase = 'downloading';
@@ -476,6 +488,12 @@ async function doCheckNode(): Promise<AppUpdateStatus> {
       nodeActiveProxy = useProxy;
       if (compareVersions(latest.version, pkg.version) <= 0) {
         status.phase = 'latest';
+        // 已是最新也带出线上最新 Release 的版本/日期/说明（「关于」展示最新发布信息）
+        status.latestVersion = latest.version;
+        status.latestReleaseDate = latest.releaseDate;
+        void fetchReleaseNotes(latest.version).then((notes) => {
+          if (notes && status.phase === 'latest' && status.latestVersion === latest.version) status.latestNotes = notes;
+        });
         return snapshot();
       }
       status.phase = 'available';

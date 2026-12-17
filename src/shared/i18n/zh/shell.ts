@@ -246,6 +246,7 @@ export const shell = {
   'shell.about.updateCheckingBtn': '检查中…',
   'shell.about.updateConnecting': '正在连接…',
   'shell.about.updateLatest': '已是最新版本',
+  'shell.about.updateLatestRelease': '最新发布：v{version}',
   'shell.about.updateAvailable': '发现新版本 v{version}',
   'shell.about.updateNotes': '发布日志：',
   'shell.about.updateDownloading': '正在下载 {percent}%',
