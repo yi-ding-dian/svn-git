@@ -1814,6 +1814,15 @@ body.resizing .sb-resizer-grip { opacity: 0; }
 /* 双方都改到的同一行（后端按行号交集算出来，经 DiffRender 的 marks 传入）：只在 add/del 底色之上
    叠一层琥珀背景。别再加左侧竖条之类的装饰（加过一次，用户看了让去掉） */
 .diff .line.mark { background: rgba(210,153,34,.22); }
+/* 新增文件的行：隐藏逐行 '+' 后变成「行号列 + 语法高亮代码」两列（整文件新增由文件头徽标 + 淡绿底表达）；
+   普通文本用正文色（原来整行文字被染成绿色，语法 token 色显示不出来），token 保留高亮配色 */
+.diff .line.newfile { display: flex; align-items: baseline; gap: 10px; }
+.diff .line.newfile.add { color: var(--text); }
+.diff .line .diff-ln {
+  flex: 0 0 auto; min-width: 3.2em; text-align: right;
+  color: var(--dim); user-select: none; font-variant-numeric: tabular-nums;
+}
+.diff .line .diff-code { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-all; }
 
 /* ---------- 文件内容缩放（Ctrl+滚轮悬停在内容区；界面不动） ----------
    内容容器标了 data-content-zoom，字号基准 13px（.diff）乘以 --content-zoom（use-appearance 写入）。
