@@ -940,6 +940,14 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .grid-view.grid-size-s .grid-item { contain-intrinsic-block-size: auto 104px; }
 .grid-view.grid-size-l .grid-item { contain-intrinsic-block-size: auto 133px; }
 .tree-row { content-visibility: auto; contain-intrinsic-block-size: auto 26px; }
+/* 旧版 Chromium（<98）不支持 contain-intrinsic-size 的 auto 值，且 block-size 写法在那里不生效
+   （占位尺寸按 0 算 → 屏外条目/树行塌成 0）；回退成固定 shorthand 占位 */
+@supports not (contain-intrinsic-size: auto 20px) {
+  .grid-item { contain-intrinsic-size: 115px; }
+  .grid-view.grid-size-s .grid-item { contain-intrinsic-size: 104px; }
+  .grid-view.grid-size-l .grid-item { contain-intrinsic-size: 133px; }
+  .tree-row { contain-intrinsic-size: 26px; }
+}
 /* Ctrl+L 路径跳转输入 */
 .path-edit-input {
   width: 100%; font-family: inherit; font-size: 13px; padding: 3px 8px;
@@ -1231,7 +1239,9 @@ body.drag-trash-hot .drag-src {
    （实测 2368 行来回切换 300~400ms → 140~170ms） */
 .pv-line {
   display: flex; align-items: baseline; line-height: 1.55; font-family: var(--code-font, "JetBrains Mono", Consolas, monospace);
-  content-visibility: auto; contain-intrinsic-size: auto 20px;
+  /* 两行缺一不可：旧版 Chromium（Deepin Browser 93）不认识 `auto 20px` 写法会把整条声明丢掉
+     → 屏外行高度塌成 0、滚动/搜索定位全错，所以先给固定值 20px 兜底；新版用后面的 auto 记住实测行高 */
+  content-visibility: auto; contain-intrinsic-size: 20px; contain-intrinsic-size: auto 20px;
 }
 .pv-line .pv-src { white-space: pre-wrap; word-break: break-all; flex: 1; min-width: 0; }
 /* 版本 + 作者：**固定宽度、不换行**——宽度不够时长作者会被折成两行（"yi-ding-" / "dian"），
