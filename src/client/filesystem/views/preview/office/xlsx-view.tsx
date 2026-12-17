@@ -211,10 +211,17 @@ function rangeToHtml(sh: SheetData, range: CellRange): string {
   return out.join('');
 }
 
-export function XlsxView(props: { buf: ArrayBuffer }) {
+export function XlsxView(props: {
+  buf: ArrayBuffer;
+  /** 预览内搜索（查询词 / 当前匹配序号 / 命中数回报） */
+  searchQuery?: string;
+  searchActive?: number;
+  onSearchHits?: (count: number) => void;
+}) {
   const [book, setBook] = useState<{ names: string[]; sheets: SheetData[] } | null>(null);
   const [err, setErr] = useState('');
   const [active, setActive] = useState(0);
+  const { searchQuery, searchActive, onSearchHits } = props;
   /** 单元格选区（单击选中/拖动矩形；Ctrl+C 或右键菜单复制） */
   const [sel, setSel] = useState<CellRange | null>(null);
   /** 右键菜单位置（null = 不显示） */
@@ -225,6 +232,8 @@ export function XlsxView(props: { buf: ArrayBuffer }) {
   const [cellTip, setCellTip] = useState<{ text: string; left: number; cellTop: number; cellBottom: number } | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
   const tipTimerRef = useRef<number | null>(null);
+  /** 表格滚动区（搜索定位当前命中单元格 / 滚动在它内部进行） */
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const clearTipTimer = (): void => {
     if (tipTimerRef.current != null) {
@@ -324,6 +333,37 @@ export function XlsxView(props: { buf: ArrayBuffer }) {
       cancelled = true;
     };
   }, [props.buf]);
+
+  // 预览内搜索：按单元格匹配并加高亮类（不改表格子节点，避免和 React 渲染打架），
+  // 当前命中单元格在 .xlsx-scroll 内横纵居中滚动；命中数按单元格计
+  useEffect(() => {
+    const sc = scrollRef.current;
+    if (!sc) {
+      onSearchHits?.(0);
+      return;
+    }
+    sc.querySelectorAll<HTMLElement>('.xlsx-td.xlsx-search-hit').forEach((td) => {
+      td.classList.remove('xlsx-search-hit', 'xlsx-search-active');
+    });
+    const q = (searchQuery ?? '').trim().toLowerCase();
+    if (!q) {
+      onSearchHits?.(0);
+      return;
+    }
+    const hits: HTMLElement[] = [];
+    sc.querySelectorAll<HTMLElement>('.xlsx-td').forEach((td) => {
+      if ((td.textContent ?? '').toLowerCase().includes(q)) hits.push(td);
+    });
+    if (hits.length > 0) {
+      const activeIdx = (((searchActive ?? 0) % hits.length) + hits.length) % hits.length;
+      hits.forEach((td, i) => {
+        td.classList.add('xlsx-search-hit');
+        if (i === activeIdx) td.classList.add('xlsx-search-active');
+      });
+      hits[activeIdx]!.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+    }
+    onSearchHits?.(hits.length);
+  }, [book, active, searchQuery, searchActive, onSearchHits]);
 
   if (err) {
     return (
@@ -461,6 +501,7 @@ export function XlsxView(props: { buf: ArrayBuffer }) {
         ) : (
           <div
             className="xlsx-scroll"
+            ref={scrollRef}
             tabIndex={0}
             onMouseOver={onGridMouseOver}
             onMouseLeave={hideTipLater}

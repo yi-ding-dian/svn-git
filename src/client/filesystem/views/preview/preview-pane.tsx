@@ -309,6 +309,24 @@ export function PreviewPane(props: Props) {
    *  拿去编辑保存就会把这句话写进文件 —— 和 fileEnc 一样不给内联编辑 */
   const [fileTruncated, setFileTruncated] = useState(false);
   const isMd = target.name.toLowerCase().endsWith('.md');
+  /** 渲染型正文（Markdown 渲染预览 / Word / Excel）的 DOM 搜索命中数：由对应预览组件上报，
+   *  与源码行匹配数可能不同（这些正文不是按源码行渲染的） */
+  const [domSearchHits, setDomSearchHits] = useState(0);
+  const mdRenderView = !editing && mdPreview && isMd;
+  /** Word / Excel 办公预览可搜索（PDF 是 canvas，暂不支持预览内搜索） */
+  const officeSearchable = officeKind === 'docx' || officeKind === 'xlsx';
+  const domSearchView = mdRenderView || officeSearchable;
+  useEffect(() => {
+    setDomSearchHits(0);
+  }, [target.rel]);
+  /** 搜索「下一个」：DOM 搜索视图按命中数循环；其余走原有原文行/编辑器逻辑 */
+  const nextSearchMatch = (): void => {
+    if (domSearchView) {
+      if (domSearchHits > 0) setMatchIdx((i) => (i + 1) % domSearchHits);
+      return;
+    }
+    goNextMatch();
+  };
   /** 代码大纲（非 md）：浏览态与编辑态各一份——编辑态按草稿防抖解析，点条目让编辑器跳行 */
   const outlineItems = useSourceOutline(displayText ?? '', target.name, !editing && !isMd);
   const editOutlineItems = useSourceOutline(editing ? editTocText : '', target.name, editing && !isMd);
@@ -936,7 +954,7 @@ export function PreviewPane(props: Props) {
             </span>
           </Tooltip>
         )}
-        {!officeKind && !target.media && !target.archive && (searchActive ? (
+        {(!officeKind || officeSearchable) && !target.media && !target.archive && (searchActive ? (
           <span className="row" style={{ gap: 6 }}>
             <input
               autoFocus
@@ -950,17 +968,25 @@ export function PreviewPane(props: Props) {
               }}
               onKeyDown={(e) => {
                 if (isImeComposing(e)) return;
-                if (e.key === 'Enter') goNextMatch();
+                if (e.key === 'Enter') nextSearchMatch();
                 if (e.key === 'Escape') setSearchActive(false);
               }}
               style={{ width: 200 }}
             />
             <span className="dim small">
               {/* 无匹配 */}
-              {searchQ.trim() && matches.length > 0 ? `${matchIdx + 1}/${matches.length}` : searchQ.trim() ? t('fs.pv.noMatch') : ''}
+              {!searchQ.trim()
+                ? ''
+                : domSearchView
+                  ? domSearchHits > 0
+                    ? `${(matchIdx % domSearchHits) + 1}/${domSearchHits}`
+                    : t('fs.pv.noMatch')
+                  : matches.length > 0
+                    ? `${(matchIdx % matches.length) + 1}/${matches.length}`
+                    : t('fs.pv.noMatch')}
             </span>
             {/* 下一个 ↓ */}
-            <button className="mini" onClick={goNextMatch}>{t('fs.pv.next')}</button>
+            <button className="mini" onClick={nextSearchMatch}>{t('fs.pv.next')}</button>
           </span>
         ) : (
           // 🔍 搜索 (/)
@@ -1446,6 +1472,9 @@ export function PreviewPane(props: Props) {
             onDocxOutline={setDocxToc}
             onPage={setOfficePage}
             onPageJumpReady={registerPdfJump}
+            searchQuery={searchActive ? searchQ : ''}
+            searchActive={searchActive ? matchIdx : 0}
+            onSearchHits={setDomSearchHits}
           />
         ) : target.img ? (
           <ImageView
@@ -1469,7 +1498,15 @@ export function PreviewPane(props: Props) {
             <div style={{ marginTop: 8 }}>{t('fs.loading')}</div>
           </div>
         ) : mdPreview && target.name.toLowerCase().endsWith('.md') ? (
-          <MarkdownPreview text={displayText ?? ''} rel={target.rel} bodyRef={mdBodyRef} onImageClick={setImgViewer} />
+          <MarkdownPreview
+            text={displayText ?? ''}
+            rel={target.rel}
+            bodyRef={mdBodyRef}
+            onImageClick={setImgViewer}
+            searchQuery={searchActive ? searchQ : ''}
+            searchActive={searchActive ? matchIdx : 0}
+            onSearchHits={setDomSearchHits}
+          />
         ) : blameMode ? (
           <BlameLines
             visible={blameVisible}

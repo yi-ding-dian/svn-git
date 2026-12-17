@@ -1924,6 +1924,21 @@ textarea { resize: vertical; font-family: inherit; }
 
 /* ---------- Markdown 渲染预览（marked 输出原生标签） ---------- */
 .md-render { padding: 8px 14px; line-height: 1.75; word-break: break-word; }
+/* 预览内搜索：渲染型正文（Markdown 预览 / Word）里的命中高亮（当前匹配项更醒目） */
+mark.dom-search-hit {
+  background: rgba(210, 153, 34, .28); color: inherit; border-radius: 2px; padding: 0 1px;
+}
+mark.dom-search-hit.active {
+  background: rgba(210, 153, 34, .65); outline: 1px solid var(--warn);
+}
+/* Excel 预览搜索：按单元格高亮（用 outline，避免和选区/单元格样式的 inline box-shadow、背景冲突） */
+.xlsx-td.xlsx-search-hit {
+  outline: 2px solid rgba(210, 153, 34, .7); outline-offset: -2px;
+  background-color: rgba(210, 153, 34, .22) !important;
+}
+.xlsx-td.xlsx-search-hit.xlsx-search-active {
+  outline-color: var(--warn); background-color: rgba(210, 153, 34, .42) !important;
+}
 /* 发布历史的「更新说明」单行显示：Markdown 渲染出的段落等块级元素改为内联，
    父容器的 white-space: nowrap + text-overflow: ellipsis 才能生效 */
 .md-inline > * { display: inline; margin: 0; }

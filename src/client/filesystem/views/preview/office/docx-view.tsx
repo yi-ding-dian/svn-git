@@ -5,6 +5,7 @@ import { t } from '../../../../../shared/i18n/index.js';
 import type { TocItem } from '../../../../ui/md-toc.js';
 import { extractDocxOutline, type DocxHeading } from './docx-outline.js';
 import { pageGutter, scrollHostOf, useCtrlWheelZoom } from './office-shared.js';
+import { SEARCH_MARK_CLASS, clearSearchMarks, markSearchHits } from '../dom-search.js';
 
 // ---------------------------------------------------------------- DOCX
 
@@ -60,9 +61,14 @@ export function DocxView(props: {
   buf: ArrayBuffer;
   onOutline?: (items: TocItem[]) => void;
   onPage?: (info: { cur: number; total: number } | null) => void;
+  /** 预览内搜索（查询词 / 当前匹配序号 / 命中数回报） */
+  searchQuery?: string;
+  searchActive?: number;
+  onSearchHits?: (count: number) => void;
 }) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const { searchQuery, searchActive, onSearchHits } = props;
   const onOutlineRef = useRef(props.onOutline);
   onOutlineRef.current = props.onOutline;
   const onPageRef = useRef(props.onPage);
@@ -168,6 +174,24 @@ export function DocxView(props: {
       sec.style.zoom = String(scale);
     });
   }, [pageWidth, width, zoom, busy]);
+
+  // 预览内搜索：在 docx-preview 渲染好的 DOM 里给命中词包 <mark>，并把当前项滚到视口中间
+  // （顺手在渲染完成/缩放变化后重套；文档 DOM 由 docx-preview 直接写，不受 React 协调影响）
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    clearSearchMarks(host);
+    const q = (searchQuery ?? '').trim();
+    if (!q) {
+      onSearchHits?.(0);
+      return;
+    }
+    const hits = markSearchHits(host, q, searchActive ?? 0);
+    onSearchHits?.(hits);
+    host
+      .querySelector<HTMLElement>(`mark.${SEARCH_MARK_CLASS}.active`)
+      ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [searchQuery, searchActive, onSearchHits, busy, zoom, width]);
 
   // 当前页/总页数：docx-preview 不会像 Word 那样重排分页——无分页标记的长文档只生成一个连续
   // section（长卷）。按纸张宽度的 A4 比例做「虚拟分页」：内容总高 / 纸高 = 页数，

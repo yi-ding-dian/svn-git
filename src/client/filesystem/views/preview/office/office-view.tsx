@@ -30,10 +30,31 @@ export function OfficeBytesView(props: {
   onDocxOutline?: (items: TocItem[]) => void;
   onPage?: (info: { cur: number; total: number } | null) => void;
   onPageJumpReady?: (jump: ((page: number) => void) | null) => void;
+  /** 预览内搜索（仅 Word / Excel 使用）：查询词、当前匹配序号（0-based）、命中总数上报 */
+  searchQuery?: string;
+  searchActive?: number;
+  onSearchHits?: (count: number) => void;
 }) {
   if (props.kind === 'pdf') return <PdfView buf={props.buf} onPage={props.onPage} onJumpReady={props.onPageJumpReady} />;
-  if (props.kind === 'docx') return <DocxView buf={props.buf} onOutline={props.onDocxOutline} onPage={props.onPage} />;
-  return <XlsxView buf={props.buf} />;
+  if (props.kind === 'docx')
+    return (
+      <DocxView
+        buf={props.buf}
+        onOutline={props.onDocxOutline}
+        onPage={props.onPage}
+        searchQuery={props.searchQuery}
+        searchActive={props.searchActive}
+        onSearchHits={props.onSearchHits}
+      />
+    );
+  return (
+    <XlsxView
+      buf={props.buf}
+      searchQuery={props.searchQuery}
+      searchActive={props.searchActive}
+      onSearchHits={props.onSearchHits}
+    />
+  );
 }
 
 export function OfficeView(props: {
@@ -46,6 +67,10 @@ export function OfficeView(props: {
   onPage?: (info: { cur: number; total: number } | null) => void;
   /** PDF 页码跳转函数注册（底部悬浮页码点击输入跳转用） */
   onPageJumpReady?: (jump: ((page: number) => void) | null) => void;
+  /** 预览内搜索（仅 Word / Excel 使用） */
+  searchQuery?: string;
+  searchActive?: number;
+  onSearchHits?: (count: number) => void;
 }) {
   const [buf, setBuf] = useState<ArrayBuffer | null>(null);
   const [err, setErr] = useState('');
@@ -110,6 +135,9 @@ export function OfficeView(props: {
       onDocxOutline={props.onDocxOutline}
       onPage={props.onPage}
       onPageJumpReady={props.onPageJumpReady}
+      searchQuery={props.searchQuery}
+      searchActive={props.searchActive}
+      onSearchHits={props.onSearchHits}
     />
   );
 }
