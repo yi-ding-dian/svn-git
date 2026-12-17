@@ -234,7 +234,7 @@ export function GitInfoModal(props: {
                   </button>
                   <span className="dim small">{t('repo.sshGen.pathHint')}</span>
                 </div>
-                {/* 仅对 github.com 的 SSH 连接生效；可在项目根运行 gen-ssh-key.sh 生成项目内私钥 */}
+                {/* 仅对 github.com 的 SSH 连接生效；点上方「生成 SSH 密钥…」一键生成并配置 */}
                 <div className="dim small" style={{ marginTop: 6 }}>{t('ops.gitInfo.sshKeyHint')}</div>
                 <label className="row small" style={{ gap: 6, marginTop: 8, cursor: 'pointer' }}>
                   <input type="checkbox" checked={sshTerminal} onChange={(e) => setSshTerminal(e.target.checked)} />

@@ -177,7 +177,7 @@ export const ops = {
   'ops.gitInfo.authErr': '保存凭据失败: {msg}',
   'ops.gitInfo.sshKeyLabel': 'SSH 私钥',
   'ops.gitInfo.sshKeyPlaceholder': '留空用系统默认（~/.ssh/id_ed25519）',
-  'ops.gitInfo.sshKeyHint': '仅对 github.com 的 SSH 连接生效；可在项目根运行 gen-ssh-key.sh 生成项目内私钥',
+  'ops.gitInfo.sshKeyHint': '仅对 github.com 的 SSH 连接生效；点「生成 SSH 密钥…」可一键生成、添加到 GitHub 并测试连接',
   'ops.gitInfo.sshTerminal': '终端 git 也使用此私钥',
   'ops.gitInfo.sshTerminalHint':
     '保存后应用自动写入 ~/.ssh/config（仅 github.com），终端里直接 git 也能用；开启后 github.com 的默认 SSH 身份会切到该私钥，影响其他 GitHub 账号的终端推送',

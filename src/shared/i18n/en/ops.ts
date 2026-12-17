@@ -176,7 +176,7 @@ export const ops = {
   'ops.gitInfo.authErr': 'Failed to save credentials: {msg}',
   'ops.gitInfo.sshKeyLabel': 'SSH Private Key',
   'ops.gitInfo.sshKeyPlaceholder': 'Leave empty to use the system default (~/.ssh/id_ed25519)',
-  'ops.gitInfo.sshKeyHint': 'Only applies to SSH connections to github.com; run gen-ssh-key.sh in the project root to create a project-local key',
+  'ops.gitInfo.sshKeyHint': 'Only applies to SSH connections to github.com; click "Generate SSH key…" to create one, add it to GitHub and test the connection',
   'ops.gitInfo.sshTerminal': 'Also use this key for git in the terminal',
   'ops.gitInfo.sshTerminalHint':
     'On save, the app writes it to ~/.ssh/config (github.com only), so git in the terminal works too. Enabling this switches the default SSH identity for github.com to this key, affecting terminal pushes for other GitHub accounts',

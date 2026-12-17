@@ -118,6 +118,7 @@ export function optionDescOf(input: string, recent: string): string | null {
   const v = input.trim();
   if (!/^\d{1,2}$/.test(v) && !/^[a-zA-Z]$/.test(v)) return null;
   // 脚本可能给选项上色：先剥 ANSI，再按行解析
+  // eslint-disable-next-line no-control-regex -- 要匹配的就是 ESC(0x1b) 本身，不用控制字符没法写这个正则
   const plain = recent.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
   const esc = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // 支持 `4)` `[4]` `4.` `4:` `4、`；分隔符必须存在，避免把「4 个文件」当成选项
