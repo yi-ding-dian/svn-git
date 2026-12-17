@@ -528,6 +528,8 @@ export function App() {
                       type: repo?.type ?? 'git',
                       rel: path,
                       name,
+                      // 对比视图里的文件都是版本化文件：给空状态码让预览保留「追溯」等操作
+                      code: '',
                       mode: 'raw',
                       full: true,
                       fromDiff: true,

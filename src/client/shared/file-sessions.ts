@@ -17,6 +17,9 @@ export interface FileSession {
   rel: string;
   /** 文件名（胶囊显示用） */
   name: string;
+  /** 条目状态码（''=干净；'?'=未版本化；'I'=忽略 等）：恢复预览时带回去，
+   *  否则未版本化文件会被当成干净文件（显示「追溯」等不该有的操作） */
+  code?: string;
   mode: 'raw' | 'md' | 'editing';
   /** 编辑/预览是否有未保存的草稿 */
   dirty?: boolean;

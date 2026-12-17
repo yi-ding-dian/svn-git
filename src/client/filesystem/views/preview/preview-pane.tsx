@@ -533,6 +533,7 @@ export function PreviewPane(props: Props) {
       type: props.repoType,
       rel: target.rel,
       name: target.name,
+      ...(target.code !== undefined ? { code: target.code } : null),
       mode,
       dirty: editing ? editDirty : Boolean(draftText && text !== null && draftText !== text),
       line: editing ? cursorLine : jumpLine,
@@ -1016,8 +1017,15 @@ export function PreviewPane(props: Props) {
           </Tooltip>
         )}
         {/* 追溯：只给有版本历史的文件。DIR 项目（无版本控制）以及未版本化（?）/ 忽略（I）
-            的文件都没有提交记录，不显示这个入口（而不是显示一个禁用按钮——整目录都是灰按钮） */}
-        {props.repoType !== 'dir' && target.code !== '?' && target.code !== 'I' && !officeKind && !target.media && !target.archive && (
+            的文件都没有提交记录，不显示这个入口（而不是显示一个禁用按钮——整目录都是灰按钮）。
+            code 未知（内容搜索跳入等场景）也不显示，避免对未版本化文件发出必然失败的 blame 请求 */}
+        {props.repoType !== 'dir' &&
+          target.code !== undefined &&
+          target.code !== '?' &&
+          target.code !== 'I' &&
+          !officeKind &&
+          !target.media &&
+          !target.archive && (
           <button
             className={`mini ${blameMode ? 'primary' : ''}`}
             onClick={() => void toggleBlame()}

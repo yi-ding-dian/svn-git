@@ -212,6 +212,8 @@ export function FsView(props: Props) {
       setPreview({
         name: p.name,
         rel: p.rel,
+        // 恢复条目状态码：未版本化（?）/忽略（I）等状态决定预览工具栏显示哪些操作（如「追溯」）
+        ...(p.code !== undefined ? { code: p.code } : null),
         // 图片必须带 img：原来没传，双击能正常看的图片从胶囊打开会被当文本读（卡死）
         ...(isImageFile(p.rel) ? { img: true } : null),
         ...(mediaKindOf(p.rel) ? { media: mediaKindOf(p.rel)! } : null),

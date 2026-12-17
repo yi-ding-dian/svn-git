@@ -411,6 +411,7 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
           type: s.repoType,
           rel: row.rel,
           name: row.name,
+          code: row.code,
           mode: 'raw',
           listDir: pos?.dir,
           listScroll: pos?.scrollTop,
