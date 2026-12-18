@@ -1,6 +1,6 @@
 /** PDF 预览：pdfjs-dist legacy 按需渲染到 canvas（占位页 + 可视区渲染 + 离屏释放），
  *  连续滚动 + 适应宽度 + Ctrl+滚轮缩放 + 翻页/页码点击可编辑跳转。 */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../../../../shared/i18n/index.js';
 import { isImeComposing } from '../../../../shared/utils.js';
 import type { TocItem } from '../../../../ui/md-toc.js';
@@ -63,9 +63,11 @@ interface PdfOutlineNode {
   items?: PdfOutlineNode[];
 }
 
-/** 解析 PDF 内置书签（大纲）→ 目录树（层级 + 1-based 页码）。
+/** 解析 PDF 内置书签（大纲）→ 目录树（层级 + 1-based 页码 + 页内纵向比例）。
  *  书签是 PDF 的可选特性：无书签/解析失败返回 []（不显示目录按钮）。
- *  dest 可能是命名目标（string，需 getDestination 解析）或已解析的目标数组（首项为页 ref 或页索引）。 */
+ *  dest 可能是命名目标（string，需 getDestination 解析）或已解析的目标数组；除页码外还带页内坐标
+ *  （同一页可能有多个书签，如 4)配送保障措施 / 9.2售后服务方案 / 1)全国服务网点设置 共处一页，
+ *  只按页码区分会导致点 A 高亮 B、也跳不到具体位置）。 */
 async function buildPdfOutline(doc: import('pdfjs-dist').PDFDocumentProxy): Promise<TocItem[]> {
   let raw: PdfOutlineNode[] | null = null;
   try {
@@ -74,18 +76,48 @@ async function buildPdfOutline(doc: import('pdfjs-dist').PDFDocumentProxy): Prom
     return [];
   }
   if (!raw || raw.length === 0) return [];
-  const resolvePage = async (dest: unknown): Promise<number | null> => {
+  interface ResolvedDest {
+    page: number;
+    yRatio?: number;
+  }
+  const resolveDest = async (dest: unknown): Promise<ResolvedDest | null> => {
     try {
       let d: unknown = dest;
       if (typeof d === 'string') d = await doc.getDestination(d);
       if (!Array.isArray(d) || d.length === 0) return null;
       const first: unknown = d[0];
-      if (typeof first === 'number') return first + 1;
-      if (first && typeof first === 'object' && 'num' in first && 'gen' in first) {
-        const idx = await doc.getPageIndex(first as unknown as { num: number; gen: number });
-        return idx + 1;
+      let page: number;
+      if (typeof first === 'number') page = first + 1;
+      else if (first && typeof first === 'object' && 'num' in first && 'gen' in first) {
+        page = (await doc.getPageIndex(first as unknown as { num: number; gen: number })) + 1;
+      } else {
+        return null;
       }
-      return null;
+      if (page < 1 || page > doc.numPages) return null;
+      // 目标页内位置：dest 形如 [ref, {name:'XYZ'}, left, top, zoom] / [ref, {name:'FitH'}, top] /
+      // [ref, {name:'FitR'}, left, bottom, right, top]；PDF 坐标 y 向上，换算成距页顶比例 0..1
+      const modeRaw = d[1];
+      const mode =
+        modeRaw && typeof modeRaw === 'object' && 'name' in modeRaw
+          ? String((modeRaw as { name?: unknown }).name ?? '')
+          : '';
+      let top: number | undefined;
+      if (mode === 'XYZ') top = typeof d[3] === 'number' ? d[3] : undefined;
+      else if (mode === 'FitH' || mode === 'FitBH') top = typeof d[2] === 'number' ? d[2] : undefined;
+      else if (mode === 'FitR') top = typeof d[5] === 'number' ? d[5] : undefined;
+      if (top == null) return { page };
+      try {
+        const pg = await doc.getPage(page);
+        const view = (pg.view ?? []) as number[];
+        const y0 = view[1] ?? 0;
+        const y1 = view[3] ?? 0;
+        const h = Math.max(1, y1 - y0);
+        const ratio = (y1 - top) / h;
+        if (!Number.isFinite(ratio)) return { page };
+        return { page, yRatio: Math.max(0, Math.min(1, ratio)) };
+      } catch {
+        return { page };
+      }
     } catch {
       return null;
     }
@@ -95,10 +127,10 @@ async function buildPdfOutline(doc: import('pdfjs-dist').PDFDocumentProxy): Prom
   const walk = async (nodes: PdfOutlineNode[], depth: number): Promise<void> => {
     for (const node of nodes) {
       const title = String(node.title ?? '').trim();
-      const page = node.dest != null ? await resolvePage(node.dest) : null;
+      const target = node.dest != null ? await resolveDest(node.dest) : null;
       // 无目标页的书签（外链/解析不出页码）不生成条目，但仍递归其子项
-      if (title && page != null) {
-        out.push({ level: Math.min(6, depth), text: title, id: `pdf-outline-${seq++}`, page });
+      if (title && target) {
+        out.push({ level: Math.min(6, depth), text: title, id: `pdf-outline-${seq++}`, page: target.page, yRatio: target.yRatio });
       }
       if (Array.isArray(node.items) && node.items.length > 0) await walk(node.items, depth + 1);
     }
@@ -112,8 +144,8 @@ async function buildPdfOutline(doc: import('pdfjs-dist').PDFDocumentProxy): Prom
 export function PdfView(props: {
   buf: ArrayBuffer;
   onPage?: (info: { cur: number; total: number } | null) => void;
-  /** 注册页码跳转函数（预览器底部悬浮页码点击输入跳转用）；卸载时传 null */
-  onJumpReady?: (jump: ((page: number) => void) | null) => void;
+  /** 注册页码跳转函数（预览器底部悬浮页码点击输入跳转用；yRatio 为页内纵向比例，可选）；卸载时传 null */
+  onJumpReady?: (jump: ((page: number, yRatio?: number) => void) | null) => void;
   /** PDF 内置书签目录（解析完成后上报；无书签上报空数组） */
   onOutline?: (items: TocItem[]) => void;
   /** 当前阅读页对应的书签条目 id（无匹配为 null） */
@@ -135,6 +167,12 @@ export function PdfView(props: {
   const [err, setErr] = useState('');
   /** 解析出的 PDF 内置书签目录（无书签 = 空数组） */
   const [outline, setOutline] = useState<TocItem[]>([]);
+  const outlineRef = useRef<TocItem[]>([]);
+  outlineRef.current = outline;
+  /** 当前页与视口顶部在该页内的纵向比例（active 高亮按「页 + 页内位置」判定，同页多书签能区分） */
+  const currentRef = useRef(1);
+  const pageRatioRef = useRef(0);
+  const lastActiveRef = useRef<string | null>(null);
   /** 页码输入态（点击页码进入；null = 非编辑态）；回车跳转、Esc/失焦取消 */
   const [pageInput, setPageInput] = useState<string | null>(null);
   const { zoom, zoomTip, zoomAnchorRef } = useCtrlWheelZoom(wrapRef);
@@ -171,6 +209,29 @@ export function PdfView(props: {
     };
   }, [props.buf]);
 
+  /** 计算并上报高亮目录项：按「页 + 视口顶部在该页内比例」判定（同页多个书签才能区分）；
+   *  取当前位置之前（页 < cur，或页 == cur 且 yRatio <= 视口比例）中页最大、页内最靠后的条目 */
+  const reportActive = useCallback((cur: number, ratio: number) => {
+    let active: string | null = null;
+    let bestPage = -1;
+    let bestY = -1;
+    for (const it of outlineRef.current) {
+      const p = it.page ?? 0;
+      if (p <= 0) continue;
+      const y = it.yRatio ?? 0;
+      if (!(p < cur || (p === cur && y <= ratio + 0.03))) continue;
+      if (p > bestPage || (p === bestPage && y >= bestY)) {
+        bestPage = p;
+        bestY = y;
+        active = it.id;
+      }
+    }
+    if (lastActiveRef.current !== active) {
+      lastActiveRef.current = active;
+      onOutlineActiveRef.current?.(active);
+    }
+  }, []);
+
   // 解析 PDF 内置书签（大纲）并上报给预览器渲染目录；无书签则上报空数组
   useEffect(() => {
     const doc = pdfRef.current;
@@ -179,31 +240,15 @@ export function PdfView(props: {
     void (async () => {
       const items = await buildPdfOutline(doc);
       if (cancelled) return;
+      outlineRef.current = items;
       setOutline(items);
       onOutlineRef.current?.(items);
+      reportActive(currentRef.current, pageRatioRef.current);
     })();
     return () => {
       cancelled = true;
     };
-  }, [docVersion]);
-
-  // 目录高亮：当前页落在哪个书签区间（取 page <= current 的最大页书签；封面等首书签之前为 null）
-  useEffect(() => {
-    if (outline.length === 0) {
-      onOutlineActiveRef.current?.(null);
-      return;
-    }
-    let active: string | null = null;
-    let best = -1;
-    for (const it of outline) {
-      const p = it.page ?? 0;
-      if (p > 0 && p <= current && p >= best) {
-        best = p;
-        active = it.id;
-      }
-    }
-    onOutlineActiveRef.current?.(active);
-  }, [outline, current]);
+  }, [docVersion, reportActive]);
 
   // 容器宽度（适应宽度基准）
   useEffect(() => {
@@ -407,7 +452,7 @@ export function PdfView(props: {
     };
   }, [docVersion, width, zoom, zoomAnchorRef]);
 
-  // 滚动时更新当前页码
+  // 滚动时更新当前页码 + 视口页内比例，并刷新目录高亮
   useEffect(() => {
     const scroller = scrollHostOf(wrapRef.current);
     if (!scroller) return;
@@ -416,36 +461,54 @@ export function PdfView(props: {
       if (!host) return;
       const top = scroller.getBoundingClientRect().top;
       let cur = 1;
+      let curEl: HTMLElement | null = null;
       host.querySelectorAll<HTMLElement>('.pdf-page').forEach((el, idx) => {
-        if (el.getBoundingClientRect().top - top <= 100) cur = idx + 1;
+        if (el.getBoundingClientRect().top - top <= 100) {
+          cur = idx + 1;
+          curEl = el;
+        }
       });
+      currentRef.current = cur;
       setCurrent(cur);
+      const elNow = curEl as HTMLElement | null;
+      if (elNow) {
+        const r = elNow.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (top - r.top) / Math.max(1, r.height)));
+        pageRatioRef.current = ratio;
+        reportActive(cur, ratio);
+      }
     };
     scroller.addEventListener('scroll', onScroll, { passive: true });
     return () => scroller.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [reportActive]);
 
   // 上报当前页/总页数（预览区底部悬浮页码指示用）
   useEffect(() => {
     onPageRef.current?.(pages > 0 ? { cur: current, total: pages } : null);
   }, [pages, current]);
 
-  const gotoPage = (n: number): void => {
+  const gotoPage = (n: number, yRatio?: number): void => {
     const target = Math.min(Math.max(1, n), Math.max(1, pages));
     const scroller = scrollHostOf(wrapRef.current);
     const el = pagesRef.current?.querySelector<HTMLElement>(`.pdf-page[data-page="${target}"]`);
     if (!scroller || !el) return;
-    const top = scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
+    const r = el.getBoundingClientRect();
+    // yRatio：目录书签目标在页内的纵向比例（0=页顶），滚动到具体位置而不只是页顶
+    const frac = yRatio != null ? Math.max(0, Math.min(1, yRatio)) : 0;
+    const top = scroller.scrollTop + r.top - scroller.getBoundingClientRect().top - 8 + frac * r.height;
     scroller.scrollTo({ top, behavior: 'smooth' });
+    currentRef.current = target;
     setCurrent(target);
+    pageRatioRef.current = frac;
+    reportActive(target, frac);
   };
-  /** 对外暴露跳页能力（底部悬浮页码可点击输入）：每次渲染更新到最新 gotoPage 实现 */
-  const gotoRef = useRef<(n: number) => void>(() => {});
+  /** 对外暴露跳页能力（底部悬浮页码可点击输入 / 目录书签带页内位置）：每次渲染更新到最新 gotoPage 实现 */
+  const gotoRef = useRef<(n: number, yRatio?: number) => void>(() => {});
   gotoRef.current = gotoPage;
   useEffect(() => {
     const cb = props.onJumpReady;
     if (!cb) return;
-    cb((n: number) => gotoRef.current(n));
+    cb((n: number, yRatio?: number) => gotoRef.current(n, yRatio));
     return () => cb(null);
   }, [props.onJumpReady]);
 

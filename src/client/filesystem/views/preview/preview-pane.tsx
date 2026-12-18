@@ -240,11 +240,11 @@ export function PreviewPane(props: Props) {
   /** 办公文档当前页/总页数（预览区底部中央悬浮页码指示；null = 不显示） */
   const [officePage, setOfficePage] = useState<{ cur: number; total: number } | null>(null);
   const [indicatorPos, setIndicatorPos] = useState<{ left: number; bottom: number } | null>(null);
-  /** PDF 页码跳转函数（PdfView 注册；仅 PDF 时底部悬浮页码可点击输入跳转） */
-  const pdfJumpRef = useRef<((page: number) => void) | null>(null);
+  /** PDF 页码跳转函数（PdfView 注册；仅 PDF 时底部悬浮页码可点击输入跳转，目录书签可带页内位置 yRatio） */
+  const pdfJumpRef = useRef<((page: number, yRatio?: number) => void) | null>(null);
   const [pdfCanJump, setPdfCanJump] = useState(false);
   const [pageIndicatorEdit, setPageIndicatorEdit] = useState<string | null>(null);
-  const registerPdfJump = useCallback((fn: ((page: number) => void) | null) => {
+  const registerPdfJump = useCallback((fn: ((page: number, yRatio?: number) => void) | null) => {
     pdfJumpRef.current = fn;
     setPdfCanJump(Boolean(fn));
   }, []);
@@ -1409,7 +1409,7 @@ export function PreviewPane(props: Props) {
           onJump={(id) => {
             if (officeKind === 'pdf') {
               const item = officeToc.find((x) => x.id === id);
-              if (item?.page != null) pdfJumpRef.current?.(item.page);
+              if (item?.page != null) pdfJumpRef.current?.(item.page, item.yRatio);
             } else {
               scrollToDocxHeading(id);
             }

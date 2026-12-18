@@ -32,7 +32,7 @@ export function OfficeBytesView(props: {
   /** PDF 当前阅读页对应的目录项 id（Word 高亮由预览器按滚动位置计算） */
   onOutlineActive?: (id: string | null) => void;
   onPage?: (info: { cur: number; total: number } | null) => void;
-  onPageJumpReady?: (jump: ((page: number) => void) | null) => void;
+  onPageJumpReady?: (jump: ((page: number, yRatio?: number) => void) | null) => void;
   /** 预览内搜索（仅 Word / Excel 使用）：查询词、当前匹配序号（0-based）、命中总数上报 */
   searchQuery?: string;
   searchActive?: number;
@@ -79,8 +79,8 @@ export function OfficeView(props: {
   onOutlineActive?: (id: string | null) => void;
   /** 当前页/总页数（预览区底部悬浮页码指示用）；null = 不显示（如 Excel 无分页） */
   onPage?: (info: { cur: number; total: number } | null) => void;
-  /** PDF 页码跳转函数注册（底部悬浮页码点击输入跳转用） */
-  onPageJumpReady?: (jump: ((page: number) => void) | null) => void;
+  /** PDF 页码跳转函数注册（底部悬浮页码点击输入跳转用；yRatio 为页内位置，可选） */
+  onPageJumpReady?: (jump: ((page: number, yRatio?: number) => void) | null) => void;
   /** 预览内搜索（仅 Word / Excel 使用） */
   searchQuery?: string;
   searchActive?: number;

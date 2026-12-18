@@ -22,6 +22,8 @@ export interface TocItem {
   id: string;
   /** PDF 内置书签目录用：目标页码（1-based）；md / Word 目录不用（跳转走锚点 id） */
   page?: number;
+  /** PDF 内置书签目录用：目标在页内的纵向比例（0=页顶，1=页底）；同页多个书签靠它区分跳转位置与高亮 */
+  yRatio?: number;
 }
 
 /** 目录树本体：可见行计算、缩进、折叠、当前章节高亮、点击跳转。

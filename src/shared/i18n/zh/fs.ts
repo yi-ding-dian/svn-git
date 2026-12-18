@@ -780,6 +780,8 @@ export const fs = {
   // 全屏阅读的左侧常驻目录栏（Word 导航窗格式）：默认展开，可收起
   'fs.pv.tocDockHide': '收起目录',
   'fs.pv.tocDockShow': '显示目录',
+  // 目录栏右缘分隔条：拖动调整宽度，双击恢复默认
+  'fs.pv.tocDockResize': '拖动调整目录栏宽度（双击恢复默认）',
   // ---- 代码大纲（非 md：函数 / 类 / 方法，点击跳到源码行）----
   'fs.pv.outlineCount': '大纲 ({n})',
   'fs.pv.outlineTitle': '代码大纲：函数 / 类 / 方法（点击跳到对应行）',

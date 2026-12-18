@@ -779,6 +779,8 @@ export const fs = {
   // Fullscreen reading: persistent outline panel on the left (Word-style navigation pane)
   'fs.pv.tocDockHide': 'Hide outline',
   'fs.pv.tocDockShow': 'Show outline',
+  // Right edge of the outline panel: drag to resize, double-click to reset
+  'fs.pv.tocDockResize': 'Drag to resize the outline panel (double-click to reset)',
   // ---- Code outline (non-Markdown: functions / classes / methods) ----
   'fs.pv.outlineCount': 'Outline ({n})',
   'fs.pv.outlineTitle': 'Code outline: functions / classes / methods (click to jump to a line)',

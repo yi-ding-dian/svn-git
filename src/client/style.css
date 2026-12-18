@@ -1312,7 +1312,8 @@ body.drag-trash-hot .drag-src {
 .sb-resizer,
 .sidebar-resize,
 .search-resize,
-.merge-resizer {
+.merge-resizer,
+.toc-dock-resize {
   cursor: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNOSAxMkgybTAgMCAzLTNtLTMgMyAzIDNNMTUgMTJoN20wIDAtMy0zbTMgMy0zIDNNMTIgNHYxNiIvPjwvZz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiMxZjIzMjgiIHN0cm9rZS13aWR0aD0iMS40IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik05IDEySDJtMCAwIDMtM20tMyAzIDMgM00xNSAxMmg3bTAgMC0zLTNtMyAzLTMgM00xMiA0djE2Ii8+PC9nPjwvc3ZnPg==") 12 12, col-resize;
 }
 /* 中间连接带：左右差异块之间的曲线/色带（Beyond Compare 风格）。
@@ -2033,13 +2034,25 @@ mark.dom-search-hit.active {
 .pv-body { flex: 1; min-height: 0; display: flex; }
 /* 正文在 flex 行里必须能收缩：否则长代码行会把目录栏挤没（min-width:auto 的默认行为） */
 .pv-body > * { min-width: 0; }
+/* 目录栏外壳：承担 flex 宽度（可被右缘分隔条拖动改），内部 .pv-toc-dock 滚动 */
+.pv-toc-dock-shell {
+  position: relative; flex: 0 0 auto;
+  width: clamp(200px, 16vw, 300px);
+  display: flex;
+}
+/* 窄窗口别把正文挤扁 */
+@media (max-width: 820px) { .pv-toc-dock-shell { width: 180px; } }
 .pv-toc-dock {
-  flex: 0 0 auto; width: clamp(200px, 16vw, 300px);
+  flex: 1 1 auto; min-width: 0;
   overflow-y: auto;
   background: var(--panel); border-right: 1px solid var(--border);
 }
-/* 窄窗口别把正文挤扁 */
-@media (max-width: 820px) { .pv-toc-dock { width: 180px; } }
+/* 右缘分隔条：拖动调整目录栏宽度（双击恢复默认）；不随目录内容滚动 */
+.toc-dock-resize {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 6px;
+  cursor: col-resize; z-index: 5;
+}
+.toc-dock-resize:hover { background: var(--accent); opacity: .35; }
 /* 栏头吸顶：长文档翻目录时「目录 (n) / ×」一直在 */
 .pv-toc-dock-head {
   position: sticky; top: 0; z-index: 1;
