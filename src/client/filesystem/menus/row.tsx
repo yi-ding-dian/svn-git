@@ -410,7 +410,8 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
           rel: row.rel,
           name: row.name,
           code: row.code,
-          mode: 'raw',
+          // md 文件稍后看后默认进渲染预览；其它文件仍原文
+          mode: !row.isDir && row.name.toLowerCase().endsWith('.md') ? 'md' : 'raw',
           ts: Date.now(),
         });
         // 从文件/文件夹那一行的位置起飞（右键菜单点在行上，但起点应是文件本身）；行找不到时退回点击位置

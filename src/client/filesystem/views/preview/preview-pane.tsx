@@ -146,7 +146,13 @@ export function PreviewPane(props: Props) {
   /** 内容搜索跳入的定位行（1-based；渲染高亮 + 文本就绪后滚动居中） */
   const [jumpLine, setJumpLine] = useState<number | undefined>(target.line);
   // md 文件渲染预览模式（预览按钮切换；false=原文高亮，true=Markdown 渲染）
-  const [mdPreview, setMdPreview] = useState(false);
+  // md 文件默认进入渲染预览（带行号跳入 / 胶囊恢复 raw 或 editing 时仍走原文/编辑）
+  const [mdPreview, setMdPreview] = useState(
+    () =>
+      props.target.name.toLowerCase().endsWith('.md') &&
+      props.target.line == null &&
+      (!props.target.restore || props.target.restore.mode === 'md'),
+  );
   /** 追溯（Blame）：状态、按修改人筛选、悬浮提交说明（hook 管理数据与交互） */
   const {
     blameMode,
@@ -364,7 +370,13 @@ export function PreviewPane(props: Props) {
 
   // 目标变化（FsView 每次打开都写入新对象）→ 重置内部模式并重新读取内容
   useEffect(() => {
-    setMdPreview(false); // 重新打开文件回到原文模式
+    // md 文件默认进入渲染预览；带行号跳入（内容搜索等）保持原文以定位行；
+    // 从胶囊恢复时按会话模式：md=预览、raw/editing=原文/编辑（不抢快照模式）
+    setMdPreview(
+      target.name.toLowerCase().endsWith('.md') &&
+        target.line == null &&
+        (!target.restore || target.restore.mode === 'md'),
+    );
     setFull(Boolean(target.full)); // 重新打开文件按目标设置全屏（对比视图「全屏」复用）
     setMdThemePop(null); // 关掉可能开着的 md 主题气泡（主题本身是持久偏好，不重置）
     // 换文件必须退出内联编辑：InlineEditor 的草稿只在挂载时取初值，不退出的话，
@@ -426,6 +438,7 @@ export function PreviewPane(props: Props) {
       setEditing(true);
     } else {
       if (r.mode === 'md') setMdPreview(true);
+      else if (r.mode === 'raw') setMdPreview(false);
       if (r.scrollTop != null) {
         const top = r.scrollTop;
         requestAnimationFrame(() => {
