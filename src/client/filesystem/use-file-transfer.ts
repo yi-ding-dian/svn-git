@@ -329,9 +329,15 @@ export interface ClipItem {
 export interface Clip {
   mode: 'copy' | 'cut';
   items: ClipItem[];
-  /** 入剪贴板时的仓库根：粘到别的项目时 rel 不再有意义，直接作废 */
+  /** 入剪贴板时的仓库根：跨项目粘贴时用它拼源文件绝对路径（和当前项目根不同即跨项目） */
   repoRoot: string;
 }
+
+/** 应用内文件剪贴板：放模块级而不是 FsView 组件 state ——
+ *  切换项目时 FsView 会按 `repo.root` 重新挂载（app.tsx 的 key），组件内 state 会丢，
+ *  导致在项目 A 复制后切到项目 B 就粘贴不了（跨项目粘贴依赖它跨重挂载保留）。
+ *  仅当前页面生命周期内有效（刷新丢失）；「取消复制 / 剪切」或跨项目剪切粘贴完成后清空。 */
+let sharedClip: Clip | null = null;
 
 /** 未版本化条目（版本库不认识它，只能纯文件系统搬） */
 const isUnversioned = (code: string): boolean => code === '?' || code === 'I';
@@ -417,7 +423,12 @@ export function useCopyPaste(opts: {
   /** 搬运完成后刷新当前目录 */
   onDone: () => void;
 }) {
-  const [clip, setClip] = useState<Clip | null>(null);
+  /** 初值取模块级剪贴板（切项目 FsView 重挂载后仍保留）；写入同时更新模块级 */
+  const [clip, setClipState] = useState<Clip | null>(sharedClip);
+  const setClip = useCallback((c: Clip | null): void => {
+    sharedClip = c;
+    setClipState(c);
+  }, []);
   const busy = useRef(false); // 粘贴进行中：忽略重复触发（连按 Ctrl+V）
   const optsRef = useRef(opts);
   optsRef.current = opts;
@@ -515,7 +526,7 @@ export function useCopyPaste(opts: {
     } finally {
       busy.current = false;
     }
-  }, []);
+  }, [setClip]);
 
   /** 清空剪贴板（右键菜单里的「取消复制 / 取消剪切」）：不粘贴任何内容，只是丢掉待粘贴状态。
    *  剪切态顺带清掉行上的半透明标记——cutRels 由 clip 派生，clip 一清标记就跟着没了。 */
@@ -525,7 +536,7 @@ export function useCopyPaste(opts: {
     setClip(null);
     // 已取消复制 / 已取消剪切
     optsRef.current.onToast(c.mode === 'cut' ? t('fs.clip.cutCanceled') : t('fs.clip.copyCanceled'));
-  }, []);
+  }, [setClip]);
 
   return { clip, take, paste, clear };
 }

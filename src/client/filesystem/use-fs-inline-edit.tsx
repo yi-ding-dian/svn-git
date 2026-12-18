@@ -1,11 +1,12 @@
 /** 就地编辑：新建文件夹/文件、重命名未版本化/忽略条目。
  *  列表/网格里直接"长"出一个输入框条目或把名字换成输入框：回车确认 / 失焦确认 / Esc 取消。
  *  已版本化条目的改名不在这里（走 svn/git move 确认弹窗，由调用方分流）。 */
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../shared/i18n/index.js';
 import { isImeComposing } from '../shared/utils.js';
 import { post } from '../shared/api.js';
 import type { LocateTarget } from './use-fs-locate.js';
+import { namePrefixEnd } from './utils.js';
 
 export type InlineEditState =
   | { kind: 'new'; type: 'dir' | 'file' }
@@ -26,6 +27,17 @@ export function useFsInlineEdit(opts: {
   const [inlineText, setInlineText] = useState('');
   /** Esc 取消时置位：onBlur 也会触发，避免"取消"又被当成确认 */
   const cancelInlineRef = useRef(false);
+  /** 就地输入框（重命名时用于设置「只选前缀」的选区） */
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  /** 重命名：默认只选中文件名前缀（扩展名不选），直接输入即替换前缀；新建（空输入框）不干预 */
+  useLayoutEffect(() => {
+    if (inline?.kind !== 'rename') return;
+    const el = inputRef.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(0, namePrefixEnd(el.value));
+  }, [inline]);
 
   const cancelInline = () => {
     cancelInlineRef.current = true;
@@ -83,6 +95,7 @@ export function useFsInlineEdit(opts: {
    *  回车确认 / 失焦（点空白处）确认 / Esc 取消 —— 三者都不能打架 */
   const inlineInput = (align: 'left' | 'center', placeholder: string) => (
     <input
+      ref={inputRef}
       className="inline-edit-input"
       // 输入框自身禁止拖拽：行的 draggable 会把它上面的"拖选文字"变成"拖拽条目"（HTML5 拖拽优先于文本选择）
       draggable={false}

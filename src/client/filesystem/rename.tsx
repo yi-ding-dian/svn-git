@@ -4,6 +4,7 @@ import { t } from '../../shared/i18n/index.js';
 import { shakeEl } from '../animations/index.js';
 import { ResizableModal } from '../ui/modal-shell.js';
 import { cmdOfRepo } from '../shared/cmd-preview.js';
+import { namePrefixEnd } from './utils.js';
 
 /** 重命名/移动弹窗：只输入文件名（自动保留原目录），确认按钮悬浮显示将执行命令。
  * fsMode=true 走磁盘改名（?/I 未版本化文件）；否则 svn move / git mv（提交后生效）。 */
@@ -49,7 +50,11 @@ export function RenameModal(props: {
             type="text"
             value={to}
             onChange={(e) => setTo(e.target.value)}
-            onFocus={(e) => e.currentTarget.select()}
+            // 默认只选中文件名前缀（扩展名保留），直接输入即替换前缀
+            onFocus={(e) => {
+              const el = e.currentTarget;
+              el.setSelectionRange(0, namePrefixEnd(el.value));
+            }}
             onKeyDown={(e) => {
               if (e.key !== 'Enter') return;
               // 名字不合法：抖一下输入框提示（下方红字说明可能没被注意到）

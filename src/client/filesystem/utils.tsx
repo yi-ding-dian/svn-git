@@ -273,3 +273,10 @@ export function sortListEntries<T extends { name: string; isDir: boolean; code: 
     return c !== 0 ? dirFactor * c : compareName(a.name, b.name);
   });
 }
+
+/** 重命名输入框默认选区的结束位置：只选文件名前缀（最后一个 . 之前），扩展名保留不动。
+ *  无扩展名或点开头的隐藏文件（如 .gitignore）→ 全选。多扩展名 a.tar.gz 只保留最后一个 .gz。 */
+export function namePrefixEnd(name: string): number {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? dot : name.length;
+}

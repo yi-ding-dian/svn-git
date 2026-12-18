@@ -1446,13 +1446,15 @@ export function FsView(props: Props) {
       if (k !== 'c' && k !== 'x' && k !== 'v') return;
       const { clipFlow: cf, selected: sel, preview: pv, ctx: cx, rowRel: rr } = clipKeyRef.current;
       if (cx || pv) return; // 菜单开着/预览打开：让它们先处理各自的按键
+      if (k === 'v') {
+        // 粘贴不依赖列表行：空目录（如跨项目粘贴到空项目）也要能粘贴
+        e.preventDefault();
+        void cf.paste();
+        return;
+      }
       const list = rowsRef.current;
       if (list.length === 0) return;
       e.preventDefault();
-      if (k === 'v') {
-        void cf.paste(); // 粘贴到当前浏览目录
-        return;
-      }
       // 多选优先，没有多选就作用于当前焦点行
       const picked = (sel.size > 0 ? list.filter((r) => sel.has(rr(r))) : [list[focusRef.current] ?? list[0]!]).map((r) => ({
         rel: rr(r),
