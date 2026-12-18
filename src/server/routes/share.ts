@@ -28,6 +28,7 @@ import {
   viewerIdFrom,
 } from '../share/session.js';
 import { readBody, sendJson, type Ctx } from '../http/response.js';
+import { tabContextFromRequest } from '../viewer-context.js';
 
 /** 本机可用的局域网 IPv4 地址（只列非回环） */
 function lanAddresses(port: number): string[] {
@@ -170,7 +171,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       viewerId = newViewerId();
       setViewerCookie(res, viewerId);
     }
-    const r = joinViewer(viewerId, ip, cfg);
+    const { tab, page } = tabContextFromRequest(req);
+    const r = joinViewer(viewerId, ip, cfg, tab, page);
     // 新会话才通知本机（同浏览器刷新/重连不重复弹）
     if (r.joined) notifyJoin(ip, cfg);
     sendJson(res, 200, { ok: r.ok, full: r.full, ...access, viewers: viewerCount() });
@@ -188,15 +190,17 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       viewerId = newViewerId();
       setViewerCookie(res, viewerId);
     }
-    const alive = touchViewer(viewerId);
-    const r = alive ? { ok: true, full: false } : joinViewer(viewerId, ip, cfg);
+    const { tab, page } = tabContextFromRequest(req);
+    const alive = touchViewer(viewerId, tab, page);
+    const r = alive ? { ok: true, full: false } : joinViewer(viewerId, ip, cfg, tab, page);
     sendJson(res, 200, { ok: r.ok, full: r.full, ...access, viewers: viewerCount() });
     return true;
   }
 
   if (p === '/api/share/leave' && req.method === 'POST') {
     if (!local) {
-      const leftIp = leaveViewer(viewerIdFrom(req));
+      const { tab, page } = tabContextFromRequest(req);
+      const leftIp = leaveViewer(viewerIdFrom(req), tab, page);
       if (leftIp) notifyLeave(leftIp, cfg);
     }
     sendJson(res, 200, { ok: true });

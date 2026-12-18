@@ -2,6 +2,8 @@
  *
  *  远程访问按 **浏览器会话 Cookie** 计数：同一浏览器刷新/多标签复用同一个会话，不重复占名额；
  *  页面每 10 秒心跳一次，30 秒无心跳自动剔除（强杀/断网也能释放名额）。
+ *  同一浏览器的多个标签页在会话内再按标签页记录活跃情况：关闭/刷新单个标签页只移除该页，
+ *  其余标签页仍在时保留会话（不释放名额、不误发离开通知），最后一个标签页离开才删会话。
  *  不按 IP 计数的原因：局域网共享常经 NAT / WSL portproxy 转发，服务端看到的来源 IP 会全部
  *  变成转发地址，多台设备被误判成同一个人（人数上限失效）。本机（127.0.0.1 / ::1）永远
  *  放行且不占名额。
@@ -20,15 +22,40 @@ const VIEWER_TTL_MS = 30_000;
 /** 清理周期 */
 const PRUNE_INTERVAL_MS = 10_000;
 
+interface ViewerTab {
+  /** 该标签页最后一次活动（加入/心跳/普通请求）时间 */
+  lastSeen: number;
+  /** 该标签页最近一次页面加载令牌：刷新后换新；旧页面迟到的 leave 据此忽略 */
+  page: string | null;
+}
+
 interface Viewer {
   /** 最后心跳时间 */
   lastSeen: number;
   /** 最后一次请求的来源 IP（通知展示用；经代理时可能不准确） */
   ip: string;
+  /** 仍活跃的标签页（同一浏览器多标签共享一个会话，关闭单个标签页不释放名额） */
+  tabs: Map<string, ViewerTab>;
 }
 
 /** 会话 ID -> 会话 */
 const viewers = new Map<string, Viewer>();
+
+/** 记录/续期一个标签页；replacePage：加入时用新页面加载令牌覆盖，普通请求不覆盖（防旧页迟到请求写回旧令牌） */
+function touchTab(v: Viewer, tabId: string, pageId: string | null, now: number, replacePage: boolean): void {
+  const hit = v.tabs.get(tabId);
+  if (!hit) {
+    v.tabs.set(tabId, { lastSeen: now, page: pageId });
+    return;
+  }
+  hit.lastSeen = now;
+  if (pageId && (replacePage || !hit.page || hit.page === pageId)) hit.page = pageId;
+}
+
+/** 清掉超过会话超时的标签页记录（该页可能被强杀/断网，没机会发 leave） */
+function pruneTabs(v: Viewer, now: number): void {
+  for (const [id, t] of v.tabs) if (now - t.lastSeen > VIEWER_TTL_MS) v.tabs.delete(id);
+}
 
 /** IPv4-mapped IPv6（::ffff:192.168.1.2）统一成 IPv4，便于白名单/网段比较 */
 export function normalizeIp(ip: string | undefined): string {
@@ -113,7 +140,10 @@ export function setViewerCookie(res: http.ServerResponse, id: string): void {
 
 function prune(): void {
   const now = Date.now();
-  for (const [id, v] of viewers) if (now - v.lastSeen > VIEWER_TTL_MS) viewers.delete(id);
+  for (const [id, v] of viewers) {
+    if (now - v.lastSeen > VIEWER_TTL_MS) viewers.delete(id);
+    else pruneTabs(v, now);
+  }
 }
 
 // 定时清理：unref 让它不阻止进程退出
@@ -124,38 +154,68 @@ export function viewerCount(): number {
   return viewers.size;
 }
 
-/** 加入（或复用同一浏览器的会话）。满员返回 full；joined 表示这次是**新**会话（用于通知本机） */
+/** 加入（或复用同一浏览器的会话）。满员返回 full；joined 表示这次是**新**会话（用于通知本机）。
+ *  tabId/pageId 可选（老客户端/脚本不带时只按浏览器会话工作）：同浏览器新开标签页复用 viewer，
+ *  只把该标签页加入 tabs，不重复通知本机。 */
 export function joinViewer(
   viewerId: string,
   ip: string,
   cfg: ShareConfig,
+  tabId?: string | null,
+  pageId?: string | null,
 ): { ok: boolean; full: boolean; joined: boolean } {
   prune();
+  const now = Date.now();
   const existing = viewers.get(viewerId);
   if (existing) {
-    existing.lastSeen = Date.now();
+    existing.lastSeen = now;
     existing.ip = ip;
+    if (tabId) touchTab(existing, tabId, pageId ?? null, now, true);
     return { ok: true, full: false, joined: false };
   }
   if (cfg.maxViewers > 0 && viewers.size >= cfg.maxViewers) return { ok: false, full: true, joined: false };
-  viewers.set(viewerId, { lastSeen: Date.now(), ip });
+  const v: Viewer = { lastSeen: now, ip, tabs: new Map() };
+  if (tabId) touchTab(v, tabId, pageId ?? null, now, true);
+  viewers.set(viewerId, v);
   return { ok: true, full: false, joined: true };
 }
 
-/** 心跳：会话已因超时被剔除时返回 false，前端据此重新 join */
-export function touchViewer(viewerId: string | null): boolean {
+/** 心跳/普通请求续期：会话已因超时被剔除时返回 false，前端据此重新 join。
+ *  带 tabId 时顺带续期该标签页（不覆盖已记录的页面加载令牌）。 */
+export function touchViewer(
+  viewerId: string | null,
+  tabId?: string | null,
+  pageId?: string | null,
+): boolean {
   if (!viewerId) return false;
   const v = viewers.get(viewerId);
   if (!v) return false;
-  v.lastSeen = Date.now();
+  const now = Date.now();
+  v.lastSeen = now;
+  if (tabId) touchTab(v, tabId, pageId ?? null, now, false);
   return true;
 }
 
-/** 主动离开：返回该会话最后记录的 IP（没有会话返回 null） */
-export function leaveViewer(viewerId: string | null): string | null {
+/** 标签页离开：返回该会话最后记录的 IP（会话真正释放时），否则 null（其它标签页仍在，仅移除当前页）。
+ *  不带 tabId（老客户端）保持原语义：直接释放整个浏览器会话。 */
+export function leaveViewer(
+  viewerId: string | null,
+  tabId?: string | null,
+  pageId?: string | null,
+): string | null {
   if (!viewerId) return null;
   const v = viewers.get(viewerId);
   if (!v) return null;
+  const now = Date.now();
+  pruneTabs(v, now);
+  if (tabId) {
+    const hit = v.tabs.get(tabId);
+    // 页面刷新时旧文档的 leave 可能晚于新文档的 join 到达：page 已换新 → 忽略这条迟到的离开
+    if (hit && pageId && hit.page && hit.page !== pageId) return null;
+    v.tabs.delete(tabId);
+    // 同浏览器还有其他活着的标签页：会话、名额、在线通知都保留
+    if (v.tabs.size > 0) return null;
+  }
   viewers.delete(viewerId);
   return v.ip;
 }

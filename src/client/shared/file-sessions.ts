@@ -7,6 +7,8 @@
  *
  *  只覆盖文件浏览预览（原文 / md 预览 / 编辑态）；diff、历史等视图不参与。
  */
+import { getTabId } from './tab-context.js';
+
 export interface FileSession {
   /** 文件现场（默认）还是目录书签：目录点胶囊直接进入该目录，不打开文件 */
   kind?: 'file' | 'dir';
@@ -223,17 +225,30 @@ export function captureActiveSession(): FileSession | null {
   return { ...active };
 }
 
-/** 文件列表的浏览位置（按项目根）：切换项目/胶囊恢复时回到上次的目录与滚动 */
+/** 文件列表的浏览位置（按项目根 + 标签页）：每个标签页各自记住停在哪个目录，
+ *  同浏览器多个标签页互不干扰（切换项目/胶囊恢复时回到上次的目录与滚动） */
 export interface ListPos {
   dir: string;
   scrollTop: number;
 }
 
-const listPosKey = (root: string) => `svngit-fs-pos:${root}`;
+const listPosKey = (root: string, tab: string) => `svngit-fs-pos:${root}#${tab}`;
+const legacyListPosKey = (root: string) => `svngit-fs-pos:${root}`;
 
 export function loadListPos(root: string): ListPos | null {
   try {
-    const v = JSON.parse(localStorage.getItem(listPosKey(root)) ?? 'null') as Partial<ListPos> | null;
+    const key = listPosKey(root, getTabId());
+    let raw = localStorage.getItem(key);
+    if (raw == null) {
+      // 升级兼容：旧版全局 key 只交给第一个读到它的标签页继承，之后各标签页独立
+      const legacy = localStorage.getItem(legacyListPosKey(root));
+      if (legacy != null) {
+        localStorage.setItem(key, legacy);
+        localStorage.removeItem(legacyListPosKey(root));
+        raw = legacy;
+      }
+    }
+    const v = JSON.parse(raw ?? 'null') as Partial<ListPos> | null;
     return v && typeof v.dir === 'string' && typeof v.scrollTop === 'number'
       ? { dir: v.dir, scrollTop: v.scrollTop }
       : null;
@@ -244,7 +259,7 @@ export function loadListPos(root: string): ListPos | null {
 
 export function saveListPos(root: string, pos: ListPos): void {
   try {
-    localStorage.setItem(listPosKey(root), JSON.stringify(pos));
+    localStorage.setItem(listPosKey(root, getTabId()), JSON.stringify(pos));
   } catch {
     /* 隐私模式等：本次会话内仍生效 */
   }

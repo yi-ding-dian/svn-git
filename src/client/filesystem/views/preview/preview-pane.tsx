@@ -8,6 +8,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../../../shared/i18n/index.js';
 import { get, post } from '../../../shared/api.js';
+import { rawTabPath } from '../../../shared/tab-context.js';
 import { isImeComposing } from '../../../shared/utils.js';
 import { ContextMenu } from '../../../ui/context-menu.js';
 import { ConfirmModal } from '../../../ui/prompt.js';
@@ -1599,10 +1600,10 @@ export function PreviewPane(props: Props) {
           <iframe
             className="html-preview-frame"
             title={target.name}
-            // 路径式 URL：HTML 里的相对 css/js/图片按同目录 URL 解析（/api/raw/<rel>）；
-            // sandbox 只给 allow-scripts（不给 same-origin / forms / popups / top-navigation）：
-            // 脚本能跑，但拿不到应用同源权限、不能跳转顶层页面
-            src={`/api/raw/${target.rel.split('/').map(encodeURIComponent).join('/')}`}
+            // 路径式 URL，首段 tab-<id> 是标签页会话（见 tab-context.ts）：HTML 里的相对 css/js/图片
+            // 按同目录 URL 解析时会自动继承该前缀；sandbox 只给 allow-scripts（不给 same-origin /
+            // forms / popups / top-navigation）：脚本能跑，但拿不到应用同源权限、不能跳转顶层页面
+            src={rawTabPath(target.rel)}
             sandbox="allow-scripts"
           />
         ) : blameMode ? (

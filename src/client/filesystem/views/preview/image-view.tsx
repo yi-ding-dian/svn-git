@@ -8,6 +8,7 @@
  *  - 图片加载失败由 onError 顶部提示，这里同步给出占位，不一直转圈 */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../../../shared/i18n/index.js';
+import { withTabParam } from '../../../shared/tab-context.js';
 import { MiniIcon } from '../../../ui/icons.js';
 
 export interface ImageNavItem {
@@ -64,7 +65,7 @@ function Thumb({ item }: { item: ImageNavItem }) {
   const autoPlayGif = isGif && item.size > 0 && item.size <= GIF_AUTOPLAY_MAX_BYTES;
   const staticGif = isGif && !autoPlayGif;
   const tooBig = item.size <= 0 || item.size > VIEWER_THUMB_MAX_BYTES;
-  const url = `/api/file?path=${encodeURIComponent(item.rel)}&v=${encodeURIComponent(`${item.size}-${item.mtime}`)}`;
+  const url = withTabParam(`/api/file?path=${encodeURIComponent(item.rel)}&v=${encodeURIComponent(`${item.size}-${item.mtime}`)}`);
   const cacheKey = `${item.rel}|${item.size}-${item.mtime}`;
   const [gifData, setGifData] = useState<string | null>(() =>
     staticGif && !tooBig ? (gifThumbCache.get(cacheKey) ?? null) : null,
@@ -154,7 +155,7 @@ export function ImageView(props: {
   onError: (msg: string) => void;
   onToast?: (msg: string, err?: boolean) => void;
 }) {
-  const src = `/api/file?path=${encodeURIComponent(props.rel)}`;
+  const src = withTabParam(`/api/file?path=${encodeURIComponent(props.rel)}`);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [imgErr, setImgErr] = useState(false);
   /** 适应窗口（true）或自定义缩放（false，zoom 为相对原始像素的比例） */

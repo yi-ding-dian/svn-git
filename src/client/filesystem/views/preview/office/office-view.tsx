@@ -11,6 +11,7 @@ import type { TocItem } from '../../../../ui/md-toc.js';
 import { PdfView } from './pdf-view.js';
 import { DocxView } from './docx-view.js';
 import { XlsxView } from './xlsx-view.js';
+import { withTabParam } from '../../../../shared/tab-context.js';
 
 /** 预览上限：超过就提示下载后用外部程序打开（防止大文件把浏览器标签页拖死） */
 const MAX_BYTES = 80 * 1024 * 1024;
@@ -89,7 +90,7 @@ export function OfficeView(props: {
   const [buf, setBuf] = useState<ArrayBuffer | null>(null);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(true);
-  const downloadUrl = `/api/download?path=${encodeURIComponent(props.rel)}`;
+  const downloadUrl = withTabParam(`/api/download?path=${encodeURIComponent(props.rel)}`);
 
   useEffect(() => {
     let cancelled = false;

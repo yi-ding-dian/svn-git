@@ -4,9 +4,13 @@ import { createRoot } from 'react-dom/client';
 import { App } from './shell/app.js';
 import { ShareGuard } from './share/share-gate.js';
 import { initLang, syncLangFromServer } from './shared/use-lang.js';
+import { installTabFetch } from './shared/tab-context.js';
 
 /** 开发模式标记（esbuild define 注入：dev 构建为 true，生产为 false） */
 declare const __DEV__: boolean;
+
+// 同源 /api 请求自动带标签页 ID：服务端按标签页隔离「当前项目/操作范围」
+installTabFetch();
 
 // 开发模式热刷新：app.js/style.css 变化或服务重启时自动刷新页面
 if (__DEV__) {

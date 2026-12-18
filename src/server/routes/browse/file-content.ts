@@ -8,6 +8,7 @@ import { readTextFileChecked, MAX_READ_BYTES, TOO_LARGE_PLACEHOLDER } from '../.
 import { vcsOf } from '../../repo-context.js';
 import { MSG_PATH_OUT_OF_BOUNDS } from '../../errors.js';
 import { t } from '../../../shared/i18n/index.js';
+import { splitRawTabPath } from '../../viewer-context.js';
 import { streamZip } from './zip.js';
 
 /** /api/raw 的 Content-Type：按扩展名交给浏览器渲染（未列出的按二进制下载） */
@@ -291,8 +292,9 @@ export async function handle(ctx: Ctx): Promise<boolean> {
   // （查询式 `/api/raw?path=` 打开时，相对链接会被解析成 `/api/xxx`，必然 404）。
   if ((p === '/api/raw' || p.startsWith('/api/raw/')) && ctx.req.method === 'GET') {
     const { repo } = vcsOf();
+    // 路径式 URL 可带标签页前缀 `tab-<id>/`（见 viewer-context.ts）：相对资源会自动继承该前缀
     const rel = p.startsWith('/api/raw/')
-      ? decodeURIComponent(p.slice('/api/raw/'.length))
+      ? decodeURIComponent(splitRawTabPath(p.slice('/api/raw/'.length)).rel)
       : (url.searchParams.get('path') || '');
     const abs = path.resolve(repo.root, rel);
     if (!rel || !inRepoRoot(repo.root, abs)) {

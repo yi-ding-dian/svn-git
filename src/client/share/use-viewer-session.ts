@@ -2,10 +2,12 @@
  *
  *  为什么按会话 Cookie 计数：同一浏览器刷新/多标签复用同一会话，不重复占名额；
  *  不同设备即使经 NAT / 端口转发（如 WSL portproxy）折叠成同一 IP，也能各自占位。
- *  关闭页面用 sendBeacon 通知服务端立即释放；强杀/断网由服务端 30 秒超时兜底。
+ *  关闭页面用 sendBeacon 通知服务端立即移除当前标签页（同浏览器其他标签页仍在线时保留会话/名额）；
+ *  最后一个标签页离开或全部心跳超时（30 秒）才释放名额。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { post } from '../shared/api.js';
+import { shareLeaveUrl } from '../shared/tab-context.js';
 import type { ShareAccess } from '../../shared/share.js';
 
 export type ViewerState = 'checking' | 'ok' | 'full' | 'denied' | 'left';
@@ -42,7 +44,7 @@ export function useViewerSession(): {
     aliveRef.current = false;
     clearTimers();
     setState('left');
-    navigator.sendBeacon('/api/share/leave');
+    navigator.sendBeacon(shareLeaveUrl());
   }, [clearTimers]);
 
   useEffect(() => {
@@ -99,9 +101,9 @@ export function useViewerSession(): {
       }
     };
 
-    // 关闭页面立即释放名额（sendBeacon 在页面卸载时仍能发出）
+    // 关闭页面立即释放名额（sendBeacon 在页面卸载时仍能发出）；带 tab/page 只移除当前标签页
     const beaconLeave = () => {
-      navigator.sendBeacon('/api/share/leave');
+      navigator.sendBeacon(shareLeaveUrl());
     };
     window.addEventListener('pagehide', beaconLeave);
     void join();

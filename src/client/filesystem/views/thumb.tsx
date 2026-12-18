@@ -10,6 +10,7 @@
  *  识别不出来，最长 60s 后才刷新。 */
 import React, { useEffect, useState } from 'react';
 import { isImageFile } from '../../shared/utils.js';
+import { withTabParam } from '../../shared/tab-context.js';
 
 /** 超过这个体积不做缩略图：浏览器要把整图解码后再缩小，列表里几十张大图会明显拖慢；
  *  服务端 /api/file 的硬上限是 50MB，这里取更保守的一档。 */
@@ -44,7 +45,7 @@ export function ThumbIcon(props: {
       ) : (
         <img
           className="fs-thumb"
-          src={`/api/file?path=${encodeURIComponent(props.rel)}&v=${encodeURIComponent(ver)}`}
+          src={withTabParam(`/api/file?path=${encodeURIComponent(props.rel)}&v=${encodeURIComponent(ver)}`)}
           alt=""
           loading="lazy"
           decoding="async"

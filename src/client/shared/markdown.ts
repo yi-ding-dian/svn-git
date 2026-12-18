@@ -14,6 +14,7 @@
  */
 
 import { marked, type Tokens } from 'marked';
+import { withTabParam } from './tab-context.js';
 import { renderCodeBlock } from './highlight.js';
 
 export function renderMarkdown(text: string, opts?: { baseDir?: string; breaks?: boolean; copyBtn?: boolean }): string {
@@ -32,7 +33,7 @@ export function renderMarkdown(text: string, opts?: { baseDir?: string; breaks?:
       return `<img class="md-img" src="${src.replace(/"/g, '&quot;')}" alt="${alt}"${title} />`;
     }
     const abs = `${baseDir ? baseDir + '/' : ''}${src.replace(/^\.\//, '')}`;
-    return `<img class="md-img" src="/api/file?path=${encodeURIComponent(abs)}" alt="${alt}"${title} />`;
+    return `<img class="md-img" src="${withTabParam(`/api/file?path=${encodeURIComponent(abs)}`)}" alt="${alt}"${title} />`;
   };
   // 链接：危险协议退化成纯文本（见文件头）。相对路径/锚点没有协议头，照常渲染
   renderer.link = ((token: Tokens.Link) => {
