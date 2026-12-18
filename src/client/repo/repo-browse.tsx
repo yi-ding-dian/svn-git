@@ -481,7 +481,7 @@ export function RepoBrowseModal(props: {
   return (
     <div className="modal-mask">
       <ResizeCursor ghostRef={ghostRef} />
-      <ResizableModal width={1130} height={500} maxed={maxed} onToggleMax={() => setMaxed((m) => !m)} onEsc={props.onClose}>
+      <ResizableModal width={1130} height={500} maxed={maxed} onToggleMax={() => setMaxed((m) => !m)} onEsc={props.onClose} hideCloseX>
         <h3 style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           {/* 仓库浏览（IconServer：远程仓库在服务器上） */}
           <span style={{ flex: 1 }}>

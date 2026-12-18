@@ -622,7 +622,7 @@ export const fs = {
   'fs.pv.saved': '已保存',
   'fs.pv.encTip': '该文件不是 UTF-8 编码，预览按此编码解码显示；保存时会按原编码写回',
   'fs.pv.decodedAs': '🈚 按 {enc} 解码',
-  'fs.pv.searchPlaceholder': '搜索代码…',
+  'fs.pv.searchPlaceholder': '搜索…',
   'fs.pv.noMatch': '无匹配',
   'fs.pv.next': '下一个 ↓',
   'fs.pv.searchBtn': '🔍 搜索 (/)',

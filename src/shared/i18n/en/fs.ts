@@ -621,7 +621,7 @@ export const fs = {
   'fs.pv.saved': 'Saved',
   'fs.pv.encTip': 'This file is not UTF-8; the preview decodes it with this encoding and saving writes it back in the original encoding',
   'fs.pv.decodedAs': '🈚 decoded as {enc}',
-  'fs.pv.searchPlaceholder': 'Search code…',
+  'fs.pv.searchPlaceholder': 'Search…',
   'fs.pv.noMatch': 'No match',
   'fs.pv.next': 'Next ↓',
   'fs.pv.searchBtn': '🔍 Search (/)',

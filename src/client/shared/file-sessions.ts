@@ -165,9 +165,52 @@ export function listDraftRels(root: string): Set<string> {
   return out;
 }
 
+/** 把当前活动快照同步回已存在的同名胶囊会话（离开预览时更新胶囊里的阅读位置/模式）。
+ *  只更新已有文件会话，不新建胶囊、不改 ts（胶囊排序不变）。 */
+function syncSessionFromActive(s: FileSession): void {
+  const list = getSessions();
+  const idx = list.findIndex((x) => (x.kind ?? 'file') === 'file' && x.root === s.root && x.rel === s.rel);
+  if (idx < 0) return;
+  const prev = list[idx]!;
+  const next: FileSession = {
+    ...prev,
+    code: s.code,
+    mode: s.mode,
+    dirty: s.dirty,
+    line: s.line,
+    scrollTop: s.scrollTop,
+    // active 缺省字段（如 PDF 页码上报前）保留胶囊原值，避免把已记录的位置误清空
+    ...(s.page != null ? { page: s.page } : null),
+    ...(s.scrollLeft != null ? { scrollLeft: s.scrollLeft } : null),
+  };
+  if (
+    prev.code === next.code &&
+    prev.mode === next.mode &&
+    prev.dirty === next.dirty &&
+    prev.line === next.line &&
+    prev.scrollTop === next.scrollTop &&
+    prev.page === next.page &&
+    prev.scrollLeft === next.scrollLeft
+  ) {
+    return;
+  }
+  sessions = list.slice();
+  sessions[idx] = next;
+  try {
+    localStorage.setItem(SESS_KEY, JSON.stringify(sessions));
+  } catch {
+    /* 存储满/隐私模式：本次会话内仍生效 */
+  }
+  emit();
+}
+
 /** 当前预览快照（PreviewPane 随状态更新；切换项目前由 capture 取走） */
 let active: FileSession | null = null;
 export function setActiveSession(s: FileSession | null): void {
+  const prev = active;
+  // 离开某个文件的预览（关闭 / 切到别的文件）时，把最新阅读位置同步回已存在的「稍后看」胶囊：
+  // 否则胶囊仍是创建时的旧位置，切目录后再点胶囊会回到旧位置（用户实报）
+  if (prev && (!s || prev.root !== s.root || prev.rel !== s.rel)) syncSessionFromActive(prev);
   active = s;
 }
 /** 局部更新活动快照（滚动位置等高频变化用，不触发渲染） */

@@ -958,7 +958,7 @@ export function PreviewPane(props: Props) {
             <input
               autoFocus
               type="text"
-              // 搜索代码…
+              // 搜索…
               placeholder={t('fs.pv.searchPlaceholder')}
               value={searchQ}
               onChange={(e) => {
