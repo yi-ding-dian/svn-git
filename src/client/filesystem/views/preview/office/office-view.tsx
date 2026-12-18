@@ -27,7 +27,10 @@ export function OfficeBytesView(props: {
   name: string;
   kind: OfficeFileKind;
   buf: ArrayBuffer;
-  onDocxOutline?: (items: TocItem[]) => void;
+  /** 办公文档目录（Word 标题目录 / PDF 内置书签）：解析完成后上报（无目录上报空数组） */
+  onOutline?: (items: TocItem[]) => void;
+  /** PDF 当前阅读页对应的目录项 id（Word 高亮由预览器按滚动位置计算） */
+  onOutlineActive?: (id: string | null) => void;
   onPage?: (info: { cur: number; total: number } | null) => void;
   onPageJumpReady?: (jump: ((page: number) => void) | null) => void;
   /** 预览内搜索（仅 Word / Excel 使用）：查询词、当前匹配序号（0-based）、命中总数上报 */
@@ -35,12 +38,21 @@ export function OfficeBytesView(props: {
   searchActive?: number;
   onSearchHits?: (count: number) => void;
 }) {
-  if (props.kind === 'pdf') return <PdfView buf={props.buf} onPage={props.onPage} onJumpReady={props.onPageJumpReady} />;
+  if (props.kind === 'pdf')
+    return (
+      <PdfView
+        buf={props.buf}
+        onPage={props.onPage}
+        onJumpReady={props.onPageJumpReady}
+        onOutline={props.onOutline}
+        onOutlineActive={props.onOutlineActive}
+      />
+    );
   if (props.kind === 'docx')
     return (
       <DocxView
         buf={props.buf}
-        onOutline={props.onDocxOutline}
+        onOutline={props.onOutline}
         onPage={props.onPage}
         searchQuery={props.searchQuery}
         searchActive={props.searchActive}
@@ -61,8 +73,10 @@ export function OfficeView(props: {
   rel: string;
   name: string;
   kind: OfficeFileKind;
-  /** Word 文档渲染完成后的标题目录（锚点 id 已挂到段落上，供预览器左侧目录栏用） */
-  onDocxOutline?: (items: TocItem[]) => void;
+  /** 办公文档目录（Word 标题 / PDF 内置书签） */
+  onOutline?: (items: TocItem[]) => void;
+  /** PDF 当前阅读页对应的目录项 id */
+  onOutlineActive?: (id: string | null) => void;
   /** 当前页/总页数（预览区底部悬浮页码指示用）；null = 不显示（如 Excel 无分页） */
   onPage?: (info: { cur: number; total: number } | null) => void;
   /** PDF 页码跳转函数注册（底部悬浮页码点击输入跳转用） */
@@ -132,7 +146,8 @@ export function OfficeView(props: {
       name={props.name}
       kind={props.kind}
       buf={buf}
-      onDocxOutline={props.onDocxOutline}
+      onOutline={props.onOutline}
+      onOutlineActive={props.onOutlineActive}
       onPage={props.onPage}
       onPageJumpReady={props.onPageJumpReady}
       searchQuery={props.searchQuery}

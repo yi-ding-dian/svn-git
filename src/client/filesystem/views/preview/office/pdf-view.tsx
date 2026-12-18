@@ -3,7 +3,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { t } from '../../../../../shared/i18n/index.js';
 import { isImeComposing } from '../../../../shared/utils.js';
-import { pageGutter, scrollHostOf, useCtrlWheelZoom } from './office-shared.js';
+import type { TocItem } from '../../../../ui/md-toc.js';
+import { pageGutter, restoreZoomAnchor, scrollHostOf, useCtrlWheelZoom } from './office-shared.js';
 
 /** Chromium < 98（例如 Deepin 自带浏览器 93）没有 structuredClone：pdf.js v4 处理部分图片数据时会调用，
  *  缺失会让页面渲染卡住/报 drawImage 错。主线程先补一份；worker 侧由 scripts/build-web.mjs 在复制
@@ -55,6 +56,57 @@ function installStructuredClonePolyfill(): void {
 }
 installStructuredClonePolyfill();
 
+/** PDF 书签节点（pdf.js PDFOutlineItem 的宽松结构） */
+interface PdfOutlineNode {
+  title?: string;
+  dest?: unknown;
+  items?: PdfOutlineNode[];
+}
+
+/** 解析 PDF 内置书签（大纲）→ 目录树（层级 + 1-based 页码）。
+ *  书签是 PDF 的可选特性：无书签/解析失败返回 []（不显示目录按钮）。
+ *  dest 可能是命名目标（string，需 getDestination 解析）或已解析的目标数组（首项为页 ref 或页索引）。 */
+async function buildPdfOutline(doc: import('pdfjs-dist').PDFDocumentProxy): Promise<TocItem[]> {
+  let raw: PdfOutlineNode[] | null = null;
+  try {
+    raw = (await doc.getOutline()) as unknown as PdfOutlineNode[] | null;
+  } catch {
+    return [];
+  }
+  if (!raw || raw.length === 0) return [];
+  const resolvePage = async (dest: unknown): Promise<number | null> => {
+    try {
+      let d: unknown = dest;
+      if (typeof d === 'string') d = await doc.getDestination(d);
+      if (!Array.isArray(d) || d.length === 0) return null;
+      const first: unknown = d[0];
+      if (typeof first === 'number') return first + 1;
+      if (first && typeof first === 'object' && 'num' in first && 'gen' in first) {
+        const idx = await doc.getPageIndex(first as unknown as { num: number; gen: number });
+        return idx + 1;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+  const out: TocItem[] = [];
+  let seq = 0;
+  const walk = async (nodes: PdfOutlineNode[], depth: number): Promise<void> => {
+    for (const node of nodes) {
+      const title = String(node.title ?? '').trim();
+      const page = node.dest != null ? await resolvePage(node.dest) : null;
+      // 无目标页的书签（外链/解析不出页码）不生成条目，但仍递归其子项
+      if (title && page != null) {
+        out.push({ level: Math.min(6, depth), text: title, id: `pdf-outline-${seq++}`, page });
+      }
+      if (Array.isArray(node.items) && node.items.length > 0) await walk(node.items, depth + 1);
+    }
+  };
+  await walk(raw, 1);
+  return out;
+}
+
 // ---------------------------------------------------------------- PDF
 
 export function PdfView(props: {
@@ -62,45 +114,37 @@ export function PdfView(props: {
   onPage?: (info: { cur: number; total: number } | null) => void;
   /** 注册页码跳转函数（预览器底部悬浮页码点击输入跳转用）；卸载时传 null */
   onJumpReady?: (jump: ((page: number) => void) | null) => void;
+  /** PDF 内置书签目录（解析完成后上报；无书签上报空数组） */
+  onOutline?: (items: TocItem[]) => void;
+  /** 当前阅读页对应的书签条目 id（无匹配为 null） */
+  onOutlineActive?: (id: string | null) => void;
 }) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const pagesRef = useRef<HTMLDivElement | null>(null);
   const pdfRef = useRef<import('pdfjs-dist').PDFDocumentProxy | null>(null);
   const onPageRef = useRef(props.onPage);
   onPageRef.current = props.onPage;
+  const onOutlineRef = useRef(props.onOutline);
+  onOutlineRef.current = props.onOutline;
+  const onOutlineActiveRef = useRef(props.onOutlineActive);
+  onOutlineActiveRef.current = props.onOutlineActive;
   const [docVersion, setDocVersion] = useState(0);
   const [pages, setPages] = useState(0);
   const [width, setWidth] = useState(0);
   const [current, setCurrent] = useState(1);
   const [err, setErr] = useState('');
+  /** 解析出的 PDF 内置书签目录（无书签 = 空数组） */
+  const [outline, setOutline] = useState<TocItem[]>([]);
   /** 页码输入态（点击页码进入；null = 非编辑态）；回车跳转、Esc/失焦取消 */
   const [pageInput, setPageInput] = useState<string | null>(null);
-  const { zoom, zoomTip } = useCtrlWheelZoom(wrapRef);
-  /** 缩放提示浮层位置：贴当前页面的右边缘（页面右上角内侧，随页面位置而非窗口右缘） */
-  const [tipPos, setTipPos] = useState<{ left: number; top: number } | null>(null);
-  useEffect(() => {
-    if (zoomTip == null) {
-      setTipPos(null);
-      return;
-    }
-    const raf = requestAnimationFrame(() => {
-      const wrap = wrapRef.current;
-      const sc = scrollHostOf(wrap);
-      const page = pagesRef.current?.querySelector<HTMLElement>('.pdf-page');
-      const rightEdge = page?.getBoundingClientRect().right ?? wrap?.getBoundingClientRect().right ?? window.innerWidth;
-      const viewTop = sc?.getBoundingClientRect().top ?? 0;
-      setTipPos({
-        left: Math.min(window.innerWidth - 8, Math.max(40, rightEdge - 16)),
-        top: Math.max(8, viewTop + 16),
-      });
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [zoomTip]);
+  const { zoom, zoomTip, zoomAnchorRef } = useCtrlWheelZoom(wrapRef);
 
   // 载入文档
   useEffect(() => {
     let cancelled = false;
     let task: import('pdfjs-dist').PDFDocumentLoadingTask | null = null;
+    setOutline([]);
+    onOutlineRef.current?.([]);
     void (async () => {
       try {
         // legacy 构建：现代构建用了 Iterator helpers 等新全局对象，旧 Chromium（如 Deepin 自带浏览器 93）
@@ -126,6 +170,40 @@ export function PdfView(props: {
       void task?.destroy();
     };
   }, [props.buf]);
+
+  // 解析 PDF 内置书签（大纲）并上报给预览器渲染目录；无书签则上报空数组
+  useEffect(() => {
+    const doc = pdfRef.current;
+    if (!doc || docVersion === 0) return;
+    let cancelled = false;
+    void (async () => {
+      const items = await buildPdfOutline(doc);
+      if (cancelled) return;
+      setOutline(items);
+      onOutlineRef.current?.(items);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [docVersion]);
+
+  // 目录高亮：当前页落在哪个书签区间（取 page <= current 的最大页书签；封面等首书签之前为 null）
+  useEffect(() => {
+    if (outline.length === 0) {
+      onOutlineActiveRef.current?.(null);
+      return;
+    }
+    let active: string | null = null;
+    let best = -1;
+    for (const it of outline) {
+      const p = it.page ?? 0;
+      if (p > 0 && p <= current && p >= best) {
+        best = p;
+        active = it.id;
+      }
+    }
+    onOutlineActiveRef.current?.(active);
+  }, [outline, current]);
 
   // 容器宽度（适应宽度基准）
   useEffect(() => {
@@ -177,6 +255,10 @@ export function PdfView(props: {
           pageEls.set(i, pageEl);
         }
         host.replaceChildren(frag);
+        // 缩放后占位页尺寸变了：按缩放前记录的鼠标锚点恢复滚动位置，避免视口内容跳动
+        const anchor = zoomAnchorRef.current;
+        zoomAnchorRef.current = null;
+        if (anchor) restoreZoomAnchor(wrapRef.current, anchor);
 
         const rendered = new Set<number>();
         const visible = new Set<number>();
@@ -323,7 +405,7 @@ export function PdfView(props: {
       // 清掉旧代残留的 loading 状态（新 effect 会重建占位页）
       host.querySelectorAll<HTMLElement>('.pdf-page.loading').forEach((el) => el.classList.remove('loading'));
     };
-  }, [docVersion, width, zoom]);
+  }, [docVersion, width, zoom, zoomAnchorRef]);
 
   // 滚动时更新当前页码
   useEffect(() => {
@@ -377,9 +459,15 @@ export function PdfView(props: {
 
   return (
     <div className="pdf-view" ref={wrapRef}>
-      {zoomTip != null && tipPos && (
-        <div className="office-zoom-tip" style={{ left: tipPos.left, top: tipPos.top, transform: 'translateX(-100%)' }}>
-          {zoomTip}%
+      {zoomTip && (
+        <div
+          className="zoom-tip"
+          style={{
+            left: Math.max(8, Math.min(zoomTip.x - 40, window.innerWidth - 140)),
+            top: Math.max(8, zoomTip.y - 52),
+          }}
+        >
+          {t('shell.zoomTipContent', { pct: zoomTip.pct })}
         </div>
       )}
       <div className="office-toolbar">

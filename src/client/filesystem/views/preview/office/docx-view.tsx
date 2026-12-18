@@ -1,10 +1,10 @@
 /** Word .docx 预览：docx-preview 按 Word 页面渲染（分页白纸、字体/表格/图片/页眉页脚）
  *  + 标题目录映射 + 缩放。 */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../../../../shared/i18n/index.js';
 import type { TocItem } from '../../../../ui/md-toc.js';
 import { extractDocxOutline, type DocxHeading } from './docx-outline.js';
-import { pageGutter, scrollHostOf, useCtrlWheelZoom } from './office-shared.js';
+import { pageGutter, restoreZoomAnchor, useCtrlWheelZoom } from './office-shared.js';
 import { SEARCH_MARK_CLASS, clearSearchMarks, markSearchHits } from '../dom-search.js';
 
 // ---------------------------------------------------------------- DOCX
@@ -77,27 +77,7 @@ export function DocxView(props: {
   const [busy, setBusy] = useState(true);
   const [pageWidth, setPageWidth] = useState(0);
   const [width, setWidth] = useState(0);
-  const { zoom, zoomTip } = useCtrlWheelZoom(wrapRef);
-  /** 缩放提示浮层位置：贴页面（白纸）右边缘内侧，随页面位置而非窗口右缘 */
-  const [tipPos, setTipPos] = useState<{ left: number; top: number } | null>(null);
-  useEffect(() => {
-    if (zoomTip == null) {
-      setTipPos(null);
-      return;
-    }
-    const raf = requestAnimationFrame(() => {
-      const wrap = wrapRef.current;
-      const sc = scrollHostOf(wrap);
-      const sec = hostRef.current?.querySelector<HTMLElement>('section.docx');
-      const rightEdge = sec?.getBoundingClientRect().right ?? wrap?.getBoundingClientRect().right ?? window.innerWidth;
-      const viewTop = sc?.getBoundingClientRect().top ?? 0;
-      setTipPos({
-        left: Math.min(window.innerWidth - 8, Math.max(40, rightEdge - 16)),
-        top: Math.max(8, viewTop + 16),
-      });
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [zoomTip]);
+  const { zoom, zoomTip, zoomAnchorRef } = useCtrlWheelZoom(wrapRef);
 
   // 容器宽度（适应宽度基准）
   useEffect(() => {
@@ -165,7 +145,8 @@ export function DocxView(props: {
   }, [props.buf]);
 
   // 页面按容器宽度自适应（和 PDF 的「适应宽度」一致：不留大块左侧空白）+ 用户缩放
-  useEffect(() => {
+  // useLayoutEffect：改完 zoom 立刻按锚点恢复滚动位置，赶在绘制前完成、避免缩放时页面跳动
+  useLayoutEffect(() => {
     const el = hostRef.current;
     if (!el || pageWidth <= 0 || width <= 0) return;
     const fit = Math.max(0.2, (width - pageGutter(width) * 2) / pageWidth);
@@ -173,7 +154,10 @@ export function DocxView(props: {
     el.querySelectorAll<HTMLElement>('section.docx').forEach((sec) => {
       sec.style.zoom = String(scale);
     });
-  }, [pageWidth, width, zoom, busy]);
+    const anchor = zoomAnchorRef.current;
+    zoomAnchorRef.current = null;
+    if (anchor) restoreZoomAnchor(wrapRef.current, anchor);
+  }, [pageWidth, width, zoom, busy, zoomAnchorRef]);
 
   // 预览内搜索：在 docx-preview 渲染好的 DOM 里给命中词包 <mark>，并把当前项滚到视口中间
   // （顺手在渲染完成/缩放变化后重套；文档 DOM 由 docx-preview 直接写，不受 React 协调影响）
@@ -239,9 +223,15 @@ export function DocxView(props: {
 
   return (
     <div className="office-docx" ref={wrapRef}>
-      {zoomTip != null && tipPos && (
-        <div className="office-zoom-tip" style={{ left: tipPos.left, top: tipPos.top, transform: 'translateX(-100%)' }}>
-          {zoomTip}%
+      {zoomTip && (
+        <div
+          className="zoom-tip"
+          style={{
+            left: Math.max(8, Math.min(zoomTip.x - 40, window.innerWidth - 140)),
+            top: Math.max(8, zoomTip.y - 52),
+          }}
+        >
+          {t('shell.zoomTipContent', { pct: zoomTip.pct })}
         </div>
       )}
       {busy && (

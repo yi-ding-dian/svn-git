@@ -20,6 +20,8 @@ export interface TocItem {
   level: number;
   text: string;
   id: string;
+  /** PDF 内置书签目录用：目标页码（1-based）；md / Word 目录不用（跳转走锚点 id） */
+  page?: number;
 }
 
 /** 目录树本体：可见行计算、缩进、折叠、当前章节高亮、点击跳转。

@@ -233,10 +233,10 @@ export function PreviewPane(props: Props) {
   const tocPinned = useTocPinned();
   /** 全屏阅读的左侧目录栏是否展开（默认开；关闭偏好存 localStorage） */
   const tocDockOpen = useMdTocDock();
-  /** Word 文档标题目录（DocxView 解析并映射好锚点后上报；用于左侧目录栏） */
-  const [docxToc, setDocxToc] = useState<TocItem[]>([]);
-  /** Word 当前阅读到的标题（滚动跟随高亮，逻辑与 md 目录一致） */
-  const [docxActiveId, setDocxActiveId] = useState<string | null>(null);
+  /** 办公文档目录（Word 标题目录 / PDF 内置书签；由 OfficeView 解析并上报；用于左侧目录栏） */
+  const [officeToc, setOfficeToc] = useState<TocItem[]>([]);
+  /** 当前阅读到的目录项（Word：滚动跟随计算；PDF：PdfView 按当前页上报） */
+  const [officeActiveId, setOfficeActiveId] = useState<string | null>(null);
   /** 办公文档当前页/总页数（预览区底部中央悬浮页码指示；null = 不显示） */
   const [officePage, setOfficePage] = useState<{ cur: number; total: number } | null>(null);
   const [indicatorPos, setIndicatorPos] = useState<{ left: number; bottom: number } | null>(null);
@@ -378,7 +378,8 @@ export function PreviewPane(props: Props) {
     setCursorLine(undefined);
     restoreDone.current = false;
     setImgViewer(null);
-    setDocxToc([]);
+    setOfficeToc([]);
+    setOfficeActiveId(null);
     setOfficePage(null);
     if (target.img || officeKind || target.media || target.archive) {
       setText(null);
@@ -720,13 +721,10 @@ export function PreviewPane(props: Props) {
   editingRef.current = editing;
   const editDirtyRef = useRef(editDirty);
   editDirtyRef.current = editDirty;
-  /** Word 目录滚动跟随：当前阅读到的标题（最后一个越过滚动容器顶部的；滚到底归最后一节），
-   *  与 md 目录同一套判定逻辑（use-md-toc 的 computeActive） */
+  /** 办公文档目录滚动跟随（Word）：当前阅读到的标题（最后一个越过滚动容器顶部的；滚到底归最后一节），
+   *  与 md 目录同一套判定逻辑（use-md-toc 的 computeActive）；PDF 的高亮由 PdfView 按当前页上报 */
   useEffect(() => {
-    if (officeKind !== 'docx' || docxToc.length === 0) {
-      setDocxActiveId(null);
-      return;
-    }
+    if (officeKind !== 'docx' || officeToc.length === 0) return;
     const sc = diffRef.current;
     if (!sc) return;
     const heads = Array.from(sc.querySelectorAll<HTMLElement>('[id^="docx-h-"]'));
@@ -740,7 +738,7 @@ export function PreviewPane(props: Props) {
         act = h;
       }
       if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 8) act = heads[heads.length - 1]!;
-      setDocxActiveId(act.id);
+      setOfficeActiveId(act.id);
     };
     let raf = 0;
     const onScroll = (): void => {
@@ -758,7 +756,7 @@ export function PreviewPane(props: Props) {
       sc.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onScroll);
     };
-  }, [officeKind, docxToc]);
+  }, [officeKind, officeToc]);
 
   /** 页码浮层位置：跟随预览区域（.diff）底部中央（窗口缩放/目录栏开合导致区域变宽时重算） */
   const showPageIndicator = Boolean(officeKind && officePage);
@@ -1162,14 +1160,14 @@ export function PreviewPane(props: Props) {
             </button>
           </Tooltip>
         )}
-        {officeKind === 'docx' && docxToc.length > 0 && (
-          // Word 文档目录：开关左侧目录栏（同 md 全屏预览的目录栏）
+        {(officeKind === 'docx' || officeKind === 'pdf') && officeToc.length > 0 && (
+          // 办公文档目录（Word 标题 / PDF 内置书签）：开关左侧目录栏（同 md 全屏预览的目录栏）
           <Tooltip content={tocDockOpen ? t('fs.pv.tocDockHide') : t('fs.pv.tocDockShow')}>
             <button
               className={`mini${tocDockOpen ? ' primary' : ''}`}
               onClick={() => setMdTocDock(!tocDockOpen)}
             >
-              ☰ {t('fs.pv.tocCount', { n: docxToc.length })}
+              ☰ {t('fs.pv.tocCount', { n: officeToc.length })}
             </button>
           </Tooltip>
         )}
@@ -1403,12 +1401,19 @@ export function PreviewPane(props: Props) {
           onClose={() => setMdTocDock(false)}
         />
       )}
-      {/* Word 文档标题目录：同 md 全屏预览的左侧常驻目录栏（默认开、可关、点标题跳转、滚动跟随高亮） */}
-      {!editing && officeKind === 'docx' && tocDockOpen && docxToc.length > 0 && (
+      {/* 办公文档目录（Word 标题目录 / PDF 内置书签）：同 md 全屏预览的左侧常驻目录栏（默认开、可关、点击跳转、当前位置高亮） */}
+      {!editing && (officeKind === 'docx' || officeKind === 'pdf') && tocDockOpen && officeToc.length > 0 && (
         <MdTocDock
-          items={docxToc}
-          activeId={docxActiveId}
-          onJump={scrollToDocxHeading}
+          items={officeToc}
+          activeId={officeActiveId}
+          onJump={(id) => {
+            if (officeKind === 'pdf') {
+              const item = officeToc.find((x) => x.id === id);
+              if (item?.page != null) pdfJumpRef.current?.(item.page);
+            } else {
+              scrollToDocxHeading(id);
+            }
+          }}
           onClose={() => setMdTocDock(false)}
         />
       )}
@@ -1477,7 +1482,8 @@ export function PreviewPane(props: Props) {
             rel={target.rel}
             name={target.name}
             kind={officeKind}
-            onDocxOutline={setDocxToc}
+            onOutline={setOfficeToc}
+            onOutlineActive={setOfficeActiveId}
             onPage={setOfficePage}
             onPageJumpReady={registerPdfJump}
             searchQuery={searchActive ? searchQ : ''}

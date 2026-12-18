@@ -120,19 +120,7 @@
    关闭锚定，由返回逻辑把 scrollTop 校准回原位置 */
 .grid-view, .list { overflow-anchor: none; }
 
-/* ---------- 办公文档缩放提示（缩放时在页面右侧浮现，2 秒后自动隐藏；半透明不挡操作） ---------- */
-.office-zoom-tip {
-  position: fixed;
-  z-index: 25; pointer-events: none;
-  padding: 4px 12px; border-radius: 999px;
-  font-size: 12px; font-weight: 600; line-height: 1.6;
-  color: var(--text);
-  background: rgba(128, 128, 128, 0.16);
-  backdrop-filter: blur(2px);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
-  animation: office-zoom-tip-in .12s ease-out;
-}
-@keyframes office-zoom-tip-in { from { opacity: 0; } to { opacity: 1; } }
+/* 办公文档缩放提示已改用全局 .zoom-tip（与 md 内容缩放提示同款、跟随鼠标），见 style.css */
 
 /* ---------- 图片查看器（缩放/平移/旋转/灯箱/左右切换/缩略图条） ---------- */
 .img-view { height: 100%; min-height: 0; display: flex; flex-direction: column; }
