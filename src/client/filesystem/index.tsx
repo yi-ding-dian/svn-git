@@ -254,7 +254,7 @@ export function FsView(props: Props) {
     line?: number;
     worktree?: boolean;
     /** 从挂起会话恢复：打开后切到对应模式并定位 */
-    restore?: { mode: 'raw' | 'md' | 'editing'; line?: number; scrollTop?: number; page?: number; scrollLeft?: number };
+    restore?: { mode: 'raw' | 'md' | 'html' | 'editing'; line?: number; scrollTop?: number; page?: number; scrollLeft?: number };
     /** 打开即全屏（对比视图「全屏」复用文件预览） */
     full?: boolean;
     /** 从对比视图进入：退出全屏时返回对比 */

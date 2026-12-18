@@ -7,7 +7,7 @@
  *  - 错误分两级回调：文本读取失败（致命，退回列表）与展示类错误（图片加载失败，仅红条提示）。 */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../../../shared/i18n/index.js';
-import { get } from '../../../shared/api.js';
+import { get, post } from '../../../shared/api.js';
 import { isImeComposing } from '../../../shared/utils.js';
 import { ContextMenu } from '../../../ui/context-menu.js';
 import { ConfirmModal } from '../../../ui/prompt.js';
@@ -65,7 +65,7 @@ export interface PreviewTarget {
   /** 内容搜索跳入：读**工作区**版本（搜的是工作区内容，打开的必须同一份；否则行号对不上） */
   worktree?: boolean;
   /** 从挂起会话恢复：打开后切到对应模式并定位 */
-  restore?: { mode: 'raw' | 'md' | 'editing'; line?: number; scrollTop?: number; page?: number; scrollLeft?: number };
+  restore?: { mode: 'raw' | 'md' | 'html' | 'editing'; line?: number; scrollTop?: number; page?: number; scrollLeft?: number };
   /** 打开即全屏浏览（对比视图「全屏」复用文件预览） */
   full?: boolean;
   /** 从对比视图进入：退出全屏时回到对比（由父级处理） */
@@ -136,6 +136,9 @@ function scrollToDocxHeading(id: string): void {
   }
 }
 
+/** 是否 HTML 文件（.html / .htm）：默认进渲染预览 */
+const isHtmlName = (name: string): boolean => /\.html?$/i.test(name);
+
 export function PreviewPane(props: Props) {
   const { target } = props;
   /** 办公文档预览类型（PDF / Word .docx / Excel .xlsx；null = 非办公文件）。
@@ -152,6 +155,14 @@ export function PreviewPane(props: Props) {
       props.target.name.toLowerCase().endsWith('.md') &&
       props.target.line == null &&
       (!props.target.restore || props.target.restore.mode === 'md'),
+  );
+  // HTML 渲染预览模式：iframe 沙箱加载 /api/raw/<rel>（相对 css/js/图片正常解析）；
+  // 默认进入预览（带行号跳入 / 胶囊恢复 raw 或 editing 时仍原文/编辑）
+  const [htmlPreview, setHtmlPreview] = useState(
+    () =>
+      isHtmlName(props.target.name) &&
+      props.target.line == null &&
+      (!props.target.restore || props.target.restore.mode === 'html'),
   );
   /** 追溯（Blame）：状态、按修改人筛选、悬浮提交说明（hook 管理数据与交互） */
   const {
@@ -212,6 +223,8 @@ export function PreviewPane(props: Props) {
       // md 文件进全屏默认进渲染预览（全屏就是用来读的；想改原文可在全屏里切「查看原文」）。
       // 编辑态不切：正文在 textarea 里，预览按钮另有语义。
       if (isMd && !editing) setMdPreview(true);
+      // HTML 进全屏同样默认进渲染预览（与 md 一致）
+      if (isHtml && !editing) setHtmlPreview(true);
       return;
     }
     if (fromDiffRef.current) props.onExitFull?.();
@@ -315,10 +328,12 @@ export function PreviewPane(props: Props) {
    *  拿去编辑保存就会把这句话写进文件 —— 和 fileEnc 一样不给内联编辑 */
   const [fileTruncated, setFileTruncated] = useState(false);
   const isMd = target.name.toLowerCase().endsWith('.md');
+  const isHtml = isHtmlName(target.name);
   /** 渲染型正文（Markdown 渲染预览 / Word / Excel）的 DOM 搜索命中数：由对应预览组件上报，
    *  与源码行匹配数可能不同（这些正文不是按源码行渲染的） */
   const [domSearchHits, setDomSearchHits] = useState(0);
   const mdRenderView = !editing && mdPreview && isMd;
+  const htmlRenderView = !editing && htmlPreview && isHtml;
   /** Word / Excel 办公预览可搜索（PDF 是 canvas，暂不支持预览内搜索） */
   const officeSearchable = officeKind === 'docx' || officeKind === 'xlsx';
   const domSearchView = mdRenderView || officeSearchable;
@@ -376,6 +391,11 @@ export function PreviewPane(props: Props) {
       target.name.toLowerCase().endsWith('.md') &&
         target.line == null &&
         (!target.restore || target.restore.mode === 'md'),
+    );
+    setHtmlPreview(
+      isHtmlName(target.name) &&
+        target.line == null &&
+        (!target.restore || target.restore.mode === 'html'),
     );
     setFull(Boolean(target.full)); // 重新打开文件按目标设置全屏（对比视图「全屏」复用）
     setMdThemePop(null); // 关掉可能开着的 md 主题气泡（主题本身是持久偏好，不重置）
@@ -439,6 +459,8 @@ export function PreviewPane(props: Props) {
     } else {
       if (r.mode === 'md') setMdPreview(true);
       else if (r.mode === 'raw') setMdPreview(false);
+      if (r.mode === 'html') setHtmlPreview(true);
+      else if (r.mode === 'raw') setHtmlPreview(false);
       if (r.scrollTop != null) {
         const top = r.scrollTop;
         requestAnimationFrame(() => {
@@ -539,7 +561,7 @@ export function PreviewPane(props: Props) {
   /** 把当前预览状态报到会话模块：切换项目时 capture 成右侧悬浮胶囊（diff 等视图不经过这里） */
   useEffect(() => {
     if (!props.repoRoot || !props.repoType || target.img || target.media || target.archive) return;
-    const mode = editing ? 'editing' : mdPreview ? 'md' : 'raw';
+    const mode = editing ? 'editing' : mdPreview ? 'md' : htmlPreview && isHtml ? 'html' : 'raw';
     // 办公文档滚动容器不同：Excel 在表格内部 .xlsx-scroll，PDF/Word 在外层 .diff
     const xlsxScroller = officeKind === 'xlsx' ? diffRef.current?.querySelector<HTMLElement>('.xlsx-scroll') : null;
     setActiveSession({
@@ -561,6 +583,8 @@ export function PreviewPane(props: Props) {
     target,
     editing,
     mdPreview,
+    htmlPreview,
+    isHtml,
     editDirty,
     cursorLine,
     jumpLine,
@@ -662,6 +686,14 @@ export function PreviewPane(props: Props) {
     startEdit,
   });
   /** md 预览切换（浏览态：预览/原文；编辑态：编辑 → 预览，保留草稿实时切换） */
+  /** HTML 预览切换（非编辑态）：预览 → 查看原文 / 原文 → 预览；进预览时收起搜索 */
+  const toggleHtmlPreview = () => {
+    setHtmlPreview((v) => {
+      const next = !v;
+      if (next) setSearchActive(false);
+      return next;
+    });
+  };
   const toggleMdPreview = () => {
     if (editing) {
       // 编辑 → 预览：不清草稿（自动保存的修改继续显示在预览里），按光标位置滚到对应章节
@@ -797,6 +829,8 @@ export function PreviewPane(props: Props) {
   /** 办公文档：键盘「/」搜索不适用（正文不是文本行） */
   const officeKindRef = useRef<OfficeFileKind | null>(null);
   officeKindRef.current = officeKind;
+  const htmlPreviewRef = useRef(false);
+  htmlPreviewRef.current = htmlRenderView;
   const imageNavRef = useRef(props.imageNav);
   imageNavRef.current = props.imageNav;
   const targetImgRef = useRef(Boolean(target.img));
@@ -879,7 +913,7 @@ export function PreviewPane(props: Props) {
         return;
       }
       if (e.key === '/') {
-        if (officeKindRef.current || mediaPreviewRef.current || archivePreviewRef.current) return;
+        if (officeKindRef.current || mediaPreviewRef.current || archivePreviewRef.current || htmlPreviewRef.current) return;
         e.preventDefault();
         setSearchActive(true);
         setSearchQ('');
@@ -966,7 +1000,7 @@ export function PreviewPane(props: Props) {
             </span>
           </Tooltip>
         )}
-        {(!officeKind || officeSearchable) && !target.media && !target.archive && (searchActive ? (
+        {(!officeKind || officeSearchable) && !target.media && !target.archive && !htmlRenderView && (searchActive ? (
           <span className="row" style={{ gap: 6 }}>
             <input
               autoFocus
@@ -1013,7 +1047,7 @@ export function PreviewPane(props: Props) {
         {!editing && (
           <>
         {/* 代码大纲（非 md）：函数 / 类 / 方法，点一条滚到对应行 */}
-        {!isMd && !target.img && !target.media && !target.archive && !officeKind && outlineItems.length > 0 && (
+        {!isMd && !target.img && !target.media && !target.archive && !officeKind && !htmlRenderView && outlineItems.length > 0 && (
           <Tooltip content={t('fs.pv.outlineTitle')}>
             <button
               className={`mini${outlinePop ? ' primary' : ''}`}
@@ -1035,6 +1069,7 @@ export function PreviewPane(props: Props) {
           target.code !== '?' &&
           target.code !== 'I' &&
           !officeKind &&
+          !htmlRenderView &&
           !target.media &&
           !target.archive && (
           <button
@@ -1131,6 +1166,32 @@ export function PreviewPane(props: Props) {
             <button className="mini" onClick={toggleMdPreview}>
               {/* 编辑中 → 预览；预览中 → 查看原文；原文 → 预览（编辑 ↔ 预览实时切换） */}
               {editing ? t('fs.pv.previewToggle') : mdPreview ? t('fs.pv.viewRaw') : t('fs.pv.previewToggle')}
+            </button>
+          </Tooltip>
+        )}
+        {isHtml && (
+          // HTML 渲染预览 / 查看原文切换（脚本在无同源权限的沙箱中运行）
+          <Tooltip content={t('fs.pv.htmlPreviewTitle')}>
+            <button className="mini" onClick={toggleHtmlPreview}>
+              {htmlPreview ? t('fs.pv.viewRaw') : t('fs.pv.previewToggle')}
+            </button>
+          </Tooltip>
+        )}
+        {isHtml && !props.remote && (
+          // 沙箱预览有交互限制（外链 / 同源存储 / 弹窗等）：完整交互或调试用系统浏览器打开
+          <Tooltip content={t('fs.pv.openInBrowserTitle')}>
+            <button
+              className="mini"
+              onClick={() => {
+                void post
+                  .openInBrowser(target.rel)
+                  .then((x) => {
+                    if (!x.ok) props.onError(x.error || x.message || t('fs.pv.openFailedShort'));
+                  })
+                  .catch((e: Error) => props.onError(t('fs.menu.openFailed', { msg: e.message })));
+              }}
+            >
+              🌐 {t('fs.pv.openInBrowser')}
             </button>
           </Tooltip>
         )}
@@ -1467,7 +1528,7 @@ export function PreviewPane(props: Props) {
       <div
         // 全屏 + 代码/追溯：标记 pv-code-full，靠左铺满（阅读列居中只留给 Markdown 正文）
         // md 预览「居中」布局：与全屏同一阅读列（1280px），靠左则不套这一层
-        className={`diff${full && !mdPreview ? ' pv-code-full' : ''}${mdPreview && viewLayout === 'center' ? ' pv-md-center' : ''}`}
+        className={`diff${full && !mdPreview && !htmlRenderView ? ' pv-code-full' : ''}${mdPreview && viewLayout === 'center' ? ' pv-md-center' : ''}${htmlRenderView ? ' html-preview-host' : ''}`}
         ref={diffRef}
         onScroll={onDiffScroll}
         // 追溯视图：悬浮行显示提交说明（事件委托；其它模式里 handler 直接返回）
@@ -1533,6 +1594,16 @@ export function PreviewPane(props: Props) {
             searchQuery={searchActive ? searchQ : ''}
             searchActive={searchActive ? matchIdx : 0}
             onSearchHits={setDomSearchHits}
+          />
+        ) : htmlRenderView ? (
+          <iframe
+            className="html-preview-frame"
+            title={target.name}
+            // 路径式 URL：HTML 里的相对 css/js/图片按同目录 URL 解析（/api/raw/<rel>）；
+            // sandbox 只给 allow-scripts（不给 same-origin / forms / popups / top-navigation）：
+            // 脚本能跑，但拿不到应用同源权限、不能跳转顶层页面
+            src={`/api/raw/${target.rel.split('/').map(encodeURIComponent).join('/')}`}
+            sandbox="allow-scripts"
           />
         ) : blameMode ? (
           <BlameLines

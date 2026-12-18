@@ -377,3 +377,7 @@
 .grid-size-sort-opt:hover { border-color: var(--accent); }
 .grid-size-sort-opt.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .grid-size-sort-arrow { font-size: 9px; line-height: 1; }
+
+/* ---------- HTML 渲染预览（iframe 沙箱加载 /api/raw/<rel>）：铺满正文区，iframe 自己滚动 ---------- */
+.diff.html-preview-host { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.html-preview-frame { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; display: block; background: #fff; }

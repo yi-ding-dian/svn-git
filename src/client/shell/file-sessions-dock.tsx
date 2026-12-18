@@ -129,7 +129,7 @@ export function FileSessionsDock(props: {
                 ? s.dirty
                   ? t('fs.session.unsaved')
                   : t('fs.session.editing')
-                : s.mode === 'md'
+                : s.mode === 'md' || s.mode === 'html'
                   ? t('fs.session.preview')
                   : ''; // 原文查看不显示状态（只留项目名 + 文件名）
           return (

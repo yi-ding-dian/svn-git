@@ -648,6 +648,11 @@ export const fs = {
   'fs.pv.fullEditTitle': '铺满窗口编辑长文，Esc 退出',
   'fs.pv.full': '全屏浏览',
   'fs.pv.mdPreviewTitle': 'Markdown 渲染预览',
+  // HTML 渲染预览（iframe 沙箱，脚本可运行但无同源权限）
+  'fs.pv.htmlPreviewTitle': 'HTML 渲染预览（脚本在受限沙箱中运行）',
+  // 预览工具栏：用系统默认浏览器打开 HTML 文件
+  'fs.pv.openInBrowser': '浏览器打开',
+  'fs.pv.openInBrowserTitle': '用系统默认浏览器打开（完整交互 / 调试）',
   'fs.pv.viewRaw': '📄 查看原文',
   'fs.pv.previewToggle': '👁 预览',
   // md 预览正文布局：居中（与全屏同一阅读列）/ 靠左（铺满预览区）

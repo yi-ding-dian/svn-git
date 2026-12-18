@@ -20,7 +20,7 @@ export interface FileSession {
   /** 条目状态码（''=干净；'?'=未版本化；'I'=忽略 等）：恢复预览时带回去，
    *  否则未版本化文件会被当成干净文件（显示「追溯」等不该有的操作） */
   code?: string;
-  mode: 'raw' | 'md' | 'editing';
+  mode: 'raw' | 'md' | 'html' | 'editing';
   /** 编辑/预览是否有未保存的草稿 */
   dirty?: boolean;
   /** 编辑光标所在行（1-based）；预览态用作跳转行 */
@@ -61,7 +61,7 @@ function isSession(v: unknown): v is FileSession {
     typeof s.root === 'string' &&
     typeof s.rel === 'string' &&
     typeof s.name === 'string' &&
-    (s.mode === 'raw' || s.mode === 'md' || s.mode === 'editing') &&
+    (s.mode === 'raw' || s.mode === 'md' || s.mode === 'html' || s.mode === 'editing') &&
     typeof s.ts === 'number'
   );
 }

@@ -647,6 +647,9 @@ export const fs = {
   'fs.pv.fullEditTitle': 'Fill the window to edit long files; Esc to exit',
   'fs.pv.full': 'Fullscreen',
   'fs.pv.mdPreviewTitle': 'Markdown rendered preview',
+  'fs.pv.htmlPreviewTitle': 'HTML rendered preview (scripts run in a sandboxed context)',
+  'fs.pv.openInBrowser': 'Open in browser',
+  'fs.pv.openInBrowserTitle': 'Open in the system default browser (full interactivity / debugging)',
   'fs.pv.viewRaw': '📄 View Source',
   'fs.pv.previewToggle': '👁 Preview',
   // Markdown preview content layout: centered (same reading column as fullscreen) / left (fill the pane)
