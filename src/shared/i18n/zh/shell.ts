@@ -314,8 +314,12 @@ export const shell = {
   'shell.recent.tipBehind': '待拉取：{n} 个提交（基于上次获取）',
   // 待拉取（当前项目：preflight 远程实时检查的结果）
   'shell.recent.tipBehindLive': '待拉取：{n} 个提交（远程检查）',
-  // 远程检查失败（网络不通 / 凭据问题）：如实标注，别让人以为"没有远程更新"
+  // 远程检查失败（网络或凭据问题，通用兜底）
   'shell.recent.remoteFailed': '远程检查失败（网络或凭据问题）',
+  // 远程检查失败：SVN 未登录 / 凭据无效或无权限
+  'shell.recent.remoteFailedAuth': 'SVN 未登录或凭据无效，无法检查远程更新',
+  // 远程检查失败：连不上远程仓库（网络/超时）
+  'shell.recent.remoteFailedNetwork': '远程仓库连接失败，无法检查远程更新',
   // 点 ⬇ 徽标就地更新该项目
   'shell.recent.pullTip': '点击更新该项目（拉取远程新提交）',
   // 拒绝就地更新（脏工作区）：避免在没打开的项目里拉出合并冲突

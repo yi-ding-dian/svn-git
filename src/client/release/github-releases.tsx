@@ -197,12 +197,20 @@ export const GitHubReleasesPanel = forwardRef<
     return t('repo.githubReleases.tagOnlySuffix');
   };
 
+  /** 当前所选版本的悬浮提示：完整发布说明（下拉 option 里只显示截断的 40 字摘要，
+   *  原生 option 不能设 tooltip，所以把全文放在 select 的 title 上） */
+  const versionTitle = rel
+    ? (rel.body ?? '').trim() || t('repo.githubReleases.versionLabel')
+    : tag
+      ? `${tag.name}${tagSuffix(tag)}`
+      : t('repo.githubReleases.versionLabel');
+
   /** 版本选择器：卡片顶部原来的版本号位置，默认最新 */
   const versionSelect = (
     <select
       value={selected}
       onChange={(e) => setSelected(e.target.value)}
-      title={t('repo.githubReleases.versionLabel')}
+      title={versionTitle}
       style={{
         padding: '3px 8px',
         background: 'var(--panel2)',

@@ -1037,7 +1037,7 @@ export class SvnVcs {
 
   /** pathRel：只检查该子项目范围（大工作副本打开子项目时，避免 status -u 扫全仓库） */
   private async preflightOnce(pathRel?: string): Promise<{
-    value: { remoteHasUpdate: boolean; behind: number; conflictRisk: string[]; lockedByOthers: string[]; updatedFiles: string[]; remoteLogs: LogEntry[] };
+    value: { remoteHasUpdate: boolean; behind: number; conflictRisk: string[]; lockedByOthers: string[]; updatedFiles: string[]; remoteLogs: LogEntry[]; remoteCheckFailed?: 'auth' | 'network' };
     stale: boolean;
   }> {
     const epoch = this.preflightEpoch; // 本次计算的代次：算完代次变了 = 结果基于更新前的版本库
@@ -1050,12 +1050,24 @@ export class SvnVcs {
     if (c && c.scope === scope && now - c.time < (c.ok ? 60_000 : 10_000)) return { value: c.data, stale: false };
     const args = ['status', '-u'];
     if (pathRel) args.push(pathRel);
-    const res = await this.exec(args, { timeoutMs: 20_000 }); // 快速失败:网络不通时防卡连接槽 60s+
-    if (res.code !== 0) {
-      const empty = { remoteHasUpdate: false, behind: 0, conflictRisk: [], lockedByOthers: [], updatedFiles: [], remoteLogs: [] };
-      const stale = epoch !== this.preflightEpoch;
-      if (!stale) this.preflightCache = { time: now, ok: false, scope, data: empty };
-      return { value: empty, stale };
+    const first = await this.exec(args, { timeoutMs: 20_000 }); // 快速失败:网络不通时防卡连接槽 60s+
+    let res = first;
+    let checkFailed: 'auth' | 'network' | null = null;
+    if (first.code !== 0) {
+      // 工作副本里的 externals 权限不足/不可达（如 E175013 forbidden）会让整条 status -u 非 0 退出，
+      // 但 stdout 里其实已经列出了主工作副本的过期项。先忽略外部路径重试；仍失败时看 stdout 能否
+      // 给出部分结果，完全拿不到才算检查失败（不能静默返回 behind 0 冒充“没有更新”）
+      const retryArgs = ['status', '-u', '--ignore-externals'];
+      if (pathRel) retryArgs.push(pathRel);
+      const retry = await this.exec(retryArgs, { timeoutMs: 20_000 });
+      if (retry.code === 0) {
+        res = retry;
+      } else {
+        // 失败原因细分（以重试结果为准：原命令可能还混着 externals 的报错）：
+        // 认证/凭据/权限类 → auth；其余（连不上/超时/代理认证）→ network。代理认证不算 SVN 账号问题。
+        const detail = classifySvnError(retry.stderr);
+        checkFailed = detail && detail.kind !== 'proxy' ? 'auth' : 'network';
+      }
     }
     const out = res.stdout.split('\n');
     // 格式（cat -A 实测）：条目行 "[列1状态][7空格][* 过期标记][ 版本号 ][ 路径]"
@@ -1083,6 +1095,13 @@ export class SvnVcs {
         updatedFiles.push(path);
         if (c1 !== ' ' && c1 !== '?') conflictRisk.push(path); // 本地也改了 → 冲突风险
       }
+    }
+    // 忽略 externals 重试也失败、且 stdout 里没有任何过期项：当作检查失败（10s 缓存不重试）
+    if (checkFailed && expiredCount === 0) {
+      const empty = { remoteHasUpdate: false, behind: 0, conflictRisk: [], lockedByOthers: [], updatedFiles: [], remoteLogs: [], remoteCheckFailed: checkFailed };
+      const stale = epoch !== this.preflightEpoch;
+      if (!stale) this.preflightCache = { time: now, ok: false, scope, data: empty };
+      return { value: empty, stale };
     }
     // 远程新提交列表（wc 的 BASE 之后的版本：HEAD:BASE），供"去查看"按提交分组显示
     let remoteLogs: LogEntry[] = [];

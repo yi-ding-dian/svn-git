@@ -201,10 +201,8 @@ export function FsView(props: Props) {
     (p: FileSession) => {
       // 不属于当前项目（切换失败/打开的仓库根不同）：忽略，会话仍留在胶囊里可重试
       if (!props.repoRoot || p.root !== props.repoRoot) return;
-      // 恢复挂起时的列表位置：目录 + 滚动（关闭预览后回到原位）
-      const targetDir = p.listDir ?? (p.rel.includes('/') ? p.rel.slice(0, p.rel.lastIndexOf('/')) : '');
-      if (targetDir !== dirRef.current) setDir(targetDir);
-      restoreScrollRef.current = p.listScroll ?? null;
+      // 会话只负责打开预览：**不改文件列表目录与滚动位置**——用户可能正停在别的目录里，
+      // 关闭预览时自然回到点击胶囊前的目录和位置（打开预览的 effect 已记下当前列表滚动）
       keepPreviewRef.current = true;
       // 兜底：二进制（pdf/zip/音视频等）不能内嵌预览——当文本读会把大文件拖死。
       // 胶囊点击已在 app 层改走「定位并选中」，这里再拦一道，防其他恢复入口漏进来
@@ -1784,7 +1782,9 @@ export function FsView(props: Props) {
             {t('fs.toolbar.keysTip')}
           </div>
         )}
-        {/* 面包屑导航（所有模式，从仓库根开始）+ 右侧条目数 */}
+        {/* 面包屑导航（从仓库根开始）：浏览列表时显示；预览打开时隐藏（预览自带文件名工具栏，
+            目录栏既是多余信息，也容易让人误以为预览切换了目录） */}
+        {!preview && (
         <div className="row" style={{ marginBottom: 8, gap: 8, alignItems: 'baseline', flexShrink: 0 }}>
           <div className="breadcrumb" ref={breadcrumbRef} style={{ marginBottom: 0, flex: 1, minWidth: 0, overflowX: 'auto', whiteSpace: 'nowrap' }}>
           {pathEdit !== null ? (
@@ -1832,6 +1832,7 @@ export function FsView(props: Props) {
           ))}
           </div>
         </div>
+        )}
         {error && (
           <div className="error" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{error}</span>

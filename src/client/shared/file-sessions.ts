@@ -31,9 +31,6 @@ export interface FileSession {
   page?: number;
   /** 办公文档横向滚动位置（Excel 表格内 .xlsx-scroll） */
   scrollLeft?: number;
-  /** 挂起时文件列表所在的目录（相对仓库根）与列表滚动位置：恢复时一起还原 */
-  listDir?: string;
-  listScroll?: number;
   /** 打开即进入全屏浏览/编辑（对比视图的「全屏」复用文件预览全屏） */
   full?: boolean;
   /** 从对比视图进入：退出全屏时返回对比视图（而不是留在文件预览） */
@@ -179,9 +176,8 @@ export function patchActiveSession(patch: Partial<FileSession>): void {
 }
 export function captureActiveSession(): FileSession | null {
   if (!active) return null;
-  // 带出该项目文件列表的浏览位置（目录 + 滚动），恢复时一起还原
-  const pos = loadListPos(active.root);
-  return { ...active, listDir: pos?.dir, listScroll: pos?.scrollTop };
+  // 文件列表的浏览位置由列表自己维护（saveListPos/loadListPos），会话只记录预览现场，不再带 listDir/listScroll
+  return { ...active };
 }
 
 /** 文件列表的浏览位置（按项目根）：切换项目/胶囊恢复时回到上次的目录与滚动 */

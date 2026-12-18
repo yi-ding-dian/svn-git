@@ -409,7 +409,42 @@ async function fetchSize(url: string): Promise<number | undefined> {
   }
 }
 
+/** XML/HTML 实体解码（Atom content 里的正文是转义后的 HTML） */
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+/** 从 Releases Atom 源里取指定 tag 的发布说明（GitHub API 限流/被拦截时兜底）。
+ *  Atom 的 <content type="html"> 是转义后的 Release 正文 HTML，这里解实体后剥成纯文本。 */
+function parseReleaseAtom(xml: string, version: string): string | undefined {
+  const tag = `v${version}`;
+  for (const e of xml.split(/<entry\b[^>]*>/i).slice(1)) {
+    const id = /<id>([\s\S]*?)<\/id>/i.exec(e)?.[1]?.trim() ?? '';
+    if (!id.endsWith(`/${tag}`)) continue;
+    const raw = /<content[^>]*>([\s\S]*?)<\/content>/i.exec(e)?.[1];
+    if (!raw) continue;
+    const html = decodeEntities(raw);
+    const text = html
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(?:p|div|li|h[1-6])>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    if (text) return text;
+  }
+  return undefined;
+}
+
 /** 拉取新版本的发布日志：GitHub Release 正文（匿名可读，CI 从 tag 注释写入）。
+ *  GitHub API 被限流/中转对 API 返回 403 时，兜底走 Releases Atom 源（不需要 Token/API 配额）。
  *  失败静默返回 undefined——「关于」里少一段说明，不影响更新本身。 */
 async function fetchReleaseNotes(version: string): Promise<string | undefined> {
   const api = `https://api.github.com/repos/${APP_GITHUB_OWNER}/${APP_GITHUB_REPO}/releases/tags/v${version}`;
@@ -425,6 +460,18 @@ async function fetchReleaseNotes(version: string): Promise<string | undefined> {
       if (typeof body === 'string' && body.trim()) return body.trim();
     } catch {
       /* 这个源失败：试下一个 */
+    }
+  }
+  const atom = `https://github.com/${APP_GITHUB_OWNER}/${APP_GITHUB_REPO}/releases.atom`;
+  for (const useProxy of sourceOrder()) {
+    const url = useProxy ? `${proxyPrefix()}/${atom}` : atom;
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': 'svn-git' }, signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) continue;
+      const notes = parseReleaseAtom(await res.text(), version);
+      if (notes) return notes;
+    } catch {
+      /* 试下一个源 */
     }
   }
   return undefined;

@@ -154,6 +154,9 @@ export interface PreflightResult {
   remoteLogs: LogEntry[];
   /** 当前分支在远端不存在（首次推送会在远端创建它）；svn 不返回 */
   newBranch?: boolean;
+  /** svn: 远程检查失败（status -u 失败且拿不到可用输出）；behind/updatedFiles 为降级空值，
+   *  不代表“没有更新”——auth=未登录/凭据/权限问题，network=连接失败。调用方据此提示 */
+  remoteCheckFailed?: 'auth' | 'network';
 }
 
 /** branchList 返回：svn 多 layout 字段 */

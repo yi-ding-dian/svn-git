@@ -310,6 +310,8 @@ export const shell = {
   'shell.recent.tipBehind': 'Behind: {n} commit(s) (as of last fetch)',
   'shell.recent.tipBehindLive': 'Behind: {n} commit(s) (remote check)',
   'shell.recent.remoteFailed': 'Remote check failed (network or credential issue)',
+  'shell.recent.remoteFailedAuth': 'SVN not logged in or credentials invalid — cannot check remote updates',
+  'shell.recent.remoteFailedNetwork': 'Cannot connect to the remote repository — cannot check remote updates',
   'shell.recent.pullTip': 'Click to update this project (pull new remote commits)',
   'shell.recent.pullDirty': 'This project has uncommitted changes — open it and resolve first',
   // Local changes overlap with incoming remote updates: updating would conflict

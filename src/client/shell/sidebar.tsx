@@ -100,8 +100,8 @@ function probeBadges(st: ProjectProbe, pull?: { busy: boolean; onClick: (from: {
 
 /** 悬浮明细（拼进最近项目条目的 title）：分支/位置、未推送、待拉取、未提交、未跟踪、冲突——有一条列一行。
  *  live=true：behind 用"远程检查"措辞，否则标"基于上次获取"（本地记录，可能过期）；
- *  remoteFailed=true：远程检查失败（网络/凭据）——如实标注，别让人以为"没有远程更新" */
-function probeTip(st: ProjectProbe, live = false, remoteFailed = false): string {
+ *  remoteError：远程检查失败的原因（check-failed-auth 凭据/未登录 / check-failed-network 连接失败 / 其他通用）——如实标注，别让人以为"没有远程更新" */
+function probeTip(st: ProjectProbe, live = false, remoteError?: string): string {
   if (st.error) return st.error === 'unavailable' ? t('shell.recent.probeUnavailable') : st.error;
   const out: string[] = [];
   // 当前分支 / 工作副本位置
@@ -110,8 +110,16 @@ function probeTip(st: ProjectProbe, live = false, remoteFailed = false): string 
   if ((st.ahead ?? 0) > 0) out.push(t('shell.recent.tipAhead', { n: st.ahead! }));
   // 待拉取：{n} 个提交（远程检查）/ 待拉取：{n} 个提交（基于上次获取）
   if ((st.behind ?? 0) > 0) out.push(t(live ? 'shell.recent.tipBehindLive' : 'shell.recent.tipBehind', { n: st.behind! }));
-  // 远程检查失败（网络或凭据问题）
-  if (remoteFailed) out.push(t('shell.recent.remoteFailed'));
+  // 远程检查失败（细分原因）：auth=未登录/凭据无效，network=连接失败，其他走通用文案
+  if (remoteError) {
+    out.push(
+      remoteError === 'check-failed-auth'
+        ? t('shell.recent.remoteFailedAuth')
+        : remoteError === 'check-failed-network'
+          ? t('shell.recent.remoteFailedNetwork')
+          : t('shell.recent.remoteFailed'),
+    );
+  }
   // 未提交：{n} 个文件
   if ((st.changed ?? 0) > 0) out.push(t('shell.recent.tipChanged', { n: st.changed! }));
   // 未跟踪：{n} 个文件
@@ -227,7 +235,7 @@ export function Sidebar(props: {
   // 远程检查（⬇ 待拉取）：打开/刷新时**自动**对全部项目跑一轮（后台异步、先回来先显示）——
   // SVN 等"必须联网才知道"的远程新提交由此覆盖（不切换过去也能看到）；
   // 后端自带超时（15s/20s）与缓存，卡住的项目不影响其他项目、也不阻塞界面。
-  const [remoteBehinds, setRemoteBehinds] = useState<Record<string, { behind?: number; failed?: boolean }>>({});
+  const [remoteBehinds, setRemoteBehinds] = useState<Record<string, { behind?: number; error?: string }>>({});
   useEffect(() => {
     let alive = true;
     // **限并发 2**：弱网下每个探测（git fetch / svn status -u）最长 15~20s；全部项目一起发
@@ -247,9 +255,9 @@ export function Sidebar(props: {
         try {
           // 传"项目位置"（根 + 子项目范围）：远程检查只查该范围，大工作副本不因侧栏自动检查被全量扫描
           const r = await get.remoteProbe(historyOpenPath(h));
-          if (alive) setRemoteBehinds((p) => ({ ...p, [historyEntryKey(h)]: r.error ? { failed: true } : { behind: r.behind ?? 0 } }));
+          if (alive) setRemoteBehinds((p) => ({ ...p, [historyEntryKey(h)]: r.error ? { error: r.error } : { behind: r.behind ?? 0 } }));
         } catch {
-          if (alive) setRemoteBehinds((p) => ({ ...p, [historyEntryKey(h)]: { failed: true } }));
+          if (alive) setRemoteBehinds((p) => ({ ...p, [historyEntryKey(h)]: { error: 'check-failed' } }));
         }
       }
     };
@@ -541,7 +549,7 @@ export function Sidebar(props: {
                 // {path}（打不开，目录已删除或不是工作副本）
                 ? t('shell.recent.invalid', { path: h.path })
                 // 备注：{remark} / （当前操作的项目） / （常用项目）
-                : `${h.path}${h.scope ? ` › ${h.scope}` : ''}${h.remark ? `\n${t('shell.recent.tipRemark', { remark: h.remark })}` : ''}${isCurrentEntry(h) ? `\n${t('shell.recent.tipCurrent')}` : ''}${h.fav ? `\n${t('shell.recent.tipFav')}` : ''}${stView ? `\n${probeTip(stView, behindLive, Boolean(rb?.failed))}` : ''}`;
+                : `${h.path}${h.scope ? ` › ${h.scope}` : ''}${h.remark ? `\n${t('shell.recent.tipRemark', { remark: h.remark })}` : ''}${isCurrentEntry(h) ? `\n${t('shell.recent.tipCurrent')}` : ''}${h.fav ? `\n${t('shell.recent.tipFav')}` : ''}${stView ? `\n${probeTip(stView, behindLive, rb?.error)}` : ''}`;
               // 操作提示单独一行：与上方项目信息用分隔线 + 淡色小字区分
               const rowHint = invalidMsg ? '' : t('shell.recent.tipClick');
               return (
