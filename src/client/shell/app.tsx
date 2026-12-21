@@ -18,13 +18,15 @@ import { PickDirModal } from '../repo/pick-dir.js';
 import { type Modal } from './modal-types.js';
 import { AppHeader } from './header/index.js';
 import { TitleStrip } from './title-strip.js';
+import { useTabTitle } from './tab-title.js';
+import { TabRenameModal } from './tab-rename-modal.js';
 import { useAppearance } from '../appearance/use-appearance.js';
 import { useRepoStatus } from './use-repo-status.js';
 import { useProjectHistory } from '../repo/use-project-history.js';
 import { ModalHost, onboardText } from './modal-host.js';
 import { Sidebar, type View } from './sidebar.js';
 import { IconOk, IconErr } from '../ui/icons.js';
-import { pathAutoWidth, isBinaryFile, isImageFile, isKnownTextFile, officeKindOf } from '../shared/utils.js';
+import { pathAutoWidth, baseName, isBinaryFile, isImageFile, isKnownTextFile, officeKindOf } from '../shared/utils.js';
 import { translateVcsError } from '../shared/vcs/errors.js';
 import { useToast } from './use-toast.js';
 import { useAppShortcuts } from './use-app-shortcuts.js';
@@ -54,6 +56,13 @@ export function App() {
   useLang();
   const [info, setInfo] = useState<RepoInfo | null>(null);
   const repo = info?.type ? info : null;
+  /** 当前项目名（浏览器标签页自动标题用）：打开子项目取子项目目录名，否则取仓库根目录名 */
+  const projectLabel = repo?.root
+    ? baseName((repo.startRel || repo.root).replace(/\\/g, '/')) || null
+    : null;
+  /** 浏览器标签页标题：自动跟随当前项目名，也可按标签页手动自定义（入口在顶栏 logo / ⋯ 菜单） */
+  const tabTitle = useTabTitle(projectLabel);
+  const [renameTabOpen, setRenameTabOpen] = useState(false);
   /** 版本库类型：文件夹项目（dir）在下所有版本控制入口都要关掉，用这个值给各处传参，
    *  避免把 'dir' 传进只接受 svn/git 的组件 */
   const vcsType = repo?.type === 'dir' ? null : (repo?.type ?? null);
@@ -319,6 +328,7 @@ export function App() {
         onRefresh={refresh}
         setModal={setModal}
         onToast={showToast}
+        onRenameTab={() => setRenameTabOpen(true)}
         onPush={doPush}
         // 打开的是子项目（操作范围非空）时只更新该子项目（svn update <scope>），
         // 大工作副本不会一点更新就把几十个子项目全拉一遍
@@ -656,6 +666,19 @@ export function App() {
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{translateVcsError(toast)}</span>
           </span>
         </div>
+      )}
+
+      {/* 重命名标签页（顶栏 logo 双击 / ⋯ 菜单）：自定义名仅当前标签页，留空恢复自动跟随项目名 */}
+      {renameTabOpen && (
+        <TabRenameModal
+          autoTitle={tabTitle.autoTitle}
+          current={tabTitle.customName}
+          onConfirm={(name) => {
+            tabTitle.setCustomName(name);
+            setRenameTabOpen(false);
+          }}
+          onCancel={() => setRenameTabOpen(false)}
+        />
       )}
 
       {/* 全部弹窗 + 「更新中」遮罩：集中在 modal-host.tsx（原先 21 个分支平铺在本文件 JSX 里，约 340 行） */}

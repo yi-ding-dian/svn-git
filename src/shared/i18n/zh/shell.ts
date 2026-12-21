@@ -8,6 +8,13 @@
 export const shell = {
   // ---- 应用名与通用 ----
   'shell.appName': 'svn-git 文件版本管理',
+  // ---- 浏览器标签页标题（自动跟随当前项目；可按标签页手动重命名）----
+  'shell.tabTitle.logoTip': 'svn-git 文件版本管理（双击重命名标签页）',
+  'shell.tabTitle.renameMenu': '重命名标签页…',
+  'shell.tabTitle.title': '重命名标签页',
+  'shell.tabTitle.intro': '当前自动标题：{title}。自定义名称只对当前标签页生效，刷新后保留。',
+  'shell.tabTitle.placeholder': '标签页名称（留空恢复自动）',
+  'shell.tabTitle.clearHint': '清空后保存 = 恢复自动跟随当前项目',
   'shell.viewDiff': '查看对比',
   'shell.dblClickDiff': '双击查看差异',
   /** 列表拼接分隔符（文件行号、退出前警告项……） */

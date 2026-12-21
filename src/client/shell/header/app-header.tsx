@@ -15,7 +15,7 @@ import { type Modal } from '../modal-types.js';
 import { type View } from '../sidebar.js';
 import { useLang } from '../../shared/use-lang.js';
 import { t } from '../../../shared/i18n/index.js';
-import { IconServer, IconHourglassRun, IconBell, IconOk, IconErr, IconGear, IconShare } from '../../ui/icons.js';
+import { IconServer, IconHourglassRun, IconBell, IconOk, IconErr, IconGear, IconShare, IconRename } from '../../ui/icons.js';
 import { GitHubAvatar } from '../../ui/github-avatar.js';
 import { GithubIdentityBadge } from './github-identity-badge.js';
 import { NetLight } from './net-light.js';
@@ -54,6 +54,8 @@ export function AppHeader(props: {
   onRefresh: () => void;
   setModal: (m: Modal) => void;
   onToast: (m: string, err?: boolean) => void;
+  /** 打开「重命名标签页」弹窗（顶栏 logo 双击 / ⋯ 菜单） */
+  onRenameTab: () => void;
   /** 推送（含进度窗口与认证引导） */
   onPush: () => void;
   /** 更新/拉取（git=pull, svn=update；后台任务——任务面板可取消，完成走铃铛气泡通知） */
@@ -390,9 +392,9 @@ export function AppHeader(props: {
 
   return (
     <div className="header" style={{ display: props.view === 'diff' ? 'none' : undefined }}>
-      {/* svn-git 文件版本管理 */}
-      <Tooltip content={t('shell.appName')}>
-        <span className="logo" style={{ display: 'flex', alignItems: 'center' }}>
+      {/* svn-git 文件版本管理（双击重命名当前浏览器标签页） */}
+      <Tooltip content={t('shell.tabTitle.logoTip')}>
+        <span className="logo" style={{ display: 'flex', alignItems: 'center' }} onDoubleClick={props.onRenameTab}>
           <img src="/icon.png" width="26" height="26" alt="logo" style={{ borderRadius: 6 }} />
         </span>
       </Tooltip>
@@ -616,6 +618,15 @@ export function AppHeader(props: {
                 ]
               : []),
             languageEntry({ lang, changeLang }),
+            // 重命名当前标签页（只对本标签页生效；留空保存恢复自动跟随项目名）
+            {
+              icon: <IconRename size={14} />,
+              label: t('shell.tabTitle.renameMenu'),
+              action: () => {
+                setMoreMenu(null);
+                props.onRenameTab();
+              },
+            },
             aboutEntry({ updateVersion, openAbout }),
           ]}
         />

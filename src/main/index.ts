@@ -86,8 +86,7 @@ async function openUI(url: string) {
       },
     });
     win.setMenuBarVisibility(false);
-    // 页面里 <title> 一加载就会把上面的标题覆盖掉（Electron 默认行为），挡回去：标题只认上面那个
-    win.on('page-title-updated', (e) => e.preventDefault());
+    // 窗口标题跟随页面 document.title（前端会按当前项目名/自定义标签名更新，浏览器标签页同理）
     // 前端换主题时同步标题栏覆盖层的底色/符号色（否则右上角三颗系统按钮那块底色跟界面主题对不上）
     electron.ipcMain.on('svngit:titlebar-overlay', (e, options: { color?: string; symbolColor?: string }) => {
       // 只认本窗口的渲染进程

@@ -7,6 +7,13 @@
 export const shell = {
   // ---- 应用名与通用 ----
   'shell.appName': 'svn-git Version Control',
+  // ---- Browser tab title (auto follows the current project; can be renamed per tab) ----
+  'shell.tabTitle.logoTip': 'svn-git Version Control (double-click to rename tab)',
+  'shell.tabTitle.renameMenu': 'Rename tab…',
+  'shell.tabTitle.title': 'Rename tab',
+  'shell.tabTitle.intro': 'Current auto title: {title}. A custom name applies only to this tab and is kept after refresh.',
+  'shell.tabTitle.placeholder': 'Tab name (empty restores auto)',
+  'shell.tabTitle.clearHint': 'Save empty to restore the auto project title',
   'shell.viewDiff': 'View Diff',
   'shell.dblClickDiff': 'Double-click to view diff',
   'shell.listSep': ', ',
