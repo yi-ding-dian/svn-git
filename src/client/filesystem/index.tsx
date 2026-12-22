@@ -49,6 +49,7 @@ import { UploadConflictModal } from './upload-conflict.js';
 import { ModuleIndexDialog } from './module-index.js';
 import { DescDialog } from './desc-dialog.js';
 import { StatusIncompleteBanner } from './status-incomplete-banner.js';
+import { DirVcsBanner, loadDismissedDirs, dismissDirVcsBanner } from './dir-vcs-banner.js';
 import type { RenderPickDir } from './archive-dialog.js';
 import { useFsArchive } from './use-fs-archive.js';
 import { BatchRenameDialog, type BatchRenameItem } from './batch-rename-dialog.js';
@@ -116,6 +117,8 @@ interface Props {
   onReturnToDiff?: () => void;
   /** 打开「打开项目」弹窗（可带起始目录）：大项目建议把子项目单独打开 */
   onOpenProject?: (startDir?: string) => void;
+  /** 目录项目里识别到当前浏览目录属于 SVN/Git 项目：一键用该目录打开成正式项目 */
+  onOpenProjectDir?: (absDir: string) => void;
   /** 目录选择弹窗（由 shell 组合根注入；filesystem 域不直接引用 repo 域的弹窗） */
   renderPickDir?: RenderPickDir;
 }
@@ -136,6 +139,8 @@ export function FsView(props: Props) {
     return props.startRel ?? '';
   });
   const [dir, setDir] = useState(initialDir);
+  /** 目录项目横幅：已关闭的目录绝对路径（localStorage 按目录记住） */
+  const [dismissedDirs, setDismissedDirs] = useState<Set<string>>(loadDismissedDirs);
   /** 列表/树/网格共用的滚动容器：记住滚动位置、恢复上次位置 */
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   /** 待恢复的列表滚动位置（挂载或胶囊恢复时设置；列表渲染出来后应用一次） */
@@ -1778,6 +1783,26 @@ export function FsView(props: Props) {
             </button>
           </Tooltip>
         </div>
+        {/* 目录项目：当前浏览目录识别到 SVN/Git 项目 → 横幅提示并可用此目录打开成正式项目（面包屑上方） */}
+        {props.repoType === 'dir' &&
+          mode !== 'tree' &&
+          !preview &&
+          props.onOpenProjectDir &&
+          data?.detectedRepo &&
+          !dismissedDirs.has(data.abs) && (
+            <DirVcsBanner
+              detected={data.detectedRepo}
+              currentDir={data.abs}
+              projectRoot={data.root}
+              onSwitchDir={(rel) => {
+                setDir(rel);
+                setPendingLocate(null);
+                setFocusIndex(0);
+              }}
+              onOpen={(absDir) => props.onOpenProjectDir?.(absDir)}
+              onDismiss={(absDir) => setDismissedDirs(dismissDirVcsBanner(absDir))}
+            />
+          )}
         {/* 首次进入短暂展示快捷键，5 秒后收起（记住，不再打扰） */}
         {showKeyHint && (
           <div className="dim small" style={{ marginBottom: 8 }}>

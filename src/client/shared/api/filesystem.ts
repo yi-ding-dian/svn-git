@@ -100,6 +100,9 @@ export interface FsData {
   treeConflicts?: number;
   /** 超大工作副本且尚未完整扫描：角标不含子目录内部变更（前端显示「完整扫描当前范围」横幅） */
   statusIncomplete?: boolean;
+  /** 目录项目专用：当前浏览目录识别到的 SVN/Git 工作副本（向上找 .git/.svn，与「打开项目」弹窗同一规则）；
+   *  已是 svn/git 项目 / 当前目录不在任何工作副本内时不返回 */
+  detectedRepo?: { type: 'svn' | 'git'; root: string; cwd: string } | null;
   /** 预加载（light=1）拿到的数据：只有磁盘目录结构，**entries 的 code 全是空串**。
    *  进入该目录时要用整份数据静默补一次——被忽略的条目（.gitignore / svn:ignore）
    *  在 /api/fs-status 里根本不存在，靠状态接口补不回来，会一直显示成干净 ✓（用户实报）。 */

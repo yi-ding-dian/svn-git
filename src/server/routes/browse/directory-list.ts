@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeGitIgnoreChecker } from '../../../vcs/ignore.js';
+import { detectRepo } from '../../../vcs/detect.js';
 import { compareName } from '../../../shared/types.js';
 import { run } from '../../../vcs/exec.js';
 import { inRepoRoot, realpathSafe } from '../../path-safety.js';
@@ -437,6 +438,9 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       sendJson(res, 403, { error: MSG_OUT_OF_SCOPE() });
       return true;
     }
+    // 目录项目：当前浏览目录若处于 SVN/Git 工作副本内（与「打开项目」弹窗同一识别：向上找 .git/.svn），
+    // 返回给前端弹横幅提示可用此目录打开成项目；已是 svn/git 项目时为 null（不提示）
+    const detectedRepo = repo.type === 'dir' ? detectRepo(abs) : null;
     // light=1：预加载专用，只读磁盘目录结构，不查 SVN/Git 状态。
     // 大 SVN 工作副本每个目录都跑一遍全量 svn status / status --no-ignore，是预加载慢的主因；
     // 状态徽标等用户真正进入目录时由正常请求补齐，目录树缓存照样秒开。
@@ -479,7 +483,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           return { name, isDir: false, size: m.size, mtime: m.mtime, code: '', perm: m.perm, owner: m.owner, mode: m.mode };
         }),
       ];
-      sendJson(res, 200, { dir: rel, abs, root: repo.root, entries });
+      sendJson(res, 200, { dir: rel, abs, root: repo.root, entries, ...(detectedRepo ? { detectedRepo } : {}) });
       return true;
     }
     // 嵌套/独立工作副本识别：父工作副本不跟踪它（父级 status 报 ?），但它本地有自己的 .svn，
@@ -879,6 +883,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       wcLocked,
       wcIncomplete,
       treeConflicts,
+      ...(detectedRepo ? { detectedRepo } : {}),
       // 超大工作副本且没有完整扫描：角标/忽略标记可能不完整（前端显示「完整扫描」横幅）。
       // 只在打开仓库根（scope 为空）时提示——子项目/子目录的 status 已按路径全量，角标是完整的。
       ...((currentScope(repo.root) === '') && (vcs.isHugeWc?.() ?? false) && !fullStatusValid(repo)

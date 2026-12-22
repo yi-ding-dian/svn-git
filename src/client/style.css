@@ -1115,6 +1115,27 @@ body.drag-trash-hot .drag-src {
   background: rgba(212, 167, 50, .18); border-bottom: 1px solid var(--warn);
   padding: 7px 16px; color: var(--warn); flex-shrink: 0;
 }
+/* 目录项目：当前浏览目录识别到 SVN/Git 项目时的横幅（文件列表顶部） */
+.dir-vcs-banner {
+  display: flex; align-items: center; gap: 8px;
+  margin-bottom: 8px; padding: 6px 10px;
+  background: rgba(88, 166, 255, .12);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  font-size: 12.5px; color: var(--text);
+  flex-shrink: 0;
+}
+.dir-vcs-banner-text {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: inline-flex; align-items: center;
+}
+/* 横幅里的路径：以检测到的项目根为起点；上级可点切换（链接色），当前目录高亮加粗 */
+.dir-vcs-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dir-vcs-sep { margin: 0 4px; color: var(--dim); }
+.dir-vcs-link { color: var(--accent); text-decoration: none; cursor: pointer; }
+.dir-vcs-link:hover { text-decoration: underline; }
+.dir-vcs-current { color: var(--text); font-weight: 700; }
+.dir-vcs-banner-close { padding: 0 6px; }
 .install-log {
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
   padding: 8px 12px; font-family: var(--code-font, Consolas, monospace); font-size: 12px; color: var(--text);

@@ -773,6 +773,12 @@ export const fs = {
   'fs.line.error': 'Scan failed: {msg}',
   'fs.line.stale': 'Input changed to {condition}; press "Scan" to refresh',
 
+  // ---- Directory project: banner when the current directory is detected as an SVN/Git project ----
+  'fs.dirVcs.found': 'Detected {type} project: ',
+  'fs.dirVcs.open': 'Open project with this directory',
+  'fs.dirVcs.openTip': 'Open the currently browsed directory as a new project (same as selecting it in Open Project)',
+  'fs.dirVcs.switchTip': 'Switch to {name}',
+
   // ---- Markdown preview: document outline ----
   'fs.pv.tocCount': 'Contents ({n})',
   'fs.pv.tocTitle': 'Document outline (click to expand / collapse)',

@@ -156,6 +156,32 @@ export function App() {
     showToast(msg, true);
   });
 
+  /** 目录项目横幅：用当前浏览目录打开成正式项目（与「打开项目」弹窗选中该目录打开同一流程） */
+  const openBrowsedDirAsProject = useCallback(
+    async (absDir: string) => {
+      try {
+        await post.open(absDir);
+        const r = await get.info();
+        if (!r.type) {
+          showToast(t('shell.repo.openFailed'), true);
+          return;
+        }
+        // 切项目前挂起当前文件预览/编辑现场（右侧悬浮胶囊）：目标属于当前项目时不挂
+        const snap = captureActiveSession();
+        if (snap && (!r.root || snap.root !== r.root)) addSession(snap);
+        setInfo(r);
+        setOnboard(null);
+        setOpenTick((n) => n + 1);
+        refresh();
+        loadHistory();
+        setView('browse');
+      } catch (e) {
+        showToast((e as Error).message, true);
+      }
+    },
+    [refresh, loadHistory, showToast, setOnboard],
+  );
+
   const [diffFrom, setDiffFrom] = useState<View>('browse');
 
   // 跳转 diff 视图（提交冲突提示"双击查看差异"使用；定义在 useRepoActions 之前供其依赖）
@@ -596,6 +622,8 @@ export function App() {
                   onUpdateDir={doUpdateDir}
                   onToast={showToast}
                   onOpenProject={(startDir) => setModal({ type: 'open', startDir })}
+                  // 目录项目：当前浏览目录识别到 SVN/Git 项目 → 一键用此目录打开成正式项目
+                  onOpenProjectDir={(abs) => void openBrowsedDirAsProject(abs)}
                   // 目录选择弹窗由组合根注入：filesystem 域不直接引用 repo 域组件（前端分层约束）
                   renderPickDir={(p) => <PickDirModal {...p} />}
                   // 从对比视图进入的全屏退出时：回到对比视图（DiffView 常驻，位置保留）

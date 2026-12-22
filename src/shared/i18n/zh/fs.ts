@@ -776,6 +776,12 @@ export const fs = {
   'fs.line.error': '扫描失败：{msg}',
   'fs.line.stale': '输入已改为 {condition}，按「确定」重新扫描',
 
+  // ---- 目录项目：当前浏览目录识别到 SVN/Git 项目时顶部横幅 ----
+  'fs.dirVcs.found': '检测到 {type} 项目：',
+  'fs.dirVcs.open': '用此目录打开项目',
+  'fs.dirVcs.openTip': '把当前浏览目录作为新项目打开（与「打开项目」弹窗选择该目录一致）',
+  'fs.dirVcs.switchTip': '切换到 {name} 目录',
+
   // ---- md 预览：文档目录（右上角按钮 → 折叠树浮层，点条目跳到对应标题）----
   'fs.pv.tocCount': '目录 ({n})',
   'fs.pv.tocTitle': '文档目录（点击展开 / 收起）',
