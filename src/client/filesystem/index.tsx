@@ -934,7 +934,7 @@ export function FsView(props: Props) {
     async (name: string, code: string, rel: string) => {
       keepPreviewRef.current = false; // 用户主动打开别的文件：恢复期的保护结束
       setTip(null); // 双击打开时关闭悬浮卡片（视图切换后不会再触发 mouseleave,需主动清）
-      // 可运行程序（AppImage / exe / msi / bat / cmd）：像原生文件管理器一样双击直接运行（远程访客不能启动本机程序，退回下面的提示）
+      // 可运行程序（AppImage / exe / msi）：像原生文件管理器一样双击直接运行（远程访客不能启动本机程序，退回下面的提示）
       if (!props.remote && isRunnableExecutable(rel)) {
         void post
           .runExecutable(rel)

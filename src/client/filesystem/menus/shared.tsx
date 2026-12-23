@@ -166,7 +166,7 @@ export function runScriptItem(row: { rel: string; name: string }, s: MenuService
   };
 }
 
-/** 「运行」菜单项：直接启动可执行文件（AppImage / exe / msi / bat / cmd；Linux 缺执行位由服务端自动补上）。
+/** 「运行」菜单项：直接启动可执行文件（AppImage / exe / msi；Linux 缺执行位由服务端自动补上）。
  *  与「终端运行」同属系统集成动作，调用方把它排在同一分组里 */
 export function runExecutableItem(row: { rel: string; name: string }, s: MenuServices): CtxMenuItem {
   return {

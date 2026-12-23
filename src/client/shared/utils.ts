@@ -158,10 +158,11 @@ export function isBinaryFile(path: string): boolean {
   return BINARY_EXTS.has(ext);
 }
 
-/** 是否为可直接运行的可执行文件（Linux: .AppImage；Windows: .exe/.msi/.bat/.cmd；双击/右键直接启动，不是打开预览） */
+/** 是否为可直接运行的可执行文件（Linux: .AppImage；Windows: .exe/.msi；双击/右键直接启动，不是打开预览）。
+ *  .bat/.cmd 是脚本文本（支持 GBK 解码阅读），双击进入阅读/编辑；要运行走右键「终端运行」。 */
 export function isRunnableExecutable(path: string): boolean {
   const n = path.toLowerCase();
-  return ['.appimage', '.exe', '.msi', '.bat', '.cmd'].some((ext) => n.endsWith(ext));
+  return ['.appimage', '.exe', '.msi'].some((ext) => n.endsWith(ext));
 }
 
 /** 是否为可直接显示的图片（双击进图片预览 / 视图里显示缩略图）。

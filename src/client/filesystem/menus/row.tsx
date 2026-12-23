@@ -294,7 +294,7 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
     // 终端运行只对脚本文件（.bat/.cmd/.sh）显示，与「打开方式」同组。
     // 远程访客看不到服务器桌面终端，服务端也拒绝（localOnly）
     if (!s.remote && isRunnableScript(row.name)) items.push(runScriptItem(row, s));
-    // 可运行程序（AppImage / exe / msi / bat / cmd）：直接运行（等效双击；远程同样不可用）
+    // 可运行程序（AppImage / exe / msi）：直接运行（等效双击；远程同样不可用）
     if (!s.remote && isRunnableExecutable(row.name)) items.push(runExecutableItem(row, s));
     const ext = row.name.split('.').pop()!.toLowerCase();
     // 先 push 占位项，程序列表异步取回后按 owIdx 回填它的 submenu。
