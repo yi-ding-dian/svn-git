@@ -5,20 +5,24 @@
  *  jumpLine：进入时光标定位到该行 + 滚动居中（diff 里"定位到当前差异处"用）。
  *  非 UTF-8 / 超限文件的准入由调用方把关（读取时带回的 encoding/truncated 事实）。
  *  **每次进入编辑应是新挂载**（调用方用条件渲染/key 保证）：定位只在挂载时做一次。 */
-import React, { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { post } from '../shared/api.js';
-import { highlightLine, langOf } from '../shared/highlight.js';
+import { highlightLineCached, langOf } from '../shared/highlight.js';
+import { isImeComposing } from '../shared/utils.js';
 import { t } from '../../shared/i18n/index.js';
 
 /** 编辑高亮层的单行（memo：击键时只有被改动的行重新高亮，大文件也不卡）。
  *  搜索态：命中行把匹配词包成 <mark> **常亮**（textarea 字形透明，只有高亮层看得见），
  *  当前跳转行用深色（edit-hit-cur）。未命中行 query 传 undefined —— memo 保持不重渲染。 */
 const EditHlLine = React.memo(function EditHlLine({
+  lineNo,
   line,
   lang,
   query,
   active,
 }: {
+  /** 行号（1-based）：写进 data-line，供跳转/搜索的行脉冲按行号找到元素（高亮层虚拟化后不再按下标取 children） */
+  lineNo: number;
   line: string;
   lang?: string;
   /** 本行命中的搜索词（未命中/未搜索为 undefined） */
@@ -27,21 +31,22 @@ const EditHlLine = React.memo(function EditHlLine({
   active?: boolean;
 }) {
   const q = query && query.trim() ? query.toLowerCase() : '';
-  if (!q) return <div><span dangerouslySetInnerHTML={{ __html: highlightLine(line, lang) }} /></div>;
+  const cls = 'preview-edit-line';
+  if (!q) return <div className={cls} data-line={lineNo}><span dangerouslySetInnerHTML={{ __html: highlightLineCached(line, lang) }} /></div>;
   // 本行所有命中（不区分大小写；预览态按行高亮，这里词级高亮，同一行多处都标出来）
   const lower = line.toLowerCase();
   const hits: { col: number; len: number }[] = [];
   for (let at = lower.indexOf(q); at >= 0; at = lower.indexOf(q, at + q.length)) {
     hits.push({ col: at, len: q.length });
   }
-  if (!hits.length) return <div><span dangerouslySetInnerHTML={{ __html: highlightLine(line, lang) }} /></div>;
+  if (!hits.length) return <div className={cls} data-line={lineNo}><span dangerouslySetInnerHTML={{ __html: highlightLineCached(line, lang) }} /></div>;
   // 按命中切段：普通段走语法高亮，命中段换成 <mark>（整行照常是 pre，间距不变）
   const parts: React.ReactNode[] = [];
   let prev = 0;
   hits.forEach((h, i) => {
     if (h.col > prev) {
       parts.push(
-        <span key={`t${i}`} dangerouslySetInnerHTML={{ __html: highlightLine(line.slice(prev, h.col), lang) }} />,
+        <span key={`t${i}`} dangerouslySetInnerHTML={{ __html: highlightLineCached(line.slice(prev, h.col), lang) }} />,
       );
     }
     parts.push(
@@ -52,10 +57,17 @@ const EditHlLine = React.memo(function EditHlLine({
     prev = h.col + h.len;
   });
   if (prev < line.length) {
-    parts.push(<span key="tail" dangerouslySetInnerHTML={{ __html: highlightLine(line.slice(prev), lang) }} />);
+    parts.push(<span key="tail" dangerouslySetInnerHTML={{ __html: highlightLineCached(line.slice(prev), lang) }} />);
   }
-  return <div>{parts}</div>;
+  return <div className={cls} data-line={lineNo}>{parts}</div>;
 });
+
+/** 高亮层只渲染可视区域上下多出的行数（屏外行用上下 padding 占位）：
+ *  大文件（如 7141 行 package-lock.json）进入编辑不必一次建上万行高亮 div
+ *  （实测点击编辑长任务 630ms，虚拟化后只渲染一屏 + 预渲染，几十毫秒）。 */
+const HL_OVERSCAN = 10;
+/** 首帧（行高尚未测出 / textarea 尚未挂载）先渲染的行数：够占满一屏，后续按实际视口重算 */
+const HL_INITIAL_LINES = 80;
 
 export interface InlineEditorHandle {
   /** 保存（调用方按钮触发）：行尾还原 → 写回 → onSaved / onError；
@@ -113,6 +125,19 @@ export const InlineEditor = forwardRef<
    *  textarea 内部行位置却按 14.4 走 → 每行差零点零几像素，越往下越明显（用户实报「标记位越往下越靠上」）。
    *  取整成整数像素后三层完全一致（缩放多少都不会再有吸附差）。 */
   const [lineH, setLineH] = useState(0);
+  /** 高亮层虚拟窗口 [start, end)：只渲染可视区域上下 HL_OVERSCAN 行，屏外行由 padding 占位 */
+  const [win, setWin] = useState({ start: 0, end: HL_INITIAL_LINES });
+  const lines = useMemo(() => draft.split('\n'), [draft]);
+  /** 当前行数镜像（syncScroll/measure 中读，不必每次重算 split） */
+  const lineCountRef = useRef(lines.length);
+  lineCountRef.current = lines.length;
+  /** 按 textarea 当前滚动位置和行高重算高亮层渲染窗口（值没变不触发重渲染） */
+  const updateWindow = (ta: HTMLTextAreaElement, lh: number) => {
+    const total = lineCountRef.current;
+    const start = Math.max(0, Math.floor(ta.scrollTop / lh) - HL_OVERSCAN);
+    const end = Math.min(total, Math.ceil((ta.scrollTop + ta.clientHeight) / lh) + HL_OVERSCAN);
+    setWin((p) => (p.start === start && p.end === end ? p : { start, end }));
+  };
   /** 测量 textarea 的滚动条占位，并跟随内容/窗口尺寸变化更新（draft 变化时滚动条可能出现/消失） */
   useLayoutEffect(() => {
     const ta = taRef.current;
@@ -125,6 +150,7 @@ export const InlineEditor = forwardRef<
       const fs = parseFloat(getComputedStyle(ta).fontSize) || 14;
       const lh = Math.max(1, Math.round(fs * 1.5));
       setLineH((p) => (p === lh ? p : lh));
+      updateWindow(ta, lh);
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -141,20 +167,57 @@ export const InlineEditor = forwardRef<
     };
   }, [draft]);
   const hlRef = useRef<HTMLDivElement | null>(null);
+  /** 行脉冲（跳转/搜索定位）：高亮层虚拟化后目标行不一定已渲染，先记下范围，
+   *  等窗口更新提交（flashTick 状态变化触发本次渲染）后再给对应行加动画类 */
+  const pendingFlashRef = useRef<{ from: number; to: number } | null>(null);
+  const [flashTick, setFlashTick] = useState(0);
+  const requestFlash = (from: number, to: number) => {
+    pendingFlashRef.current = { from, to };
+    setFlashTick((n) => n + 1);
+  };
+  useEffect(() => {
+    const fr = pendingFlashRef.current;
+    const hl = hlRef.current;
+    if (!fr || !hl) return;
+    pendingFlashRef.current = null;
+    for (const el of hl.querySelectorAll<HTMLElement>('.preview-edit-line[data-line]')) {
+      const n = Number(el.dataset.line);
+      if (n < fr.from || n > fr.to) continue;
+      // 先摘再挂 + 强制 reflow——连点同一块也重播（同 diff 脉冲的跨帧方案）
+      el.classList.remove('edit-line-flash');
+      void el.offsetWidth;
+      el.classList.add('edit-line-flash');
+      el.addEventListener('animationend', () => el.classList.remove('edit-line-flash'), { once: true });
+    }
+  }, [flashTick]);
   /** 上报光标行（1-based）：切换项目挂起会话时记录编辑位置 */
   const reportCursor = (ta: HTMLTextAreaElement) => {
     if (!props.onCursorLine) return;
     props.onCursorLine(ta.value.slice(0, ta.selectionStart).split('\n').length);
   };
-  /** 三件套滚动同步：高亮层横竖都跟（wrap=off 有横向滚动），行号列只跟纵向 */
+  /** 三件套滚动同步：高亮层横竖都跟（wrap=off 有横向滚动），行号列只跟纵向；同时重算虚拟窗口 */
   const syncScroll = () => {
-    if (!taRef.current) return;
-    if (numsRef.current) numsRef.current.scrollTop = taRef.current.scrollTop;
+    const ta = taRef.current;
+    if (!ta) return;
+    if (numsRef.current) numsRef.current.scrollTop = ta.scrollTop;
     if (hlRef.current) {
-      hlRef.current.scrollTop = taRef.current.scrollTop;
-      hlRef.current.scrollLeft = taRef.current.scrollLeft;
+      hlRef.current.scrollTop = ta.scrollTop;
+      hlRef.current.scrollLeft = ta.scrollLeft;
     }
+    const lh = parseFloat(getComputedStyle(ta).lineHeight) || 21;
+    updateWindow(ta, lh);
   };
+  /** 虚拟窗口更新后重新校准滚动位置：行号列的文本/padding 被替换时，
+   *  浏览器可能把它的 scrollTop 夹到旧内容范围（实测滚动后 1200 变 714），这里强制对齐 textarea */
+  useLayoutEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    if (numsRef.current) numsRef.current.scrollTop = ta.scrollTop;
+    if (hlRef.current) {
+      hlRef.current.scrollTop = ta.scrollTop;
+      hlRef.current.scrollLeft = ta.scrollLeft;
+    }
+  }, [win]);
   /** 脏检测基准：磁盘原文 LF 规范化（有草稿时 initialText 是草稿，基准仍是原文）；
    *  **保存成功后更新为已保存的草稿**——保存后留在编辑态，按钮自动变灰。 */
   const [savedText, setSavedText] = useState(
@@ -182,21 +245,8 @@ export const InlineEditor = forwardRef<
     ta.setSelectionRange(lineStart, lineStart);
     const lh = parseFloat(getComputedStyle(ta).lineHeight) || 21;
     ta.scrollTop = Math.max(0, (line - 1) * lh - ta.clientHeight / 2 + lh);
-    if (flashRange) {
-      // 整段行脉冲（块级）：先摘再挂 + 强制 reflow——连点同一块也重播（同 diff 脉冲的跨帧方案）
-      const hl = hlRef.current;
-      if (hl) {
-        for (let n = flashRange.from; n <= flashRange.to; n++) {
-          const el = hl.children[n - 1] as HTMLElement | undefined;
-          if (!el) continue;
-          el.classList.remove('edit-line-flash');
-          void el.offsetWidth;
-          el.classList.add('edit-line-flash');
-          el.addEventListener('animationend', () => el.classList.remove('edit-line-flash'), { once: true });
-        }
-      }
-    }
     syncScroll();
+    if (flashRange) requestFlash(flashRange.from, flashRange.to);
     ta.focus();
   };
   const selectMatch = (line: number, col: number, len: number) => {
@@ -211,14 +261,8 @@ export const InlineEditor = forwardRef<
     ta.scrollTop = Math.max(0, (line - 1) * lh - ta.clientHeight / 2 + lh);
     // 行脉冲：不抢焦点 —— 搜索框要保持焦点，用户才能连按 Enter 跳下一个
     // （失焦 textarea 的选区不一定可见，行脉冲让"跳到了哪一行"始终看得出来）
-    const el = hlRef.current?.children[line - 1] as HTMLElement | undefined;
-    if (el) {
-      el.classList.remove('edit-line-flash');
-      void el.offsetWidth;
-      el.classList.add('edit-line-flash');
-      el.addEventListener('animationend', () => el.classList.remove('edit-line-flash'), { once: true });
-    }
     syncScroll();
+    requestFlash(line, line);
   };
   // 进入定位（仅挂载一次）
   useEffect(() => {
@@ -226,31 +270,32 @@ export const InlineEditor = forwardRef<
     else taRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 定位只在进入编辑时做一次
   }, []);
+  const save = () => {
+    const content = draft.replace(/\r?\n/g, props.eol);
+    return post
+      .writeFile(props.rel, content)
+      .then((r) => {
+        if (!r.ok) {
+          // 保存失败
+          props.onError(r.message || t('fs.pv.saveFailed'));
+          return false;
+        }
+        // 已保存（把刚写盘的草稿一并带回：父级据此同步正文，不依赖异步上报的 state）
+        props.onSaved(r.message || t('fs.pv.saved'), draft);
+        // 基线前移：保存后不退出编辑，按钮变灰；继续改会重新变亮
+        setSavedText(draft);
+        return true;
+      })
+      // 保存失败: {msg}
+      .catch((e: Error) => {
+        props.onError(t('fs.pv.saveFailedMsg', { msg: e.message }));
+        return false;
+      });
+  };
   useImperativeHandle(
     ref,
     () => ({
-      save: () => {
-        const content = draft.replace(/\r?\n/g, props.eol);
-        return post
-          .writeFile(props.rel, content)
-          .then((r) => {
-            if (!r.ok) {
-              // 保存失败
-              props.onError(r.message || t('fs.pv.saveFailed'));
-              return false;
-            }
-            // 已保存（把刚写盘的草稿一并带回：父级据此同步正文，不依赖异步上报的 state）
-            props.onSaved(r.message || t('fs.pv.saved'), draft);
-            // 基线前移：保存后不退出编辑，按钮变灰；继续改会重新变亮
-            setSavedText(draft);
-            return true;
-          })
-          // 保存失败: {msg}
-          .catch((e: Error) => {
-            props.onError(t('fs.pv.saveFailedMsg', { msg: e.message }));
-            return false;
-          });
-      },
+      save,
       gotoLine,
       selectMatch,
     }),
@@ -258,6 +303,15 @@ export const InlineEditor = forwardRef<
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [draft],
   );
+  const total = lines.length;
+  const winStart = Math.max(0, Math.min(win.start, total - 1));
+  const winEnd = Math.max(winStart, Math.min(win.end, total));
+  const lhPx = lineH || 21;
+  const lang = langOf(props.fileName);
+  /** 行号列也只写当前窗口行号（与高亮层同一虚拟窗口），上下 padding 撑出完整高度：
+   *  上万行的单文本节点仍会让浏览器排版上万行（进入编辑卡顿来源之一），窗口化后只排几十行 */
+  let winNumsText = '';
+  for (let i = winStart + 1; i <= winEnd; i++) winNumsText += (i > winStart + 1 ? '\n' : '') + i;
   return (
     // data-content-zoom：鼠标在编辑区时 Ctrl+滚轮**只缩放文件内容**（界面不动）；
     // 字号/行高/行号列在 CSS 里按 --content-zoom 同步放大，三者保持 1:1 对齐
@@ -272,24 +326,45 @@ export const InlineEditor = forwardRef<
         } as React.CSSProperties
       }
     >
-      {/* 行号列：行数与行高都跟 textarea 一致（见 CSS 的 calc），滚动由 textarea 驱动 */}
+      {/* 行号列：行数与行高都跟 textarea 一致（见 CSS 的 calc），滚动由 textarea 驱动。
+          只写当前窗口行号（与高亮层共用虚拟窗口），inner 上下 padding 撑出完整滚动高度
+          （padding 不能放滚动容器自身：border-box 最小高度=padding 和，会把行号列撑到整文高度） */}
       <div className="preview-edit-nums" ref={numsRef}>
-        {draft.split('\n').map((_, i) => (
-          <div key={i}>{i + 1}</div>
-        ))}
+        <div
+          className="preview-edit-nums-inner"
+          style={{
+            paddingTop: `${10 + winStart * lhPx}px`,
+            paddingBottom: `${10 + sb.h + Math.max(0, total - winEnd) * lhPx}px`,
+          }}
+        >
+          {winNumsText}
+        </div>
       </div>
       <div className="preview-edit-area">
-        {/* 实时高亮层：彩色代码由它显示（textarea 字形透明、只留光标），字体/行高与 textarea 严格一致 */}
+        {/* 实时高亮层：彩色代码由它显示（textarea 字形透明、只留光标），字体/行高与 textarea 严格一致。
+            虚拟窗口：只渲染可视区附近的行，上下 padding 占位撑出完整滚动高度（屏外行不建 DOM） */}
         <div className="preview-edit-hl" ref={hlRef} aria-hidden>
-          {draft.split('\n').map((line, i) => (
-            <EditHlLine
-              key={i}
-              line={line}
-              lang={langOf(props.fileName)}
-              query={props.search?.hitLines.has(i) ? props.search.query : undefined}
-              active={i === props.search?.activeLine}
-            />
-          ))}
+          <div
+            className="preview-edit-hl-inner"
+            style={{
+              paddingTop: `${winStart * lhPx}px`,
+              paddingBottom: `${Math.max(0, total - winEnd) * lhPx}px`,
+            }}
+          >
+            {lines.slice(winStart, winEnd).map((line, k) => {
+              const i = winStart + k;
+              return (
+                <EditHlLine
+                  key={i}
+                  lineNo={i + 1}
+                  line={line}
+                  lang={lang}
+                  query={props.search?.hitLines.has(i) ? props.search.query : undefined}
+                  active={i === props.search?.activeLine}
+                />
+              );
+            })}
+          </div>
         </div>
         <textarea
           className="preview-edit"
@@ -297,6 +372,14 @@ export const InlineEditor = forwardRef<
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onScroll={syncScroll}
+          onKeyDown={(e) => {
+            if (isImeComposing(e)) return;
+            // Ctrl/⌘+S：保存草稿（已有改动才写盘，保存后保持编辑态）
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+              e.preventDefault();
+              if (dirty) void save();
+            }
+          }}
           onSelect={(e) => reportCursor(e.currentTarget)}
           onKeyUp={(e) => reportCursor(e.currentTarget)}
           onClick={(e) => reportCursor(e.currentTarget)}

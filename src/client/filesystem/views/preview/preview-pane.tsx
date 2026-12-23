@@ -207,8 +207,6 @@ export function PreviewPane(props: Props) {
   const mdExitScrollIdxRef = useRef<number | null>(null);
   /** 挂起会话的恢复只应用一次（文本加载后） */
   const restoreDone = useRef(false);
-  /** 内容区右键菜单：无选区只有「复制全部内容」，有选区再加「复制所选内容」（复制全文用原文，不含行号） */
-  const copyMenu = useContentCopyMenu(() => text ?? '', props.onToast);
   /** 原文的行尾风格：**textarea 会把 CRLF 规范化成 LF**（浏览器行为），保存前得按这个还原，
    *  否则 CRLF 文件存一次就变成整文件 diff —— 用户会以为工具把他的文件改乱了 */
   const eolRef = useRef<'\n' | '\r\n'>('\n');
@@ -676,6 +674,23 @@ export function PreviewPane(props: Props) {
     setEditDirty(false); // 干净进入（保存按钮先灭，改了才亮）——有草稿时编辑器挂载后会立刻点亮
     setEditing(true);
   };
+  /** 内容区右键菜单：无选区只有「复制全部内容」，有选区再加「复制所选内容」（复制全文用原文，不含行号）。
+   *  可内联编辑的文本文件在无选区时额外给「编辑」项（位于复制全部内容上方），点击直接进入编辑；
+   *  办公文档/图片/音视频/压缩包/非 UTF-8/超限文件没有这一项。 */
+  const canContextEdit =
+    !editing &&
+    !officeKind &&
+    !target.img &&
+    !target.media &&
+    !target.archive &&
+    !fileEnc &&
+    !fileTruncated &&
+    text !== null;
+  const copyMenu = useContentCopyMenu(
+    () => text ?? '',
+    props.onToast,
+    canContextEdit ? { icon: <IconRename size={14} />, label: t('fs.pv.edit'), action: startEdit } : undefined,
+  );
   const { editMenu, setEditMenu, openEditMenu } = useOpenWithMenu({
     rel: target.rel,
     name: target.name,
@@ -734,6 +749,7 @@ export function PreviewPane(props: Props) {
     }
     // 退出编辑 = 放弃本地草稿（保存过的内容已写盘，草稿无需保留）
     if (props.repoRoot) clearFileDraft(props.repoRoot, target.rel);
+    setDraftText(null); // 预览改回显示磁盘正文（不清的话放弃的草稿还会留在预览里，用户实报）
     setEditing(false);
   };
   const onEditBack = () => {
@@ -1507,9 +1523,17 @@ export function PreviewPane(props: Props) {
           onDirtyChange={setEditDirty}
           onDraftChange={(draft) => {
             setEditTocText(draft);
-            setDraftText(draft); // 预览实时显示草稿（编辑 ↔ 预览切换不丢修改）
-            // 所有编辑自动保存草稿（按项目 + 文件隔离）：切项目/刷新后仍能恢复
-            if (props.repoRoot) saveFileDraft(props.repoRoot, target.rel, draft);
+            if (draft === text) {
+              // 未改动（进入编辑时的初始草稿 = 磁盘正文）：不更新 draftText，避免多一次整页重渲染；
+              // 之前残留的等值草稿也清掉
+              setDraftText(null);
+              if (props.repoRoot) clearFileDraft(props.repoRoot, target.rel);
+            } else {
+              setDraftText(draft); // 预览实时显示草稿（编辑 ↔ 预览切换不丢修改）
+              // 有修改才自动保存草稿（按项目 + 文件隔离）：切项目/刷新后仍能恢复；
+              // 进入编辑尚未改动时同步写 localStorage 大文件会明显卡顿（用户实报）
+              if (props.repoRoot) saveFileDraft(props.repoRoot, target.rel, draft);
+            }
           }}
           onCursorLine={setCursorLine}
           search={editSearch}

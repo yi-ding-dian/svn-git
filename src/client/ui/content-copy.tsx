@@ -35,8 +35,15 @@ function selectedTextInside(el: HTMLElement): string {
 }
 
 /** 内容区右键菜单：openMenu 直接挂到内容的 onContextMenu；menuElement 渲染在组件里（fixed 定位）。
- *  getFullText 在**点击菜单项时**才调用，拿到的永远是最新内容（预览换文件/重新加载后不会复制旧文本）。 */
-export function useContentCopyMenu(getFullText: () => string, onToast?: CopyToast) {
+ *  getFullText 在**点击菜单项时**才调用，拿到的永远是最新内容（预览换文件/重新加载后不会复制旧文本）。
+ *  edit 给了就表示"当前内容可直接编辑"：**无选区时**在「复制全部内容」上方加一项（有选区保持纯复制菜单）。 */
+export interface ContentCopyMenuEdit {
+  icon?: React.ReactNode;
+  label: string;
+  action: () => void;
+}
+
+export function useContentCopyMenu(getFullText: () => string, onToast?: CopyToast, edit?: ContentCopyMenuEdit) {
   const [menu, setMenu] = useState<{ x: number; y: number; items: CtxMenuItem[] } | null>(null);
   /** 右键按下瞬间的选区：浏览器会在 mousedown 默认动作里清掉"点在外面"的选区，
    *  那样右键时就分不清"用户刚选过文字"了——先记下来，菜单打开时再用。 */
@@ -51,6 +58,10 @@ export function useContentCopyMenu(getFullText: () => string, onToast?: CopyToas
       const selected = selectedTextInside(e.currentTarget as HTMLElement) || selectionAtRightDown.current;
       selectionAtRightDown.current = '';
       const items: CtxMenuItem[] = [];
+      // 无选区：可编辑内容把「编辑」放在「复制全部内容」上方（有选区不插，保持复制菜单纯粹）
+      if (!selected && edit) {
+        items.push({ icon: edit.icon, label: edit.label, action: edit.action });
+      }
       if (selected) {
         // 复制所选内容
         items.push({ icon: <IconCopy />, label: t('common.copySelection'), action: () => copyText(selected, onToast) });
@@ -59,7 +70,7 @@ export function useContentCopyMenu(getFullText: () => string, onToast?: CopyToas
       items.push({ icon: <IconCopy />, label: t('common.copyAllContent'), action: () => copyText(getFullText(), onToast) });
       setMenu({ x: e.clientX, y: e.clientY, items });
     },
-    [getFullText, onToast],
+    [getFullText, onToast, edit],
   );
   return {
     openMenu,

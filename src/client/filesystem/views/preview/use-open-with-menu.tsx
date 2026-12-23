@@ -31,6 +31,14 @@ export function useOpenWithMenu(opts: {
 
   const openEditMenu = async (ev: React.MouseEvent) => {
     const ext = name.split('.').pop()?.toLowerCase() ?? '';
+    // 办公文档（PDF/Word/Excel）只读预览、没有正文可内联编辑：菜单只给外部程序
+    const canEditInline = !officeKind && !(fileEnc || fileTruncated);
+    // 远程共享没有外部程序可选（都要在服务端桌面启动）：菜单里只剩「直接编辑」一项，
+    // 点了还要再点一次菜单毫无意义 → 直接进入内联编辑（不可内联编辑时仍弹菜单说明原因）
+    if (remote && canEditInline) {
+      startEdit();
+      return;
+    }
     let apps: { name: string; exec: string; icon: string }[] = [];
     let chooseOpen: string | null | undefined;
     try {
@@ -51,8 +59,6 @@ export function useOpenWithMenu(opts: {
         // 打开失败: {msg}
         .catch((e: Error) => onError(t('fs.menu.openFailed', { msg: e.message })));
     };
-    // 办公文档（PDF/Word/Excel）只读预览、没有正文可内联编辑：菜单只给外部程序
-    const canEditInline = !officeKind && !(fileEnc || fileTruncated);
     // 外部程序走服务端、在应用所在机器上启动：远程访客看不到也操作不了服务器桌面，
     // 因此远程只保留浏览器内的「直接编辑」。
     const externalItems: CtxMenuItem[] = remote
