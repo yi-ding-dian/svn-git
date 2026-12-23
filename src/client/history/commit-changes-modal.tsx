@@ -248,7 +248,8 @@ export function CommitChangesModal(props: {
                   {entry?.changed.map((c) => (
                     <div
                       key={c.path}
-                      className={`changed-row${c.path === path ? ' active' : ''}`}
+                      // 右键菜单打开期间高亮右键的那一行（菜单关闭即恢复左键选中的文件）
+                      className={`changed-row${(fileMenu?.path ?? path) === c.path ? ' active' : ''}`}
                       style={{ cursor: 'pointer' }}
                       title={c.path}
                       onClick={() => setPicked(c.path)}

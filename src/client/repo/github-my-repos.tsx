@@ -134,7 +134,7 @@ export function GitHubMyReposModal(props: {
                   <div
                     key={r.fullName}
                     ref={isCurrent ? currentRef : undefined}
-                    className={`github-my-repos-row${isCurrent ? ' current' : ''}`}
+                    className={`github-my-repos-row${isCurrent ? ' current' : ''}${menu?.repo.fullName === r.fullName ? ' selected' : ''}`}
                     title={r.description ?? ''}
                     onDoubleClick={() => doClone(r)}
                     onContextMenu={(e) => {

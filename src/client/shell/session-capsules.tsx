@@ -221,7 +221,7 @@ export function SessionCapsules() {
           <div
             key={it.key}
             data-terminal-pill={it.key}
-            className={`tcapsule ${it.status}`}
+            className={`tcapsule ${it.status}${menu?.item.key === it.key ? ' selected' : ''}`}
             title={it.title}
             onClick={() => {
               if (suppressClickRef.current) {

@@ -197,6 +197,8 @@ export function Sidebar(props: {
   // 最近项目右键菜单（设常用 / 备注 / 浏览仓库 / 删除 / 取消）。remark/type 一并带出：
   // 菜单项要用它预填备注弹窗、决定是否显示「浏览仓库」（仅 SVN）
   const [rmMenu, setRmMenu] = useState<{ x: number; y: number; path: string; scope?: string; fav: boolean; remark: string; type: 'svn' | 'git' | 'dir' | 'wsl' } | null>(null);
+  /** 右键菜单打开期间高亮的那一项（菜单关闭即取消，不改变当前项目） */
+  const rmMenuKey = rmMenu ? historyEntryKey(rmMenu) : null;
   // 备注弹窗（右键「备注」打开）：null = 关闭
   const [remarkFor, setRemarkFor] = useState<{ path: string; scope?: string; name: string; current: string } | null>(null);
 
@@ -566,7 +568,7 @@ export function Sidebar(props: {
                 >
                 <div
                   data-path={h.path}
-                  className={`history-item ${isCurrentEntry(h) ? 'active' : ''}${invalid ? ' invalid' : ''}`}
+                  className={`history-item ${isCurrentEntry(h) ? 'active' : ''}${invalid ? ' invalid' : ''}${rmMenuKey === entryKey ? ' selected' : ''}`}
                   onClick={() => props.onOpenHistory(h)}
                   onMouseEnter={() => {
                     if (invalidMsg) props.onShowTip(invalidMsg); // 悬浮失效项：提示和点击后完全一致

@@ -260,7 +260,7 @@ export function OpenBrowser(props: {
             {(showAllRecent ? history.slice(0, RECENT_EXPANDED) : history.slice(0, RECENT_COLLAPSED)).map((h) => (
               <div
                 key={historyEntryKey(h)}
-                className={`recent-item${props.invalidPaths?.[historyEntryKey(h)] ? ' invalid' : ''}`}
+                className={`recent-item${props.invalidPaths?.[historyEntryKey(h)] ? ' invalid' : ''}${rmMenu && historyEntryKey(rmMenu) === historyEntryKey(h) ? ' selected' : ''}`}
                 title={
                   props.invalidPaths?.[historyEntryKey(h)]
                     // {path}（打不开，目录已删除或不是工作副本）
@@ -427,6 +427,7 @@ export function OpenBrowser(props: {
               }
             : undefined
         }
+        ctxSelected={dirMenu?.name ?? null}
         rename={pick && renaming ? { name: renaming, onSubmit: confirmRename, onCancel: () => setRenaming(null) } : undefined}
         slots={{
           // 最近项目（点击直接打开）→ 浏览器顶部插槽（启动页用；「打开项目」弹窗与 pick 模式都不放——

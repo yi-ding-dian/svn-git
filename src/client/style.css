@@ -495,6 +495,8 @@ body {
   background: var(--panel2); color: var(--accent); font-weight: 600;
   box-shadow: inset 3px 0 0 var(--accent);
 }
+/* 右键选中的最近项目（不切换当前项目，仅标出菜单作用对象） */
+.history-item.selected { background: var(--panel2); box-shadow: inset 0 0 0 1px var(--accent); }
 .history-path {
   /* 占满第一行（徽标与星号之间）的剩余宽度。
      flex-basis 必须是 0 而不是 auto：外层是 flex-wrap:wrap，换行判定看的是**内容原始宽度**——
@@ -583,6 +585,8 @@ body {
 .github-my-repos-row:hover { background: var(--panel2); }
 /* 当前项目那一行：左侧色条 + 底色（十几个仓库里一眼认出自己在哪个） */
 .github-my-repos-row.current { background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); }
+/* 右键选中的仓库行 */
+.github-my-repos-row.selected { background: var(--panel2); box-shadow: inset 0 0 0 1px var(--accent); }
 /* 名字吃掉第一行的剩余宽度、把右边的推到行尾；太长自己收缩省略（描述搬到第二行后不用再设上限） */
 .github-my-repos-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 /* 状态标记给最小宽度并整体右对齐：有无标记不再把后面的列推得参差 */
@@ -721,6 +725,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   padding: 7px 10px; border-radius: 6px; cursor: pointer;
 }
 .recent-item:hover { background: var(--panel2); color: var(--accent); }
+/* 右键选中的最近项目行（右键删除菜单的作用对象） */
+.recent-item.selected { background: var(--panel2); box-shadow: inset 0 0 0 1px var(--accent); }
 .recent-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 移除按钮：悬浮（或键盘聚焦）才显形，单击直接从最近项目里去掉，不弹二次确认——
    只是从列表里移除，仓库本身不受影响，误删了再打开一次就回来了 */
@@ -1986,6 +1992,7 @@ textarea { resize: vertical; font-family: inherit; }
 }
 .fsession.dragging { cursor: grabbing; opacity: 1; }
 .fsession:hover { opacity: 1; border-color: var(--accent); }
+.fsession.selected { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .fsession-proj { font-weight: 700; font-size: 11px; color: var(--dim); }
 .fsession-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fsession-state { font-size: 11px; color: var(--accent); }
@@ -2562,6 +2569,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
   transition: border-color .15s, box-shadow .15s;
 }
 .tcapsule:hover { box-shadow: 0 4px 14px rgba(0,0,0,.28); }
+.tcapsule.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .tcapsule-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex-shrink: 0; }
 .tcapsule.idle { border-color: var(--border); }
 .tcapsule.idle .tcapsule-dot { background: var(--dim); }

@@ -135,7 +135,7 @@ export function FileSessionsDock(props: {
           return (
             <button
               key={key}
-              className={`fsession${draggingKey === key ? ' dragging' : ''}`}
+              className={`fsession${draggingKey === key ? ' dragging' : ''}${menu && `${menu.s.root}:${menu.s.rel}` === key ? ' selected' : ''}`}
               style={styleOf(key, index)}
               data-session-pill={key}
               title={`${s.root}\n${s.rel}${state ? `\n${state}` : ''}`}

@@ -66,6 +66,8 @@ export function DirBrowser(props: {
   tipFor?: (e: DirEntry) => string;
   /** 目录项右键（`..` 不触发：重命名它等于去改父目录，服务端 rename 是裸调用，必须挡住） */
   onDirContextMenu?: (e: React.MouseEvent, name: string) => void;
+  /** 右键选中的目录名（父层记录；用于给该目录项加 selected 高亮） */
+  ctxSelected?: string | null;
   /** 行内重命名（选择器专用；不传即无此能力）。onSubmit(oldName, newName)，Esc → onCancel */
   rename?: { name: string; onSubmit: (oldName: string, newName: string) => void; onCancel: () => void };
 }) {
@@ -389,7 +391,7 @@ export function DirBrowser(props: {
             return (
               <div
                 key={it.name}
-                className="open-grid-item dir"
+                className={`open-grid-item dir${props.ctxSelected === it.name ? ' selected' : ''}`}
                 title={tipOf(it)}
                 // `..` 是服务端给的上级条目：走 parentPath（否则路径里会留下 `D:\x\..` 这种段）；
                 // 盘根处的 `..` 上翻到「此电脑」——Windows 盘符之上没有真实目录

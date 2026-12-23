@@ -466,7 +466,8 @@ export function HistoryView(props: Props) {
                       <div
                         className="list-item"
                         style={{
-                          background: sel === l ? 'var(--panel2)' : undefined,
+                          // 右键菜单打开期间也高亮该提交行（菜单关闭即取消，不改变当前选中的提交）
+                          background: sel === l || (menu && logs && logs[menu.index] === l) ? 'var(--panel2)' : undefined,
                           position: 'absolute',
                           top: i * ROW_H,
                           left: 0,
@@ -597,7 +598,7 @@ export function HistoryView(props: Props) {
               {sel.changed.map((c) => (
                 <div
                   key={c.path}
-                  className="changed-row"
+                  className={`changed-row${fileMenu?.path === c.path ? ' active' : ''}`}
                   // 整行可点 → 整行手型（原先只有路径文字那个 span 是手型，行内其它地方是箭头，不一致；
                   // 不能加在 .changed-row 类上：tag/stash 等弹窗复用该类做不可点的静态行）
                   style={{ cursor: 'pointer' }}

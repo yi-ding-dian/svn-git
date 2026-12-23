@@ -268,7 +268,7 @@ export function PushConfirmModal(props: {
                   }
                 >
                   <div
-                    className="vcs-row"
+                    className={`vcs-row${menu?.index === i ? ' selected' : ''}`}
                     style={{ cursor: 'pointer' }}
                     onClick={() => setExpanded(expanded === l.rev ? null : l.rev)}
                     onContextMenu={(e) => {
