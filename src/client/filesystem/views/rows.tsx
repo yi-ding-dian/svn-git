@@ -25,6 +25,8 @@ export function TreeRow(props: {
   rowRef: (el: HTMLDivElement | null) => void;
   onRowClick: (ev: React.MouseEvent, row: VisibleRow, i: number) => void;
   onDoubleClick: (row: VisibleRow) => void;
+  /** 点击目录前的展开/折叠箭头（一次单击切换；行单击不再展开/折叠） */
+  onToggleArrow?: () => void;
   onContextMenu: (ev: React.MouseEvent, row: VisibleRow, i: number) => void;
   onMouseEnterRow: (ev: React.MouseEvent, row: VisibleRow) => void;
   onMouseLeaveRow: () => void;
@@ -77,7 +79,21 @@ export function TreeRow(props: {
       ) : (
         <CodeBadge code={row.code} />
       )}
-      <span className="arrow">{row.isDir ? (row.open ? '▾' : '▸') : ''}</span>
+      <span
+        className={`arrow${row.isDir ? ' arrow-toggle' : ''}`}
+        onClick={(ev) => {
+          if (!row.isDir) return;
+          ev.stopPropagation();
+          // 双击箭头只算一次展开/折叠（第二次 click 忽略）
+          if (ev.detail > 1) return;
+          props.onToggleArrow?.();
+        }}
+        onDoubleClick={(ev) => {
+          if (row.isDir) ev.stopPropagation();
+        }}
+      >
+        {row.isDir ? (row.open ? '▾' : '▸') : ''}
+      </span>
       {row.locked && <IconLock size={13} />}
       {/* 图标位：图片=该图自己的缩略图，其余=类型小图标。放 .arrow 之后（.arrow 对文件行是空占位，
           图标搁它前面会离名字 22px 显得掉队）；目录也有文件夹图标，否则目录行名字会比文件行少缩进一截 */}

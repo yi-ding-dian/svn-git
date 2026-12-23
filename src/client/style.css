@@ -651,6 +651,8 @@ body {
 .tree-row.miss .name { font-style: italic; }
 
 .arrow { color: var(--dim); width: 14px; text-align: center; flex-shrink: 0; }
+.arrow-toggle { cursor: pointer; border-radius: 3px; }
+.arrow-toggle:hover { color: var(--text); background: var(--panel2); }
 .folder-ico { width: 14px; text-align: center; color: var(--accent); flex-shrink: 0; }
 .file-ico { width: 14px; text-align: center; color: var(--dim); flex-shrink: 0; }
 

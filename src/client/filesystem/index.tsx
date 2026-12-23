@@ -753,6 +753,22 @@ export function FsView(props: Props) {
     setFilters(new Set());
   };
 
+  /** 树里展开/折叠一个目录：普通树走 toggleExpand，过滤树/行数树本地折叠（数据已全量） */
+  const toggleTreeDir = (rel: string, filtered: boolean, lineMode: boolean) => {
+    if (lineMode) {
+      toggleLineCollapsed(rel);
+    } else if (filtered) {
+      ft.setCollapsed((s) => {
+        const n = new Set(s);
+        if (n.has(rel)) n.delete(rel);
+        else n.add(rel);
+        return n;
+      });
+    } else {
+      toggleExpand(rel);
+    }
+  };
+
   /** 树行渲染（树列表、过滤树、行数树共用；filtered=true 时目录点击折叠、双击文件跳转）。
    *  lineMode=true 时状态角标只做展示：行数树的行不在 nodeData 里，点击定位会落到背后的普通树。
    *  key 必须是 rel：不写 key 时 React 按下标复用行实例，折叠/展开/换过滤后行内组件状态
@@ -792,43 +808,27 @@ export function FsView(props: Props) {
         setTip(null);
       }}
       onRowClick={(ev, r, idx) => {
+        // 单击只选中/聚焦；目录的展开/折叠只走前面的箭头（或双击行），避免误触
         onRowClick(r.rel, idx, ev, { name: r.name, isDir: r.isDir, code: r.code, size: r.size, mtime: r.mtime, relPath: r.rel } as FsEntry);
-        if (r.isDir && r.miss) {
-          // 缺失目录（树/过滤树共用）：磁盘已不存在，展开/折叠会加载空数据——拦截并提示还原
-          // 目录已在磁盘上缺失，请右键「还原」恢复
-          props.onToast(t('fs.missingDir'), true);
-          return;
-        }
-        if (r.isDir && !ev.ctrlKey && !ev.shiftKey) {
-          if (lineMode) {
-            // 行数树：本地折叠（数据已全量，无需再加载）
-            toggleLineCollapsed(r.rel);
-          } else if (filtered) {
-            // 过滤树：本地折叠（数据已全量，无需再加载）
-            ft.setCollapsed((s) => {
-              const n = new Set(s);
-              if (n.has(r.rel)) n.delete(r.rel);
-              else n.add(r.rel);
-              return n;
-            });
-          } else {
-            toggleExpand(r.rel); // Ctrl/Shift 时仅选择不展开
-          }
-        }
       }}
+      onToggleArrow={row.isDir ? () => toggleTreeDir(row.rel, filtered, lineMode) : undefined}
       onDoubleClick={(r) => {
         setTip(null); // 双击即关闭悬浮卡片
         if (r.miss) {
-          // 文件已在磁盘上缺失，请右键「还原」恢复
-          props.onToast(t('fs.missingFile'), true);
+          // 缺失目录/文件：磁盘已不存在，提示右键还原
+          props.onToast(r.isDir ? t('fs.missingDir') : t('fs.missingFile'), true);
+          return;
+        }
+        if (r.isDir) {
+          toggleTreeDir(r.rel, filtered, lineMode);
           return;
         }
         if (filtered) {
-          if (!r.isDir) {
-            if (lineMode) jumpToLineFile(r.rel);
-            else jumpToFile(r.rel);
-          }
-        } else if (!r.isDir) void openFile(r.name, r.code, r.rel);
+          if (lineMode) jumpToLineFile(r.rel);
+          else jumpToFile(r.rel);
+        } else {
+          void openFile(r.name, r.code, r.rel);
+        }
       }}
       onContextMenu={(ev, r, idx) => onRowContext(ev, { isDir: r.isDir, code: r.code, rel: r.rel, name: r.name, treeConflicted: r.treeConflicted, codes: r.codes }, idx)}
     />
@@ -1517,26 +1517,20 @@ export function FsView(props: Props) {
           setTip(null);
         }}
         onClick={(ev) => {
+          // 单击只选中（看详情/右键/重命名），目录进入与文件打开都走双击
           onRowClick(rel, i, ev, e);
-          // 缺失目录：磁盘已不存在，进入会 ENOENT——拦截并提示还原
-          if (e.isDir && e.miss) {
-            // 目录已在磁盘上缺失，请右键「还原」恢复
-            props.onToast(t('fs.missingDir'), true);
-            return;
-          }
-          if (e.isDir && !ev.ctrlKey && !ev.shiftKey) {
-            setDir(rel); // Ctrl/Shift 时仅选择不进入
-            setPendingLocate(null); // 点击进入目录：取消残留定位
-          }
         }}
         onDoubleClick={() => {
           setTip(null); // 双击即关闭悬浮卡片
           if (e.miss) {
-            // 文件已在磁盘上缺失，请右键「还原」恢复
-            props.onToast(t('fs.missingFile'), true);
+            // 目录/文件已在磁盘上缺失，请右键「还原」恢复
+            props.onToast(e.isDir ? t('fs.missingDir') : t('fs.missingFile'), true);
             return;
           }
-          if (!e.isDir) void openFile(e.name, e.code, rel);
+          if (e.isDir) {
+            setDir(rel);
+            setPendingLocate(null); // 双击进入目录：取消残留定位
+          } else void openFile(e.name, e.code, rel);
         }}
         onContextMenu={(ev) => onRowContext(ev, { isDir: e.isDir, code: e.code, rel, name: e.name, treeConflicted: e.treeConflicted, codes: e.codes }, i)}
       >
