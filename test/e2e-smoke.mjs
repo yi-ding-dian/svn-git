@@ -81,14 +81,19 @@ function findChromium() {
 /** 起服务并解析端口；用一个空的 xdg-open 垫在 PATH 前面，避免测试时弹出系统浏览器 */
 function startServer() {
   const noop = fs.mkdtempSync(path.join(os.tmpdir(), 'svngit-e2e-'));
+  const fakeHome = path.join(noop, 'home');
+  fs.mkdirSync(fakeHome, { recursive: true });
   const xdg = path.join(noop, 'xdg-open');
   fs.writeFileSync(xdg, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
   return new Promise((resolve, reject) => {
-    // 显式清掉 SVNGIT_REPO_DIR：它优先级高于 SVNGIT_DIR，从外部 shell 继承时
-    // 会让服务打开别的项目（测试隔离失效，曾导致历史视图测到用户项目）
+    // 清掉外部环境变量 + 用空 HOME：启动规则一律按星标/最近项目（这里没有历史）→ 才回退 SVNGIT_DIR 夹具，
+    // 避免测到用户真实最近项目
     const env = {
       ...process.env,
       SVNGIT_DIR: FIXTURE,
+      HOME: fakeHome,
+      USERPROFILE: fakeHome,
+      XDG_CONFIG_HOME: path.join(fakeHome, '.config'),
       PATH: `${noop}:${process.env.PATH}`,
       SVNGIT_NO_PORT_TAKEOVER: '1',
     };

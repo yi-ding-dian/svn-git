@@ -1,6 +1,7 @@
 /** 入口：启动本地 HTTP 服务。Electron 打包版用内嵌窗口展示（不依赖系统浏览器）；纯 node 用外部浏览器 */
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { createRequire } from 'node:module';
@@ -27,6 +28,9 @@ process.on('SIGTERM', () => process.exit(0));
 
 /** 启动目录（命令行参数或环境变量） */
 const START_DIR = process.env.SVNGIT_DIR ?? process.cwd();
+// SVNGIT_REPO_DIR 只应由本进程在 boot() 里「启动目录不是仓库→选常用项目」时设置；
+// 从外部 shell 继承的旧值优先级高于 SVNGIT_DIR/当前目录，会让每次重启都打开上次遗留的项目。
+delete process.env.SVNGIT_REPO_DIR;
 
 /**
  * 打开界面：
@@ -203,17 +207,34 @@ async function boot() {
   const dup = dedupeHistory();
   //   已清理最近项目中的 {n} 条重复记录
   if (dup > 0) console.log(t('main.dedupe', { n: dup }));
-  // 预检测仓库（仅提示用，界面内可重新选择）；普通目录作为「文件夹项目」启动，不再落到常用项目
-  let repo = detectRepoOrDir(START_DIR);
-  // 启动目录不是仓库时，优先打开最近使用的常用项目（星号标记）；显式指定目录则尊重指定
-  if (!repo) {
-    // 走 history-store 的统一读取入口；文件损坏时它返回空清单（等同旧行为的 catch 忽略）
-    const favs = loadHistory().filter((h) => h.fav && h.path);
-    if (favs.length) {
-      favs.sort((a, b) => (b.lastOpened ?? 0) - (a.lastOpened ?? 0)); // 最近打开的常用项目优先
-      process.env.SVNGIT_REPO_DIR = favs[0]!.path;
-      repo = detectRepoOrDir(favs[0]!.path);
+  // 启动项目选择（一律按星标/最近打开，显式 SVNGIT_DIR 也不覆盖）：
+  //  1) 星标（常用）项目按最近打开时间降序，取第一个有效项目；
+  //  2) 没有可用星标：取最近打开的项目（同样按时间降序）；
+  //     （排除 WSL 运行目录 / svn-git 安装包目录，它们不是用户项目）
+  //  3) 都没有：显式 SVNGIT_DIR 回退到它；否则若启动目录是安装目录则打开用户主目录，再否则打开启动目录。
+  let repo = null;
+  const isDeployDir = (p: string) => /^svn-git-/.test(path.basename(p)) || fs.existsSync(path.join(p, '.svngit-package.json'));
+  const items = loadHistory().filter((h) => h.path && h.type !== 'wsl' && !isDeployDir(h.path));
+  const byTime = (a: (typeof items)[number], b: (typeof items)[number]) => (b.lastOpened ?? 0) - (a.lastOpened ?? 0);
+  const pick = (list: typeof items): { path: string; repo: NonNullable<ReturnType<typeof detectRepoOrDir>> } | null => {
+    for (const h of list.slice().sort(byTime)) {
+      const r = detectRepoOrDir(h.path);
+      if (r) return { path: h.path, repo: r };
     }
+    return null;
+  };
+  const hit = pick(items.filter((h) => h.fav)) ?? pick(items);
+  if (hit) {
+    process.env.SVNGIT_REPO_DIR = hit.path;
+    repo = hit.repo;
+  }
+  if (!repo) {
+    // 没有可用历史项目：先看是否显式指定了 SVNGIT_DIR（测试/部署脚本）；
+    // 否则启动目录若是 svn-git 安装包目录（首次部署常见），默认打开用户主目录，避免看到安装文件。
+    let fallbackDir = START_DIR;
+    if (process.env.SVNGIT_DIR === undefined && isDeployDir(START_DIR)) fallbackDir = os.homedir();
+    repo = detectRepoOrDir(fallbackDir);
+    if (repo) process.env.SVNGIT_REPO_DIR = fallbackDir;
   }
   // （检测到 {type} 仓库: {root}）
   const repoHint = repo ? t('main.repoHint', { type: repo.type.toUpperCase(), root: repo.root }) : '';
