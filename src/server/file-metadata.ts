@@ -61,6 +61,21 @@ export function fileMeta(st: fs.Stats): { perm?: string; owner?: string; mode?: 
   return { perm, owner, mode };
 }
 
+export type PermClass = 'owner' | 'group' | 'other';
+
+/** 当前运行用户在该文件上命中的权限类别（所有者/同组/其他）；Windows 或无法判断返回 undefined。
+ *  与 fs.access 对应的基本归属规则：uid 相同=所有者；主组或附加组包含文件 gid=同组；否则=其他。
+ *  root（euid 0）可读写任意文件，按所有者处理避免误报不可写。 */
+export function permClassOf(st: fs.Stats): PermClass | undefined {
+  if (process.platform === 'win32' || typeof process.geteuid !== 'function') return undefined;
+  const euid = process.geteuid();
+  if (euid === 0 || euid === st.uid) return 'owner';
+  const egid = typeof process.getegid === 'function' ? process.getegid() : -1;
+  const groups = typeof process.getgroups === 'function' ? process.getgroups() : [];
+  if (egid === st.gid || groups.includes(st.gid)) return 'group';
+  return 'other';
+}
+
 /** 按服务进程用户实际权限判定可读/可写（fs.access：Linux ACL / Windows 只读属性都覆盖，比只看 mode 位准）。
  *  用于列表/树/网格条目的「只读/不可读」标记；精确权限详情仍由 /api/file-stat 提供。 */
 export function accessFlags(abs: string): { readable: boolean; writable: boolean } {

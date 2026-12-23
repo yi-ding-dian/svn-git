@@ -126,8 +126,6 @@ export const fs = {
   'fs.rightClickRestore': '右键可还原',
   'fs.movedFrom': '从 {path} 移动/重命名而来',
   'fs.clean': '干净',
-  'fs.dblClickEnter': '双击进入',
-  'fs.dblClickView': '双击查看',
   'fs.noHistory': '没有历史记录',
 
   // ---- 工具栏（index.tsx）----
@@ -183,6 +181,7 @@ export const fs = {
   'fs.tip.nestedWc': '独立工作副本（不受父工作副本跟踪）',
   'fs.tip.binary': '二进制文档：右键「打开方式…」用系统程序打开',
   'fs.tip.fmOpened': '已打开文件管理器',
+  'fs.tip.chmodHint': '修改权限请切换到列表/树视图操作',
 
   // ---- 详情面板（列表模式）----
   'fs.detail.title': '文件详情',
@@ -207,6 +206,32 @@ export const fs = {
   'fs.access.unreadableDirTip': '该目录不可读',
   'fs.detail.viewDiff': '查看 diff',
   'fs.detail.history': '历史记录',
+
+  // ---- 修改权限弹窗（详情卡片 → 修改权限…）----
+  'fs.chmod.open': '修改权限…',
+  'fs.chmod.title': '修改权限',
+  'fs.chmod.current': '当前权限：{perm}',
+  'fs.chmod.after': '修改后：{perm}',
+  'fs.chmod.effective': '当前运行用户 {user} 命中「{cls}」权限：可读 {r} · 可写 {w}',
+  'fs.chmod.owner': '所有者',
+  'fs.chmod.group': '同组',
+  'fs.chmod.other': '其他',
+  'fs.chmod.read': '读',
+  'fs.chmod.write': '写',
+  'fs.chmod.exec': '执行',
+  'fs.chmod.presetRW': '可读可写',
+  'fs.chmod.presetRO': '只读',
+  'fs.chmod.presetOwner': '仅所有者可读写',
+  'fs.chmod.dirHint': '目录需要执行位（x）才能进入；去掉写位后无法在其中新建、删除或重命名。',
+  'fs.chmod.execHint': '提示：修改执行位可能让 Git/SVN 显示为模式变更。',
+  'fs.chmod.sudoNeed': '该文件属于其他用户（{owner}）。请输入当前系统用户的 sudo 密码（Linux/WSL 通常是你自己的登录密码，不是 root 密码）；密码只用于本次操作，不会保存。',
+  'fs.chmod.sudoRemoteWarn': '当前为局域网共享访问，sudo 密码会通过 HTTP 明文发送到本机，请仅在可信局域网使用。',
+  'fs.chmod.passwordPlaceholder': 'sudo 密码',
+  'fs.chmod.apply': '应用',
+  'fs.chmod.applying': '正在修改…',
+  'fs.chmod.done': '已将 {name} 权限修改为 {perm}',
+  'fs.chmod.failed': '修改权限失败',
+  'fs.chmod.needPassword': '需要输入 sudo 密码后才能修改',
 
   // ---- 就地编辑（新建/重命名，index.tsx）----
   'fs.inline.badName': '名字不能包含 / 或 \\',

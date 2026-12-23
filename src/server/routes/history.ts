@@ -145,7 +145,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         }
         const repo = repoInfo();
         if (!repo) {
-          sendJson(res, 200, { type: null, root: null, url: null, revOrBranch: null, startDir: START_DIR, home: os.homedir(), version, buildDate, commit, dirty, author, authorUrl, homepage, license, instanceId: INSTANCE_ID, canRelease: false, overlap: null });
+          sendJson(res, 200, { type: null, root: null, url: null, revOrBranch: null, startDir: START_DIR, home: os.homedir(), version, buildDate, commit, dirty, author, authorUrl, homepage, license, instanceId: INSTANCE_ID, canRelease: false, chmodSupported: process.platform !== 'win32', overlap: null });
           return true;
         }
         const { vcs } = vcsOf();
@@ -188,6 +188,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
             repo.type === 'git' && fs.existsSync(path.join(repo.root, 'deploy', 'release.mjs')),
           // 本地打包入口：有打包脚本的 git 项目（没有远程、没接入发版也能用）
           canLocalBuild: repo.type === 'git' && detectBuildScript(repo.root) !== null,
+          // 是否支持修改文件权限（Linux/WSL 才有 Unix 权限位；Windows 前端隐藏相关入口/提示）
+          chmodSupported: process.platform !== 'win32',
           // .git / .svn 并存（同目录或嵌套）：打开后前端据此弹窗提醒核实
           overlap: detectVcsOverlap(repo.cwd) ?? null,
         });

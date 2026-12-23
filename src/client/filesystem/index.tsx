@@ -51,6 +51,7 @@ import { ModuleIndexDialog } from './module-index.js';
 import { DescDialog } from './desc-dialog.js';
 import { StatusIncompleteBanner } from './status-incomplete-banner.js';
 import { DirVcsBanner, loadDismissedDirs, dismissDirVcsBanner } from './dir-vcs-banner.js';
+import { ChmodDialog, type ChmodResult } from './chmod-dialog.js';
 import type { RenderPickDir } from './archive-dialog.js';
 import { useFsArchive } from './use-fs-archive.js';
 import { BatchRenameDialog, type BatchRenameItem } from './batch-rename-dialog.js';
@@ -120,6 +121,8 @@ interface Props {
   onOpenProject?: (startDir?: string) => void;
   /** 目录项目里识别到当前浏览目录属于 SVN/Git 项目：一键用该目录打开成正式项目 */
   onOpenProjectDir?: (absDir: string) => void;
+  /** 服务端是否支持修改权限（Linux/WSL；网格悬浮卡据此显示切换视图提示） */
+  chmodSupported?: boolean;
   /** 目录选择弹窗（由 shell 组合根注入；filesystem 域不直接引用 repo 域的弹窗） */
   renderPickDir?: RenderPickDir;
 }
@@ -249,6 +252,17 @@ export function FsView(props: Props) {
     return () => window.removeEventListener(OPEN_SESSION_EVENT, onOpen);
   }, [applySession]);
   const [sel, setSel] = useState<FsEntry | null>(null);
+  /** 修改权限弹窗目标（详情卡片「修改权限…」） */
+  const [chmodTarget, setChmodTarget] = useState<{
+    rel: string;
+    name: string;
+    isDir: boolean;
+    mode: number;
+    owner?: string;
+    needSudo: boolean;
+    currentUser?: string;
+    permClass?: 'owner' | 'group' | 'other';
+  } | null>(null);
   // 预览目标（文本/图片等实际内容与 md/blame/搜索状态都在 PreviewPane 内；此处只做开关与目标，供目录切换/刷新时关闭）
   const [preview, setPreview] = useState<{
     name: string;
@@ -891,6 +905,9 @@ export function FsView(props: Props) {
     perm?: string;
     owner?: string;
     mode?: number;
+    needSudo?: boolean;
+    currentUser?: string;
+    permClass?: 'owner' | 'group' | 'other';
   } | null>(null);
   useEffect(() => {
     if (!sel) {
@@ -1639,11 +1656,57 @@ export function FsView(props: Props) {
           : formatDirSize(selDirSizeState) || '—'
       : formatFileSize(sel.size)
     : '';
-  const selPerm = sel ? (sel.perm ?? selStat?.perm) : undefined;
-  const selOwner = sel ? (sel.owner ?? selStat?.owner) : undefined;
-  const selMode = sel ? (sel.mode ?? selStat?.mode) : undefined;
+  // 权限/所有者以每次选中时重新查询的 file-stat（selStat）为准，条目缓存里的旧值只作兜底
+  const selPerm = sel ? (selStat?.perm || sel.perm) : undefined;
+  const selOwner = sel ? (selStat?.owner || sel.owner) : undefined;
+  const selMode = sel ? (selStat?.mode ?? sel.mode) : undefined;
   const selReadable = sel ? (selStat?.readable ?? sel.readable) : undefined;
   const selWritable = sel ? (selStat?.writable ?? sel.writable) : undefined;
+
+  /** 权限修改成功：就地更新详情/行标记（data + nodeData），并静默刷新状态与过滤树 */
+  const applyPermPatch = (rel: string, res: ChmodResult) => {
+    const patch: Pick<FsEntry, 'perm' | 'owner' | 'mode' | 'readable' | 'writable'> = {
+      ...(res.perm !== undefined ? { perm: res.perm } : null),
+      ...(res.owner !== undefined ? { owner: res.owner } : null),
+      ...(res.mode !== undefined ? { mode: res.mode } : null),
+      ...(res.readable !== undefined ? { readable: res.readable } : null),
+      ...(res.writable !== undefined ? { writable: res.writable } : null),
+    };
+    setSel((prev) => (prev ? { ...prev, ...patch } : prev));
+    setSelStat((prev) =>
+      prev
+        ? {
+            ...prev,
+            ...(res.perm !== undefined ? { perm: res.perm } : null),
+            ...(res.owner !== undefined ? { owner: res.owner } : null),
+            ...(res.mode !== undefined ? { mode: res.mode } : null),
+            ...(res.readable !== undefined ? { readable: res.readable } : null),
+            ...(res.writable !== undefined ? { writable: res.writable } : null),
+            ...(res.executable !== undefined ? { executable: res.executable } : null),
+            ...(res.needSudo !== undefined ? { needSudo: res.needSudo } : null),
+          }
+        : prev,
+    );    const idx = rel.lastIndexOf('/');
+    const d = idx >= 0 ? rel.slice(0, idx) : '';
+    const name = idx >= 0 ? rel.slice(idx + 1) : rel;
+    const patchEntries = (entries: FsEntry[]) => entries.map((e) => (e.name === name ? { ...e, ...patch } : e));
+    dataLayer.setData((prev) => (prev && (prev.dir ?? '') === d ? { ...prev, entries: patchEntries(prev.entries) } : prev));
+    dataLayer.setNodeData((prev) => {
+      const nd = prev.get(d);
+      if (!nd) return prev;
+      const next = new Map(prev);
+      next.set(d, { ...nd, entries: patchEntries(nd.entries) });
+      return next;
+    });
+    invalidateCache();
+    if (mode === 'tree') reloadOpenNodes();
+    else void refreshCodes(dir, true);
+    if (filters.size > 0) ft.setFilterTreeTick((v) => v + 1);
+    const modeText = res.mode !== undefined ? res.mode.toString(8).padStart(3, '0') : '';
+    props.onToast(
+      t('fs.chmod.done', { name, perm: res.perm ? `${res.perm} (${modeText})` : modeText }),
+    );
+  };
 
   /** 行操作按钮（展示组件在 views/row-actions.tsx，这里只注入回调） */
   const rowButtons = (e: { code: string; isDir: boolean; rel: string; name: string; miss?: boolean }) => (
@@ -2485,8 +2548,6 @@ export function FsView(props: Props) {
               <div className="row mt16" style={{ flexWrap: 'wrap', gap: 6 }}>
                 {/* 查看 diff */}
                 {sel.code !== '' && sel.code !== '?' && <button className="mini" onClick={() => props.onDiff(selectedRel)}>{t('fs.detail.viewDiff')}</button>}
-                {/* 添加到版本库 */}
-                {sel.code === '?' && <button className="mini" onClick={() => onAction('add', selectedRel)}>{t('fs.act.addToRepo')}</button>}
                 {(sel.code === 'M' || sel.code === 'A' || sel.code === 'D') && (
                   <>
                     {/* 还原 */}
@@ -2495,8 +2556,30 @@ export function FsView(props: Props) {
                     <button className="mini" onClick={() => onAction('delete', selectedRel, true)}>{t('fs.act.removeFromRepo')}</button>
                   </>
                 )}
-                {/* 历史记录 */}
-                <button className="mini" onClick={() => props.onLog(selectedRel, sel.isDir)}>{t('fs.detail.history')}</button>
+                {/* 历史记录（? 未版本化 / A 未提交过 / 文件夹项目都没有历史；添加到版本库走行内按钮/右键菜单） */}
+                {props.repoType !== 'dir' && sel.code !== '?' && sel.code !== 'A' && (
+                  <button className="mini" onClick={() => props.onLog(selectedRel, sel.isDir)}>{t('fs.detail.history')}</button>
+                )}
+                {/* 修改权限（Linux/WSL 才有 Unix 权限位；共享只读时不提供） */}
+                {selStat?.supported && !sel.miss && !props.shareReadOnly && (
+                  <button
+                    className="mini"
+                    onClick={() =>
+                      setChmodTarget({
+                        rel: selectedRel,
+                        name: sel.name,
+                        isDir: sel.isDir,
+                        mode: selStat.mode ?? sel.mode ?? 0,
+                        owner: selOwner,
+                        needSudo: selStat.needSudo === true,
+                        currentUser: selStat.currentUser,
+                        permClass: selStat.permClass,
+                      })
+                    }
+                  >
+                    {t('fs.chmod.open')}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -2510,6 +2593,25 @@ export function FsView(props: Props) {
         </div>
       )}
 
+      {/* 修改权限弹窗（详情卡片 →「修改权限…」） */}
+      {chmodTarget && (
+        <ChmodDialog
+          rel={chmodTarget.rel}
+          name={chmodTarget.name}
+          isDir={chmodTarget.isDir}
+          currentMode={chmodTarget.mode}
+          owner={chmodTarget.owner}
+          needSudo={chmodTarget.needSudo}
+          currentUser={chmodTarget.currentUser}
+          permClass={chmodTarget.permClass}
+          remote={props.remote}
+          onClose={() => setChmodTarget(null)}
+          onDone={(res) => {
+            applyPermPatch(chmodTarget.rel, res);
+            setChmodTarget(null);
+          }}
+        />
+      )}
       {/* 忽略设置弹窗 */}
       {ignoreModal && (
         <IgnoreModal
@@ -2709,7 +2811,11 @@ export function FsView(props: Props) {
           onMouseLeave={closeCtxSoon} // 鼠标移出菜单 → 延迟关闭
         />
       )}
-      <FileTipCard tip={tip} statusEnabled={props.statusEnabled !== false} />
+      <FileTipCard
+        tip={tip}
+        statusEnabled={props.statusEnabled !== false}
+        showChmodHint={props.chmodSupported === true && !props.shareReadOnly}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 /** 目录列表端点：未版本化文件、过滤树、工作副本目录浏览。
  *  只读：把磁盘目录与版本库状态合并后返回给前端。 */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { makeGitIgnoreChecker } from '../../../vcs/ignore.js';
 import { detectRepo } from '../../../vcs/detect.js';
@@ -13,7 +14,7 @@ import { currentScope } from '../../viewer-context.js';
 import { MSG_OUT_OF_SCOPE } from '../../errors.js';
 import { CODES_ORDER, CODE_RANK } from '../../../vcs/status-codes.js';
 import { t } from '../../../shared/i18n/index.js';
-import { fileMeta, modeOctal, ownerText, permText, accessFlags } from '../../file-metadata.js';
+import { fileMeta, modeOctal, ownerText, permText, accessFlags, permClassOf } from '../../file-metadata.js';
 
 /** 忽略检测（svn status --no-ignore）的输出上限：超过就不解析。
  *  它只用来把被忽略的条目标成 I，而超大工作副本上这个扫描有 5MB+、解析要秒级——收益不值。
@@ -107,6 +108,13 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         return false;
       }
     };
+    const euid = typeof process.geteuid === 'function' ? process.geteuid() : null;
+    let currentUser = '';
+    try {
+      currentUser = os.userInfo().username;
+    } catch {
+      currentUser = euid !== null ? String(euid) : '';
+    }
     sendJson(res, 200, {
       ok: true,
       isDir: st.isDirectory(),
@@ -120,6 +128,10 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       readable: can(fs.constants.R_OK),
       writable: can(fs.constants.W_OK),
       executable: can(fs.constants.X_OK),
+      // 非所有者且非 root：改权限需要 sudo 提权（前端弹密码框提示用）
+      needSudo: process.platform !== 'win32' && euid !== null && euid !== 0 && st.uid !== euid,
+      currentUser,
+      permClass: permClassOf(st),
     });
     return true;
   }

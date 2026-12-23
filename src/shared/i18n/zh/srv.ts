@@ -318,4 +318,14 @@ export const srv = {
   'srv.githubSshKeyBadToken': 'GitHub Token 无效或已过期，请重新填写',
   'srv.githubSshKeyNoPerm': '当前 Token 没有添加 SSH 密钥的权限：classic Token 需要 write:public_key 权限，fine-grained Token 需要 Git SSH keys 写权限；可用「复制公钥」手动添加',
   'srv.githubSshKeyFailed': '添加 SSH 公钥失败：{msg}',
+  // ---- 修改权限（/api/chmod）----
+  'srv.chmodUnsupported': '当前平台不支持修改文件权限（仅 Linux/WSL）',
+  'srv.chmodBadMode': '权限值不合法（应为 000–777）',
+  'srv.chmodSymlink': '不支持修改符号链接的权限',
+  'srv.chmodNeedPassword': '该文件属于其他用户（如 root），需要 sudo 密码才能修改权限',
+  'srv.chmodWrongPassword': 'sudo 密码错误，请重试',
+  'srv.chmodNoSudo': '当前用户没有 sudo 权限，无法修改该文件的权限',
+  'srv.chmodTimeout': '提权超时，请重试',
+  'srv.chmodFailed': '修改权限失败：{msg}',
+  'srv.chmodFailedNoMsg': '修改权限失败',
 } as const;

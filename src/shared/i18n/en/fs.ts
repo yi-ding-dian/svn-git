@@ -126,8 +126,6 @@ export const fs = {
   'fs.rightClickRestore': 'Right-click to restore',
   'fs.movedFrom': 'Moved/renamed from {path}',
   'fs.clean': 'Clean',
-  'fs.dblClickEnter': 'Double-click to open',
-  'fs.dblClickView': 'Double-click to view',
   'fs.noHistory': 'No history',
 
   // ---- Toolbar (index.tsx) ----
@@ -183,6 +181,7 @@ export const fs = {
   'fs.tip.nestedWc': 'Standalone working copy (not tracked by the parent working copy)',
   'fs.tip.binary': 'Binary file: right-click "Open With…" to open it with a system application',
   'fs.tip.fmOpened': 'File manager opened',
+  'fs.tip.chmodHint': 'To change permissions, switch to list/tree view',
 
   // ---- Detail panel (list mode) ----
   'fs.detail.title': 'File Details',
@@ -207,6 +206,32 @@ export const fs = {
   'fs.access.unreadableDirTip': 'This directory is not readable',
   'fs.detail.viewDiff': 'View Diff',
   'fs.detail.history': 'History',
+
+  // ---- Change permissions dialog (detail card → Change permissions…) ----
+  'fs.chmod.open': 'Change permissions…',
+  'fs.chmod.title': 'Change permissions',
+  'fs.chmod.current': 'Current permissions: {perm}',
+  'fs.chmod.after': 'After change: {perm}',
+  'fs.chmod.effective': 'Current user {user} matches “{cls}” permission: Read {r} · Write {w}',
+  'fs.chmod.owner': 'Owner',
+  'fs.chmod.group': 'Group',
+  'fs.chmod.other': 'Other',
+  'fs.chmod.read': 'Read',
+  'fs.chmod.write': 'Write',
+  'fs.chmod.exec': 'Execute',
+  'fs.chmod.presetRW': 'Read/write',
+  'fs.chmod.presetRO': 'Read-only',
+  'fs.chmod.presetOwner': 'Owner only',
+  'fs.chmod.dirHint': 'Directories need execute (x) to enter; without write permission you cannot create, delete, or rename inside.',
+  'fs.chmod.execHint': 'Note: changing the execute bit may show the file as a mode change in Git/SVN.',
+  'fs.chmod.sudoNeed': 'This file belongs to another user ({owner}). Enter the sudo password of the current system user (on Linux/WSL this is usually your own login password, not the root password); it is used for this operation only and never saved.',
+  'fs.chmod.sudoRemoteWarn': 'You are accessing over the LAN share; the sudo password will be sent to this machine over plain HTTP — use only on a trusted network.',
+  'fs.chmod.passwordPlaceholder': 'sudo password',
+  'fs.chmod.apply': 'Apply',
+  'fs.chmod.applying': 'Applying…',
+  'fs.chmod.done': 'Changed permissions of {name} to {perm}',
+  'fs.chmod.failed': 'Failed to change permissions',
+  'fs.chmod.needPassword': 'Enter the sudo password to continue',
 
   // ---- Inline editing (create/rename, index.tsx) ----
   'fs.inline.badName': 'Name cannot contain / or \\',

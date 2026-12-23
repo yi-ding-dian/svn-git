@@ -167,7 +167,7 @@ function tcText(tc: { state: TreeConflictState; inner?: boolean; innerCount?: nu
 }
 
 /** 网格悬浮信息卡片（列表/树模式已按用户要求去掉悬浮卡，仅网格保留）：彩色状态徽标 + 紧凑描述 */
-export function FileTipCard(props: { tip: TipData | null; statusEnabled?: boolean }) {
+export function FileTipCard(props: { tip: TipData | null; statusEnabled?: boolean; showChmodHint?: boolean }) {
   const tip = props.tip;
   if (!tip) return null;
   return (
@@ -289,8 +289,12 @@ export function FileTipCard(props: { tip: TipData | null; statusEnabled?: boolea
           {tip.owner}
         </div>
       )}
-      {/* 右键可还原 / 双击进入 / 双击查看 */}
-      <div className="dim" style={{ fontSize: 11 }}>{tip.miss ? t('fs.rightClickRestore') : tip.isDir ? t('fs.dblClickEnter') : t('fs.dblClickView')}</div>
+      {/* 缺失条目才提示右键可还原；「双击进入/查看」是常识，不再占一行 */}
+      {tip.miss && <div className="dim" style={{ fontSize: 11 }}>{t('fs.rightClickRestore')}</div>}
+      {/* 改权限操作频率低，不在网格/右键另加入口；提示切到列表/树视图用详情卡片操作 */}
+      {props.showChmodHint && (
+        <div className="dim" style={{ fontSize: 11, marginTop: tip.miss ? 2 : 0 }}>{t('fs.tip.chmodHint')}</div>
+      )}
     </div>
   );
 }

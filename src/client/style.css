@@ -653,6 +653,20 @@ body {
   vertical-align: middle; white-space: nowrap;
 }
 .access-mark.unreadable { color: var(--err); background: rgba(248, 81, 73, .12); }
+/* 修改权限弹窗 */
+.chmod-perm { margin-bottom: 6px; font-family: var(--code-font, Consolas, monospace); font-size: 12px; line-height: 1.7; }
+.chmod-perm-after { color: var(--accent); }
+.chmod-effective { margin-bottom: 10px; font-size: 12px; color: var(--text); line-height: 1.6; }
+.chmod-grid {
+  display: grid; grid-template-columns: 72px repeat(3, 1fr); gap: 6px;
+  align-items: center; margin-bottom: 10px;
+}
+.chmod-grid .chmod-h { color: var(--dim); font-size: 12px; text-align: center; }
+.chmod-grid .chmod-row-label { text-align: left; color: var(--text); }
+.chmod-grid .chmod-row-active { color: var(--accent); font-weight: 600; }
+.chmod-cell { display: flex; align-items: center; justify-content: center; }
+.chmod-cell.chmod-row-active { background: rgba(88, 166, 255, .10); border-radius: 4px; }
+.chmod-cell input[type="checkbox"] { width: 15px; height: 15px; margin: 0; cursor: pointer; }
 .fs-name-wrap { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px; }
 .fs-name-wrap > .name { min-width: 0; }
 .tree-row .actions { display: none; gap: 4px; margin-left: auto; }

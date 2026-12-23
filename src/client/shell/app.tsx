@@ -624,6 +624,7 @@ export function App() {
                   onOpenProject={(startDir) => setModal({ type: 'open', startDir })}
                   // 目录项目：当前浏览目录识别到 SVN/Git 项目 → 一键用此目录打开成正式项目
                   onOpenProjectDir={(abs) => void openBrowsedDirAsProject(abs)}
+                  chmodSupported={info?.chmodSupported === true}
                   // 目录选择弹窗由组合根注入：filesystem 域不直接引用 repo 域组件（前端分层约束）
                   renderPickDir={(p) => <PickDirModal {...p} />}
                   // 从对比视图进入的全屏退出时：回到对比视图（DiffView 常驻，位置保留）

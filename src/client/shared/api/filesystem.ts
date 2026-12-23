@@ -211,6 +211,11 @@ export const getFilesystem = {
       readable: boolean;
       writable: boolean;
       executable: boolean;
+      /** 非所有者且非 root：修改权限需要 sudo 提权（前端显示密码框） */
+      needSudo?: boolean;
+      /** 当前运行用户（服务端进程）与它在文件权限上命中的类别：owner/group/other */
+      currentUser?: string;
+      permClass?: 'owner' | 'group' | 'other';
     }>(`/api/file-stat?path=${encodeURIComponent(rel)}`),
   /** 变更列表。传 dir 时只查该目录（含子树），提交弹窗用它收集范围；
    *  nestedWcDirs = 范围内独立检出的工作副本（svn 不能在父 WC 一次提交它们）。 */
@@ -477,6 +482,20 @@ export const postFilesystem = {
   rename: (from: string, to: string) => api<{ ok: boolean }>('/api/rename', json({ from, to })),
   /** 用指定系统程序打开仓库内文件 */
   openWith: (path: string, exec: string) => api<{ ok: boolean; message: string }>('/api/open-with', json({ path, exec })),
+  /** 修改文件/目录权限（Linux/WSL）：非所有者且非 root 时需传 sudo 密码（经 stdin 给 sudo -S） */
+  chmod: (path: string, mode: number, password?: string) =>
+    api<{
+      ok: boolean;
+      error?: string;
+      needPassword?: boolean;
+      perm?: string;
+      owner?: string;
+      mode?: number;
+      readable?: boolean;
+      writable?: boolean;
+      executable?: boolean;
+      needSudo?: boolean;
+    }>('/api/chmod', json({ path, mode, ...(password ? { password } : null) })),
   /** 用系统默认浏览器打开本地文件（html/svg/txt 等） */
   openInBrowser: (path: string) =>
     api<{ ok: boolean; message?: string; error?: string }>('/api/open-in-browser', json({ path })),

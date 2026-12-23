@@ -302,4 +302,14 @@ export const srv = {
   'srv.githubSshKeyBadToken': 'GitHub token invalid or expired — please enter a new one',
   'srv.githubSshKeyNoPerm': 'This token cannot add SSH keys: classic tokens need the write:public_key scope, fine-grained tokens need Git SSH keys write permission; use "Copy public key" to add it manually',
   'srv.githubSshKeyFailed': 'Failed to add SSH public key: {msg}',
-};
+  // ---- Change permissions (/api/chmod) ----
+  'srv.chmodUnsupported': 'Changing permissions is not supported on this platform (Linux/WSL only)',
+  'srv.chmodBadMode': 'Invalid permission value (expected 000–777)',
+  'srv.chmodSymlink': 'Changing permissions of a symbolic link is not supported',
+  'srv.chmodNeedPassword': 'This file belongs to another user (e.g. root); a sudo password is required to change its permissions',
+  'srv.chmodWrongPassword': 'Incorrect sudo password, please try again',
+  'srv.chmodNoSudo': 'The current user has no sudo permission and cannot change this file’s permissions',
+  'srv.chmodTimeout': 'Elevation timed out, please try again',
+  'srv.chmodFailed': 'Failed to change permissions: {msg}',
+  'srv.chmodFailedNoMsg': 'Failed to change permissions',
+} as const;

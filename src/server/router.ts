@@ -10,6 +10,7 @@ import { handle as handleWorktree } from './routes/worktree.js';
 import { handle as handleOps } from './routes/ops/index.js';
 import { handle as handleStage } from './routes/stage.js';
 import { handle as handleBrowse } from './routes/browse/index.js';
+import { handle as handleChmod } from './routes/chmod.js';
 import { handle as handleHost } from './routes/host.js';
 import { handle as handleHistory } from './routes/history.js';
 import { handle as handleRecent } from './routes/recent.js';
@@ -45,6 +46,7 @@ const HANDLERS: ReadonlyArray<(ctx: Ctx) => Promise<boolean>> = [
   handleOps,
   handleStage,
   handleBrowse,
+  handleChmod,
   handleHost,
   handleHistory,
   handleRecent,
