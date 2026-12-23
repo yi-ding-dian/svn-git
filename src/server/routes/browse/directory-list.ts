@@ -13,7 +13,7 @@ import { currentScope } from '../../viewer-context.js';
 import { MSG_OUT_OF_SCOPE } from '../../errors.js';
 import { CODES_ORDER, CODE_RANK } from '../../../vcs/status-codes.js';
 import { t } from '../../../shared/i18n/index.js';
-import { fileMeta, modeOctal, ownerText, permText } from '../../file-metadata.js';
+import { fileMeta, modeOctal, ownerText, permText, accessFlags } from '../../file-metadata.js';
 
 /** 忽略检测（svn status --no-ignore）的输出上限：超过就不解析。
  *  它只用来把被忽略的条目标成 I，而超大工作副本上这个扫描有 5MB+、解析要秒级——收益不值。
@@ -184,6 +184,8 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       /** 文件大小（目录 0）与修改时间（目录空）——供悬浮卡片展示 */
       size?: number;
       mtime?: string;
+      readable?: boolean;
+      writable?: boolean;
       children: TNode[];
     }
     const root: TNode[] = [];
@@ -192,6 +194,12 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       let n = map.get(rel);
       if (!n) {
         n = { name: rel.split('/').pop() || rel, path: rel, isDir: true, code: '', children: [] };
+        const dAbs = path.join(repo.root, rel);
+        try {
+          if (fs.existsSync(dAbs)) Object.assign(n, accessFlags(dAbs));
+        } catch {
+          /* ignore */
+        }
         map.set(rel, n);
         const i = rel.lastIndexOf('/');
         if (i < 0) root.push(n);
@@ -207,9 +215,11 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         const n: TNode = { name: rel.split('/').pop() || rel, path: rel, isDir: false, code, children: [] };
         // 大小/修改时间: 供过滤视图的悬浮卡片展示（与 /api/fs 一致）
         try {
-          const st = fs.statSync(path.join(repo.root, rel));
+          const fAbs = path.join(repo.root, rel);
+          const st = fs.statSync(fAbs);
           n.size = st.size;
           n.mtime = fmtMtime(st.mtimeMs);
+          Object.assign(n, accessFlags(fAbs));
         } catch {
           /* ignore */
         }
@@ -454,7 +464,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       }
       const dirs: string[] = [];
       const files: string[] = [];
-      const meta = new Map<string, { size: number; mtime: string; perm?: string; owner?: string; mode?: number }>();
+      const meta = new Map<string, { size: number; mtime: string; perm?: string; owner?: string; mode?: number; readable?: boolean; writable?: boolean }>();
       for (const n of names) {
         const p = path.join(abs, n);
         let st: fs.Stats;
@@ -463,7 +473,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         } catch {
           continue;
         }
-        meta.set(n, { size: st.size, mtime: fmtMtime(st.mtimeMs), ...fileMeta(st) });
+        meta.set(n, { size: st.size, mtime: fmtMtime(st.mtimeMs), ...fileMeta(st), ...accessFlags(p) });
         if (st.isDirectory()) {
           dirs.push(n);
         } else {
@@ -476,11 +486,11 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         // 目录：size 保持 0（不统计目录大小），mtime 用目录自身的修改时间（列表「修改时间」列）
         ...dirs.map((name) => {
           const m = meta.get(name)!;
-          return { name, isDir: true, size: 0, mtime: m.mtime, code: '', perm: m.perm, owner: m.owner, mode: m.mode };
+          return { name, isDir: true, size: 0, mtime: m.mtime, code: '', perm: m.perm, owner: m.owner, mode: m.mode, readable: m.readable, writable: m.writable };
         }),
         ...files.map((name) => {
           const m = meta.get(name)!;
-          return { name, isDir: false, size: m.size, mtime: m.mtime, code: '', perm: m.perm, owner: m.owner, mode: m.mode };
+          return { name, isDir: false, size: m.size, mtime: m.mtime, code: '', perm: m.perm, owner: m.owner, mode: m.mode, readable: m.readable, writable: m.writable };
         }),
       ];
       sendJson(res, 200, { dir: rel, abs, root: repo.root, entries, ...(detectedRepo ? { detectedRepo } : {}) });
@@ -514,7 +524,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           ).map((i) => ({ ...i, path: `${statusRootRel}/${i.path}` }))
         : await getStatusCached(repo, force, rel)
     ) as { path: string; code: string; isDir: boolean; treeConflicted?: boolean; origPath?: string }[];
-    const entries: { name: string; isDir: boolean; size: number; mtime: string; code: string; origPath?: string; count?: number; codes?: string[]; unversionedCount?: number; miss?: boolean; treeConflicted?: boolean; innerTreeConflict?: boolean; nestedWc?: boolean }[] = [];
+    const entries: { name: string; isDir: boolean; size: number; mtime: string; code: string; origPath?: string; count?: number; codes?: string[]; unversionedCount?: number; miss?: boolean; treeConflicted?: boolean; innerTreeConflict?: boolean; nestedWc?: boolean; readable?: boolean; writable?: boolean }[] = [];
     let names: string[];
     try {
       names = fs.readdirSync(abs);
@@ -764,10 +774,11 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         }
       }
       // 目录在磁盘上存在就总是显示（svn/git status 对干净目录无条目，不 push 会丢失目录）
-      let dirMeta: { perm?: string; owner?: string; mode?: number; mtime?: string } = {};
+      let dirMeta: { perm?: string; owner?: string; mode?: number; mtime?: string; readable?: boolean; writable?: boolean } = {};
       try {
-        const dst = fs.statSync(path.join(abs, d));
-        dirMeta = { ...fileMeta(dst), mtime: fmtMtime(dst.mtimeMs) };
+        const dirAbs = path.join(abs, d);
+        const dst = fs.statSync(dirAbs);
+        dirMeta = { ...fileMeta(dst), mtime: fmtMtime(dst.mtimeMs), ...accessFlags(dirAbs) };
       } catch {
         /* 刚被删等：不显示权限 */
       }
@@ -824,6 +835,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         // 文件同样可能带树冲突（本地改/加 vs 服务器删除）——角标与目录共用一套渲染
         treeConflicted: it?.treeConflicted || undefined,
         ...fileMeta(st),
+        ...accessFlags(p),
       });
     }
     // 合并 status 中磁盘已删除的条目：磁盘不存在但版本库有记录 → 显示缺失/删除标识（虚拟行）

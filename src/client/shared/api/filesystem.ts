@@ -82,6 +82,9 @@ export interface FsEntry {
   owner?: string;
   /** 权限数字（0o644 / 0o755）；Windows 上无 */
   mode?: number;
+  /** 按服务进程用户实际权限判定（fs.access）：false 时行上标「只读」/「不可读」 */
+  readable?: boolean;
+  writable?: boolean;
 }
 
 export interface FsData {
@@ -131,6 +134,9 @@ export interface FilterTreeNode {
   mtime?: string;
   /** 行数（仅行数过滤树的文件节点有；目录为空） */
   lines?: number;
+  /** 实际可读/可写（fs.access）；false 时行上标「只读」/「不可读」 */
+  readable?: boolean;
+  writable?: boolean;
   children: FilterTreeNode[];
 }
 

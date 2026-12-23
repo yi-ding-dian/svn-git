@@ -5,6 +5,7 @@ import { formatFileSize } from '../../shared/format-size.js';
 import { CodeBadge, DirBadge, TreeConflictBadge } from '../badges.js';
 import { IconLock, MiniIcon } from '../../ui/icons.js';
 import { ThumbIcon } from './thumb.js';
+import { AccessMark } from './access-mark.js';
 import { statusColor, type VisibleRow } from '../utils.js';
 
 /** 树形行：视觉与交互完全由 props 驱动（回调回 index/Hook 上下文） */
@@ -107,7 +108,8 @@ export function TreeRow(props: {
         box="1.15em"
         fallback={<MiniIcon isDir={row.isDir} name={row.name} />}
       />
-      <span className={`name ${row.isDir ? 'dir' : 'file'}`} style={{ flex: 1, color: statusColor(row.isDir ? row.codes?.[0] : row.code) }}>
+      <span className="fs-name-wrap">
+      <span className={`name ${row.isDir ? 'dir' : 'file'}`} style={{ color: statusColor(row.isDir ? row.codes?.[0] : row.code) }}>
         {props.renaming ?? row.name}
         {/* 磁盘上没有、只存在编辑器草稿里的修改：大小列（0 B 等）照磁盘显示，靠这个标记说明 */}
         {!props.renaming && props.draft && <span className="draft-mark" title={t('fs.draft.tip')}> · {t('fs.draft.mark')}</span>}
@@ -124,6 +126,8 @@ export function TreeRow(props: {
             · {t('fs.missRowHint')}
           </span>
         )}
+      </span>
+      <AccessMark readable={row.readable} writable={row.writable} isDir={row.isDir} />
       </span>
       {props.buttons}
       {/* 行数过滤：文件行多一列行数（固定宽度，便于竖着扫大小）；其余模式不显示 */}

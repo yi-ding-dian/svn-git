@@ -196,6 +196,15 @@ export const fs = {
   'fs.detail.rw': '读写',
   'fs.detail.readable': '可读',
   'fs.detail.writable': '可写',
+  'fs.detail.readOnlyFileNote': '（只读，无法保存修改）',
+  'fs.detail.readOnlyDirNote': '（只读，无法新建/删除/重命名）',
+  // ---- 只读/不可读小标记（列表/树/网格行）----
+  'fs.access.readOnly': '只读',
+  'fs.access.unreadable': '不可读',
+  'fs.access.readOnlyFileTip': '该文件不可写（只读），修改可能无法保存',
+  'fs.access.readOnlyDirTip': '该目录不可写（只读），无法新建、删除或重命名其中内容',
+  'fs.access.unreadableFileTip': '该文件不可读',
+  'fs.access.unreadableDirTip': '该目录不可读',
   'fs.detail.viewDiff': '查看 diff',
   'fs.detail.history': '历史记录',
 

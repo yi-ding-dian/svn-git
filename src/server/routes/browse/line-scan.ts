@@ -20,6 +20,7 @@ import { getStatusCached, vcsOf } from '../../repo-context.js';
 import { resolveRepoPath } from '../../path-safety.js';
 import { sendJson, type Ctx } from '../../http/response.js';
 import { MSG_OUT_OF_SCOPE } from '../../errors.js';
+import { accessFlags } from '../../file-metadata.js';
 
 /** 单文件读取上限：超过不读（大日志/生成物行数没有「大代码文件」的排查价值） */
 export const MAX_FILE_BYTES = 32 * 1024 * 1024;
@@ -72,6 +73,8 @@ interface TreeNode {
   size?: number;
   mtime?: string;
   lines?: number;
+  readable?: boolean;
+  writable?: boolean;
   children: TreeNode[];
 }
 
@@ -222,7 +225,7 @@ function matchesCondition(lines: number, op: LineOperator, value: number): boole
 
 /** 匹配文件 → 目录树（只含命中文件及其祖先目录），并按「最相关」排序：
  *  ≥/> 时目录按子树最大行数降序、文件按行数降序；< 时全部反向（最少行数优先）。 */
-function buildTree(matches: MatchedFile[], op: LineOperator, codeMap: Map<string, string>): TreeNode[] {
+function buildTree(matches: MatchedFile[], op: LineOperator, codeMap: Map<string, string>, rootDir: string): TreeNode[] {
   const descendants = op !== 'lt';
   const root: TreeNode[] = [];
   const map = new Map<string, TreeNode>();
@@ -236,6 +239,12 @@ function buildTree(matches: MatchedFile[], op: LineOperator, codeMap: Map<string
         code: codeMap.get(rel) ?? '',
         children: [],
       };
+      try {
+        const dAbs = path.join(rootDir, rel);
+        if (fs.existsSync(dAbs)) Object.assign(node, accessFlags(dAbs));
+      } catch {
+        /* ignore */
+      }
       map.set(rel, node);
       const i = rel.lastIndexOf('/');
       if (i < 0) root.push(node);
@@ -256,6 +265,7 @@ function buildTree(matches: MatchedFile[], op: LineOperator, codeMap: Map<string
       size: m.size,
       mtime: fmtMtime(m.mtimeMs),
       lines: m.lines,
+      ...accessFlags(path.join(rootDir, m.rel)),
       children: [],
     };
     map.set(m.rel, node);
@@ -439,7 +449,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       );
       const totalMatched = matches.length;
       const shown = matches.slice(0, MAX_RESULTS);
-      const tree = buildTree(shown, op, codeMap);
+      const tree = buildTree(shown, op, codeMap, repo.root);
       finish({
         done: true,
         tree,

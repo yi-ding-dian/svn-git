@@ -65,6 +65,8 @@ export function useFilterTree(dir: string, filters: Set<Filter>, tick: number, s
           miss: n.code === '!',
           // 目录徽标用自身状态码（未版本化目录 '?'）；无自身码的容器（命中文件所在目录）保持 √
           codes: n.isDir && n.code ? [n.code] : undefined,
+          readable: n.readable,
+          writable: n.writable,
         });
         if (n.isDir && open) walk(n.children, depth + 1);
       }

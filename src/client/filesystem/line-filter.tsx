@@ -197,6 +197,8 @@ export function useLineRows(tree: FilterTreeNode[] | null, showHidden: boolean) 
           open,
           locked: false,
           miss: false,
+          readable: node.readable,
+          writable: node.writable,
         });
         if (node.isDir && open) walk(node.children, depth + 1);
       }

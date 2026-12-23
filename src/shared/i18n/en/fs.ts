@@ -196,6 +196,15 @@ export const fs = {
   'fs.detail.rw': 'Access',
   'fs.detail.readable': 'Read',
   'fs.detail.writable': 'Write',
+  'fs.detail.readOnlyFileNote': ' (read-only, cannot save changes)',
+  'fs.detail.readOnlyDirNote': ' (read-only, cannot create/delete/rename)',
+  // ---- Read-only / unreadable row badges ----
+  'fs.access.readOnly': 'Read-only',
+  'fs.access.unreadable': 'Unreadable',
+  'fs.access.readOnlyFileTip': 'This file is read-only; changes may not be saved',
+  'fs.access.readOnlyDirTip': 'This directory is read-only; cannot create, delete, or rename items',
+  'fs.access.unreadableFileTip': 'This file is not readable',
+  'fs.access.unreadableDirTip': 'This directory is not readable',
   'fs.detail.viewDiff': 'View Diff',
   'fs.detail.history': 'History',
 

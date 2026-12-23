@@ -33,6 +33,7 @@ import { useFsLocate } from './use-fs-locate.js';
 import { TreeRow } from './views/rows.js';
 import { GridItem, FileTipCard } from './views/grid.js';
 import { ThumbIcon } from './views/thumb.js';
+import { AccessMark } from './views/access-mark.js';
 import { RowActions } from './views/row-actions.js';
 import { compareName } from '../../shared/types.js';
 import { useDirPreload } from './use-dir-preload.js';
@@ -641,6 +642,8 @@ export function FsView(props: Props) {
           miss: e.miss,
           tc: tcState(e, rel, conflictLookup),
           treeConflicted: e.treeConflicted,
+          readable: e.readable,
+          writable: e.writable,
         });
         if (e.isDir && open) walk(rel, depth + 1);
       }
@@ -692,12 +695,25 @@ export function FsView(props: Props) {
     return sortListEntries(list, sort);
   }, [data, showHidden, filters, sort]);
 
-  /** 当前列表里目录项的总大小（列表/网格里目录的大小列异步填充；树模式不显示、不请求） */
+  /** 选中项的完整相对路径：树行带 relPath（嵌套完整路径），列表/网格按当前目录拼 */
+  const selRel = (e: FsEntry): string => {
+    const rp = (e as FsEntry & { relPath?: string }).relPath;
+    return rp ?? (data?.dir ? `${data.dir}/${e.name}` : e.name);
+  };
+
+  /** 目录项的总大小：列表/网格为当前目录所有目录；树/过滤树/行数树按需只统计选中目录（详情面板用） */
   const dirRelsForSize = useMemo(() => {
-    if (mode === 'tree') return [];
-    const prefix = data?.dir ? `${data.dir}/` : '';
-    return listEntries.filter((e) => e.isDir && !e.miss).map((e) => `${prefix}${e.name}`);
-  }, [mode, listEntries, data?.dir]);
+    const out: string[] = [];
+    if (mode !== 'tree') {
+      const prefix = data?.dir ? `${data.dir}/` : '';
+      for (const e of listEntries) if (e.isDir && !e.miss) out.push(`${prefix}${e.name}`);
+    }
+    if (sel?.isDir && !sel.miss) {
+      const rel = (sel as FsEntry & { relPath?: string }).relPath ?? (data?.dir ? `${data.dir}/${sel.name}` : sel.name);
+      if (!out.includes(rel)) out.push(rel);
+    }
+    return out;
+  }, [mode, listEntries, data?.dir, sel]);
   /** 列表条目签名作为目录大小的重置条件：条目增删/改大小或时间（如移动进文件夹）后重算；
    *  仅状态角标刷新（内容未变）不重扫 */
   const dirSizeResetKey = useMemo(() => {
@@ -809,7 +825,7 @@ export function FsView(props: Props) {
       }}
       onRowClick={(ev, r, idx) => {
         // 单击只选中/聚焦；目录的展开/折叠只走前面的箭头（或双击行），避免误触
-        onRowClick(r.rel, idx, ev, { name: r.name, isDir: r.isDir, code: r.code, size: r.size, mtime: r.mtime, relPath: r.rel } as FsEntry);
+        onRowClick(r.rel, idx, ev, { name: r.name, isDir: r.isDir, code: r.code, size: r.size, mtime: r.mtime, codes: r.codes, count: r.count, miss: r.miss, treeConflicted: r.treeConflicted, readable: r.readable, writable: r.writable, relPath: r.rel } as FsEntry);
       }}
       onToggleArrow={row.isDir ? () => toggleTreeDir(row.rel, filtered, lineMode) : undefined}
       onDoubleClick={(r) => {
@@ -866,12 +882,15 @@ export function FsView(props: Props) {
 
   const relOf = (e: FsEntry) => (data?.dir ? `${data.dir}/${e.name}` : e.name);
 
-  /** 详情面板的权限详情：选中变化时按需查一次可读/可写（列表条目只带权限位/所有者） */
+  /** 详情面板的权限详情：选中变化时按需查一次（树行/过滤树行未带权限字段时由这里补全） */
   const [selStat, setSelStat] = useState<{
     readable: boolean;
     writable: boolean;
     executable: boolean;
     supported: boolean;
+    perm?: string;
+    owner?: string;
+    mode?: number;
   } | null>(null);
   useEffect(() => {
     if (!sel) {
@@ -879,7 +898,7 @@ export function FsView(props: Props) {
       return;
     }
     let alive = true;
-    const rel = data?.dir ? `${data.dir}/${sel.name}` : sel.name;
+    const rel = selRel(sel);
     get
       .fileStat(rel)
       .then((r) => {
@@ -891,7 +910,7 @@ export function FsView(props: Props) {
     return () => {
       alive = false;
     };
-  }, [sel, data?.dir]);
+  }, [sel, data?.dir]); // eslint-disable-line react-hooks/exhaustive-deps -- selRel 仅依赖 sel 与 data?.dir
 
   /** 打开文件：有变更 → diff；无变更/未版本化 → 原文预览（内容由 PreviewPane 自行读取渲染） */
   const openFile = useCallback(
@@ -1555,6 +1574,7 @@ export function FsView(props: Props) {
           box="1.15em"
           fallback={<MiniIcon isDir={e.isDir} name={e.name} />}
         />
+        <span className="fs-name-wrap">
         <Tooltip
           // 重命名标出来源：列表里只显示新名字，光看名字看不出从哪移过来的
           // 从 {path} 移动/重命名而来
@@ -1562,7 +1582,7 @@ export function FsView(props: Props) {
         >
           <span
             className={`name ${e.isDir ? 'dir' : 'file'}`}
-            style={{ flex: 1, color: statusColor(e.isDir ? e.codes?.[0] : e.code) }}
+            style={{ color: statusColor(e.isDir ? e.codes?.[0] : e.code) }}
           >
             {inline?.kind === 'rename' && inline.rel === rel ? inlineInput('left', e.name) : e.name}
             {/* （{n} 项） */}
@@ -1580,6 +1600,8 @@ export function FsView(props: Props) {
             )}
           </span>
         </Tooltip>
+        <AccessMark readable={e.readable} writable={e.writable} isDir={e.isDir} />
+        </span>
         {rowButtons({ ...e, rel })}
         <span className="dim small nowrap fs-col-type" title={fileTypeLabel(e.name, e.isDir)}>
           {fileTypeLabel(e.name, e.isDir)}
@@ -1597,6 +1619,31 @@ export function FsView(props: Props) {
       .then((r) => props.onToast(r.message, !r.ok))
       .catch((err: Error) => props.onToast((err as Error).message, true));
   };
+
+  /** 详情面板派生值：选中项路径/状态/大小/权限（列表与树共用） */
+  const selectedRel = sel ? selRel(sel) : '';
+  const selStatusText = sel
+    ? sel.code
+      ? `${CODE_DESC[sel.code]?.() ?? sel.code} (${sel.code})`
+      : sel.codes?.length
+        ? sel.codes.map((c) => `${CODE_DESC[c]?.() ?? c} (${c})`).join(' / ')
+        : t('fs.detail.noChange')
+    : '';
+  const selDirSizeState = sel?.isDir && !sel.miss ? dirSizes.get(selectedRel) : undefined;
+  const selSizeText = sel
+    ? sel.isDir
+      ? sel.miss
+        ? '—'
+        : selDirSizeState === undefined || selDirSizeState === 'loading'
+          ? '…'
+          : formatDirSize(selDirSizeState) || '—'
+      : formatFileSize(sel.size)
+    : '';
+  const selPerm = sel ? (sel.perm ?? selStat?.perm) : undefined;
+  const selOwner = sel ? (sel.owner ?? selStat?.owner) : undefined;
+  const selMode = sel ? (sel.mode ?? selStat?.mode) : undefined;
+  const selReadable = sel ? (selStat?.readable ?? sel.readable) : undefined;
+  const selWritable = sel ? (selStat?.writable ?? sel.writable) : undefined;
 
   /** 行操作按钮（展示组件在 views/row-actions.tsx，这里只注入回调） */
   const rowButtons = (e: { code: string; isDir: boolean; rel: string; name: string; miss?: boolean }) => (
@@ -2377,48 +2424,59 @@ export function FsView(props: Props) {
         {/* 条目数：固定在内容区底部居中（放在面包屑后面会跟着路径长度左右跳，且占一行） */}
         {!preview && <div className="fs-count-bar">{t('fs.toolbar.count', { n: rows.length })}</div>}
       </div>
-      {/* 详情面板（列表模式）：预览打开时只隐藏（常驻挂载，返回不重建） */}
-      {mode === 'list' && sel && (
+      {/* 详情面板（列表/树共用；预览打开时只隐藏——常驻挂载，返回不重建） */}
+      {(mode === 'list' || mode === 'tree') && sel && (
         <div style={{ width: 240, flexShrink: 0, display: preview ? 'none' : undefined }}>
           <div className="panel">
             {/* 文件详情 */}
             <div className="panel-title">{t('fs.detail.title')}</div>
             <div className="panel-body">
               <div className="detail-name">{sel.name}</div>
-              <div className="dim small" style={{ wordBreak: 'break-all' }}>{relOf(sel)}</div>
+              <div className="dim small" style={{ wordBreak: 'break-all' }}>{selectedRel}</div>
               <table className="detail-table">
                 <tbody>
                   {/* 状态 / 无变更 */}
-                  <tr><td>{t('fs.detail.status')}</td><td>{sel.code ? `${CODE_DESC[sel.code]?.() ?? sel.code} (${sel.code})` : t('fs.detail.noChange')}</td></tr>
-                  {/* 大小 */}
-                  <tr><td>{t('fs.detail.size')}</td><td>{formatFileSize(sel.size)}</td></tr>
+                  <tr><td>{t('fs.detail.status')}</td><td>{selStatusText}</td></tr>
+                  {/* 大小（目录显示异步统计的总大小） */}
+                  <tr><td>{t('fs.detail.size')}</td><td>{selSizeText}</td></tr>
                   {/* 修改时间 */}
                   <tr><td>{t('fs.detail.mtime')}</td><td>{sel.mtime}</td></tr>
                   {/* 类型 / 文件夹 / 文件 */}
                   <tr><td>{t('fs.detail.type')}</td><td>{sel.isDir ? t('fs.kind.folder') : t('fs.kind.file')}</td></tr>
-                  {/* 权限位/所有者：Windows 上后端不提供（undefined，这两行自动隐藏） */}
-                  {sel.perm && (
+                  {/* 权限位/所有者：Windows 上后端不提供（undefined，这两行自动隐藏）；树行缺字段时用 file-stat 补 */}
+                  {selPerm && (
                     <tr>
                       <td>{t('fs.detail.perm')}</td>
                       <td className="mono">
-                        {sel.perm}
-                        {sel.mode ? ` (${sel.mode.toString(8).padStart(3, '0')})` : ''}
+                        {selPerm}
+                        {selMode ? ` (${selMode.toString(8).padStart(3, '0')})` : ''}
                       </td>
                     </tr>
                   )}
-                  {sel.owner && <tr><td>{t('fs.detail.owner')}</td><td className="mono">{sel.owner}</td></tr>}
-                  {/* 可读/可写：按服务端当前进程用户判断（ACL/挂载也会影响，比只看权限位准） */}
-                  {selStat && (
+                  {selOwner && <tr><td>{t('fs.detail.owner')}</td><td className="mono">{selOwner}</td></tr>}
+                  {/* 可读/可写：按服务端当前进程用户判断（ACL/挂载也会影响，比只看权限位准）；不可写明确标红说明后果 */}
+                  {(selReadable !== undefined || selWritable !== undefined) && (
                     <tr>
                       <td>{t('fs.detail.rw')}</td>
                       <td>
-                        <span style={{ color: selStat.readable ? 'var(--ok)' : 'var(--err)' }}>
-                          {t('fs.detail.readable')} {selStat.readable ? '✓' : '✗'}
-                        </span>
-                        {' · '}
-                        <span style={{ color: selStat.writable ? 'var(--ok)' : 'var(--err)' }}>
-                          {t('fs.detail.writable')} {selStat.writable ? '✓' : '✗'}
-                        </span>
+                        {selReadable !== undefined && (
+                          <>
+                            <span style={{ color: selReadable ? 'var(--ok)' : 'var(--err)' }}>
+                              {t('fs.detail.readable')} {selReadable ? '✓' : '✗'}
+                            </span>
+                            {' · '}
+                          </>
+                        )}
+                        {selWritable !== undefined && (
+                          <span style={{ color: selWritable ? 'var(--ok)' : 'var(--err)' }}>
+                            {t('fs.detail.writable')} {selWritable ? '✓' : '✗'}
+                            {!selWritable && (
+                              <span>
+                                {t(sel.isDir ? 'fs.detail.readOnlyDirNote' : 'fs.detail.readOnlyFileNote')}
+                              </span>
+                            )}
+                          </span>
+                        )}
                       </td>
                     </tr>
                   )}
@@ -2426,19 +2484,19 @@ export function FsView(props: Props) {
               </table>
               <div className="row mt16" style={{ flexWrap: 'wrap', gap: 6 }}>
                 {/* 查看 diff */}
-                {sel.code !== '' && sel.code !== '?' && <button className="mini" onClick={() => props.onDiff(relOf(sel))}>{t('fs.detail.viewDiff')}</button>}
+                {sel.code !== '' && sel.code !== '?' && <button className="mini" onClick={() => props.onDiff(selectedRel)}>{t('fs.detail.viewDiff')}</button>}
                 {/* 添加到版本库 */}
-                {sel.code === '?' && <button className="mini" onClick={() => onAction('add', relOf(sel))}>{t('fs.act.addToRepo')}</button>}
+                {sel.code === '?' && <button className="mini" onClick={() => onAction('add', selectedRel)}>{t('fs.act.addToRepo')}</button>}
                 {(sel.code === 'M' || sel.code === 'A' || sel.code === 'D') && (
                   <>
                     {/* 还原 */}
-                    <button className="mini" onClick={() => onAction('revert', relOf(sel))}>{t('fs.revert.revert')}</button>
+                    <button className="mini" onClick={() => onAction('revert', selectedRel)}>{t('fs.revert.revert')}</button>
                     {/* 从版本库移除 */}
-                    <button className="mini" onClick={() => onAction('delete', relOf(sel), true)}>{t('fs.act.removeFromRepo')}</button>
+                    <button className="mini" onClick={() => onAction('delete', selectedRel, true)}>{t('fs.act.removeFromRepo')}</button>
                   </>
                 )}
                 {/* 历史记录 */}
-                <button className="mini" onClick={() => props.onLog(relOf(sel), sel.isDir)}>{t('fs.detail.history')}</button>
+                <button className="mini" onClick={() => props.onLog(selectedRel, sel.isDir)}>{t('fs.detail.history')}</button>
               </div>
             </div>
           </div>

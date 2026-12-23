@@ -643,6 +643,18 @@ body {
 .tree-row .count { color: var(--dim); font-size: 12px; }
 /* 有未保存草稿：内容只在本机编辑器草稿里，磁盘文件还没写入（大小列照磁盘显示，可能 0 B） */
 .draft-mark { color: var(--warn); font-size: 11px; }
+/* 只读/不可读小标记（列表/树/网格行）：紧跟文件名后的紧凑小标签（无边框浅底）；
+   灰色=只读，淡红底红字=不可读。放名字容器内避免挤动图标/名称左边缘 */
+.access-mark {
+  display: inline-block; flex-shrink: 0;
+  padding: 0 3px; border-radius: 2px;
+  font-size: 10px; line-height: 14px; font-weight: 400;
+  color: var(--dim); background: var(--panel2);
+  vertical-align: middle; white-space: nowrap;
+}
+.access-mark.unreadable { color: var(--err); background: rgba(248, 81, 73, .12); }
+.fs-name-wrap { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px; }
+.fs-name-wrap > .name { min-width: 0; }
 .tree-row .actions { display: none; gap: 4px; margin-left: auto; }
 .tree-row:hover .actions { display: flex; }
 .tree-row.selected { background: var(--panel2); outline: 1px solid var(--border); }

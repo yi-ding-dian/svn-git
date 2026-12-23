@@ -155,6 +155,9 @@ export interface VisibleRow {
   tc?: { state: 'missing' | 'present' | 'unknown'; inner?: boolean; innerCount?: number };
   /** 条目自身就是树冲突（区别于 tc.inner 的"目录内部有冲突"）：右键菜单据此给专门的处理入口 */
   treeConflicted?: boolean;
+  /** 实际可读/可写（fs.access）；false 时行上标「只读」/「不可读」 */
+  readable?: boolean;
+  writable?: boolean;
 }
 
 /** 文件名状态染色：按状态码返回文字色（M 橙黄/A 绿/D 红/C 红/? 灰），无状态返回 undefined（默认色）。

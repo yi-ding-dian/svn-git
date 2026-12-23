@@ -7,6 +7,7 @@ import { CodeBadge, DirBadge, TreeConflictBadge, type TreeConflictState } from '
 import { GridIcon, IconLock } from '../../ui/icons.js';
 import { Tooltip } from '../../ui/tooltip.js';
 import { ThumbIcon } from './thumb.js';
+import { AccessMark } from './access-mark.js';
 
 /** 网格卡片（图标+状态角标+名称+大小；目录状态字母最多显示 2 个） */
 export function GridItem(props: {
@@ -110,6 +111,7 @@ export function GridItem(props: {
           {props.renaming ?? e.name}
         </span>
       </Tooltip>
+      <AccessMark readable={e.readable} writable={e.writable} isDir={e.isDir} />
       {!e.isDir ? (
         <span className="dim small nowrap">
           {formatFileSize(e.size)}

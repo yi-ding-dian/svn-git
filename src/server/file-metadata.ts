@@ -60,3 +60,17 @@ export function fileMeta(st: fs.Stats): { perm?: string; owner?: string; mode?: 
   const mode = modeOctal(st) || undefined;
   return { perm, owner, mode };
 }
+
+/** 按服务进程用户实际权限判定可读/可写（fs.access：Linux ACL / Windows 只读属性都覆盖，比只看 mode 位准）。
+ *  用于列表/树/网格条目的「只读/不可读」标记；精确权限详情仍由 /api/file-stat 提供。 */
+export function accessFlags(abs: string): { readable: boolean; writable: boolean } {
+  const can = (mode: number): boolean => {
+    try {
+      fs.accessSync(abs, mode);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return { readable: can(fs.constants.R_OK), writable: can(fs.constants.W_OK) };
+}
