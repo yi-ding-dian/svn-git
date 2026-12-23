@@ -9,7 +9,7 @@ import { vcsOf } from '../../repo-context.js';
 import { MSG_PATH_OUT_OF_BOUNDS } from '../../errors.js';
 import { t } from '../../../shared/i18n/index.js';
 import { splitRawTabPath } from '../../viewer-context.js';
-import { streamZip } from './zip.js';
+import { streamZip } from '../../archive/zip-stream.js';
 
 /** /api/raw 的 Content-Type：按扩展名交给浏览器渲染（未列出的按二进制下载） */
 const RAW_MIME: Record<string, string> = {

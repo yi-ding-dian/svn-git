@@ -13,7 +13,7 @@ import { detectVcsOverlap } from '../../vcs/detect.js';
 import { MSG_PATH_OUT_OF_BOUNDS } from '../errors.js';
 import { t } from '../../shared/i18n/index.js';
 import { detectBuildScript } from '../build-script.js';
-import { streamZip } from './browse/zip.js';
+import { streamZip } from '../archive/zip-stream.js';
 
 /** 某目录（含子树）的变更列表。
  *  目录本身处于**独立检出的工作副本**时，必须用该 WC 自己的 status：父 WC 的 status 不会
