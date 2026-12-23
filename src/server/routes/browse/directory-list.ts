@@ -423,6 +423,30 @@ export async function handle(ctx: Ctx): Promise<boolean> {
             return !i.path.slice(prefix.length).includes('/');
           })
           .map((i) => ({ path: i.path, code: i.code }));
+        // git 不跟踪目录：空目录根本不会出现在 status 里（/api/fs 完整数据有同样兜底，这里也必须补，
+        // 否则根目录 light 加载 + /api/fs-status 补状态后，新建空文件夹 code 为空 → 显示成干净的 ✓）。
+        const gitIgnore = makeGitIgnoreChecker(repo.root);
+        let childDirs: string[] = [];
+        try {
+          childDirs = fs
+            .readdirSync(abs, { withFileTypes: true })
+            .filter((e) => e.isDirectory())
+            .map((e) => e.name);
+        } catch {
+          childDirs = [];
+        }
+        for (const name of childDirs) {
+          if (name === '.git' || name === '.svn') continue;
+          const childRel = rel ? `${rel}/${name}` : name;
+          if (items.some((i) => i.path === childRel)) continue;
+          try {
+            if (fs.readdirSync(path.join(abs, name)).length > 0) continue;
+          } catch {
+            continue;
+          }
+          if (await gitIgnore.isIgnored(rel, name)) continue;
+          items.push({ path: childRel, code: '?' });
+        }
       }
     }
     sendJson(res, 200, {
