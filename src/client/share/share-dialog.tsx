@@ -6,10 +6,15 @@ import { IconShare } from '../ui/icons.js';
 import { t } from '../../shared/i18n/index.js';
 import { DEFAULT_SHARE, type ShareMode, type ShareSettings } from '../../shared/share.js';
 
-const MODES: { key: ShareMode; labelKey: 'share.modeLocal' | 'share.modeLan' | 'share.modeCustom'; descKey: 'share.modeLocalDesc' | 'share.modeLanDesc' | 'share.modeCustomDesc' }[] = [
+const MODES: {
+  key: ShareMode;
+  labelKey: 'share.modeLocal' | 'share.modeLan' | 'share.modeCustom' | 'share.modePassword';
+  descKey: 'share.modeLocalDesc' | 'share.modeLanDesc' | 'share.modeCustomDesc' | 'share.modePasswordDesc';
+}[] = [
   { key: 'local', labelKey: 'share.modeLocal', descKey: 'share.modeLocalDesc' },
   { key: 'lan', labelKey: 'share.modeLan', descKey: 'share.modeLanDesc' },
   { key: 'custom', labelKey: 'share.modeCustom', descKey: 'share.modeCustomDesc' },
+  { key: 'password', labelKey: 'share.modePassword', descKey: 'share.modePasswordDesc' },
 ];
 
 const ACCESS_OPTS = [
@@ -26,6 +31,10 @@ export function ShareDialog(props: { onClose: () => void }) {
   const [readOnly, setReadOnly] = useState(true);
   /** 允许远程执行终端命令（高风险；仅可写模式可开） */
   const [allowRemoteTerminal, setAllowRemoteTerminal] = useState(false);
+  /** 访问密码：已设置状态（来自服务端 hasPassword）；输入新密码可设置/修改，勾选可清除 */
+  const [hasPassword, setHasPassword] = useState(false);
+  const [password, setPassword] = useState('');
+  const [clearPassword, setClearPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [err, setErr] = useState('');
@@ -42,6 +51,9 @@ export function ShareDialog(props: { onClose: () => void }) {
         setMaxViewers(s.config.maxViewers);
         setReadOnly(s.config.readOnly);
         setAllowRemoteTerminal(s.config.allowRemoteTerminal);
+        setHasPassword(Boolean(s.hasPassword));
+        setPassword('');
+        setClearPassword(false);
         setLoading(false);
       })
       .catch((e: Error) => {
@@ -62,8 +74,16 @@ export function ShareDialog(props: { onClose: () => void }) {
       .split('\n')
       .map((s) => s.trim())
       .filter(Boolean);
+    const willHavePassword = clearPassword ? false : Boolean(password) || hasPassword;
+    if (mode === 'password' && !willHavePassword) {
+      setErr(t('share.passwordRequired'));
+      setBusy(false);
+      return;
+    }
+    // password：不传=保持不变；''=清除；非空=设置/修改
+    const passwordChange = clearPassword ? '' : password ? password : undefined;
     try {
-      await post.shareSave({ mode, allow, maxViewers, readOnly, allowRemoteTerminal });
+      await post.shareSave({ mode, allow, maxViewers, readOnly, allowRemoteTerminal, password: passwordChange });
     } catch (e) {
       setErr((e as Error).message);
       setBusy(false);
@@ -149,6 +169,39 @@ export function ShareDialog(props: { onClose: () => void }) {
               />
             </label>
           )}
+
+          {/* 访问密码：设置后远程必须先输入密码（本机免密）；强度只提示不强制 */}
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span className="small" style={{ fontWeight: 600 }}>
+              {t('share.passwordTitle')}{' '}
+              <span className="dim" style={{ fontWeight: 400 }}>
+                {hasPassword ? `· ${t('share.passwordSet')}` : `· ${t('share.passwordUnset')}`}
+              </span>
+            </span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              disabled={clearPassword}
+              placeholder={hasPassword ? t('share.passwordPlaceholderSet') : t('share.passwordPlaceholderNew')}
+              onChange={(e) => setPassword(e.target.value)}
+              style={{ width: '100%' }}
+            />
+            {hasPassword && (
+              <label className="row small" style={{ gap: 6, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={clearPassword}
+                  onChange={(e) => {
+                    setClearPassword(e.target.checked);
+                    if (e.target.checked) setPassword('');
+                  }}
+                />
+                {t('share.passwordClear')}
+              </label>
+            )}
+            <span className="dim small" style={{ lineHeight: 1.6 }}>{t('share.passwordHint')}</span>
+          </label>
 
           <div className="small" style={{ fontWeight: 600 }}>{t('share.accessMode')}</div>
           <div style={{ display: 'flex', gap: 8 }}>

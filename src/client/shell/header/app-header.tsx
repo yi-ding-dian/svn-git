@@ -40,6 +40,7 @@ import { aboutEntry } from './menu/application/about.js';
 import { useToolbarLayout } from './use-toolbar-layout.js';
 import { useShareStatus, useShareSession } from '../../share/share-context.js';
 import { ShareOnlineBadge } from '../../share/online-viewers-panel.js';
+import { remoteBadgeLabel, scopeNote } from '../../share/share-labels.js';
 
 /** 文件夹项目（无版本控制）下保留的顶栏项：刷新/打开项目/终端/代码统计/字体/退出。
  *  key 是布局持久化的标识（见 menu/types.ts），改名会丢用户布局。 */
@@ -480,13 +481,14 @@ export function AppHeader(props: {
       {share && share.local && share.mode !== 'local' && (
         <ShareOnlineBadge share={share} onToast={props.onToast} />
       )}
-      {/* 远程访问标记：显示权限说明与在线访问者 IP（只读展示，无管理操作） */}
+      {/* 远程访问标记：按访问模式显示文案（局域网 / 自定义 IP / 密码访问）；悬浮显示范围、权限与在线 IP */}
       {share && !share.local && (
         <Tooltip
           content={
             <>
-              <div className="tip-text">
-                {share.readOnly ? t('share.readOnlyNote') : t('share.readWriteWarn')}
+              <div className="tip-text">{scopeNote(share.mode)}</div>
+              <div className="tip-text" style={{ marginTop: 4 }}>
+                {share.readOnly ? t('share.permNoteReadOnly') : t('share.permNoteReadWrite')}
               </div>
               <div className="tip-text" style={{ marginTop: 6 }}>
                 <span className="dim">{t('share.onlineIps')}</span>
@@ -502,7 +504,7 @@ export function AppHeader(props: {
           }
         >
           <span className="share-badge">
-            {share.readOnly ? t('share.readOnlyBadge') : t('share.sharedBadge')}
+            {remoteBadgeLabel(share.mode)}
             {share.max > 0 ? ` · ${t('share.online', { n: share.viewers, max: share.max })}` : ''}
           </span>
         </Tooltip>

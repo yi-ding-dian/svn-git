@@ -111,9 +111,11 @@ export function isBlockedIp(ip: string, cfg: ShareConfig): boolean {
   return (cfg.blocked ?? []).some((rule) => ipMatchesRule(ip, rule));
 }
 
-/** 远程来源是否允许访问：先看黑名单；lan 自动放行私网段；custom 按白名单 */
+/** 远程来源是否允许访问：先看黑名单；password 模式任意来源 IP 可进入（加入时校验访问密码）；
+ *  lan 自动放行私网段；custom 按白名单 */
 export function ipAllowed(ip: string, cfg: ShareConfig): boolean {
   if (isBlockedIp(ip, cfg)) return false;
+  if (cfg.mode === 'password') return true;
   if (cfg.mode === 'lan') return isPrivateIp(ip);
   if (cfg.mode === 'custom') return cfg.allow.some((rule) => ipMatchesRule(ip, rule));
   return false;
@@ -161,6 +163,12 @@ setInterval(prune, PRUNE_INTERVAL_MS).unref();
 export function viewerCount(): number {
   prune();
   return viewers.size;
+}
+
+/** 该浏览器会话 cookie 是否已对应一个有效在线会话（用于「有密码时刷新页面免重复输密码」） */
+export function hasViewer(viewerId: string): boolean {
+  prune();
+  return viewers.has(viewerId);
 }
 
 /** 被踢出标签页的页面加载令牌（page）→ 过期时间：踢出后这些旧页面的心跳返回 kicked，

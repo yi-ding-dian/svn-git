@@ -4,13 +4,20 @@
  *  不同设备即使经 NAT / 端口转发（如 WSL portproxy）折叠成同一 IP，也能各自占位。
  *  关闭页面用 sendBeacon 通知服务端立即移除当前标签页（同浏览器其他标签页仍在线时保留会话/名额）；
  *  最后一个标签页离开或全部心跳超时（30 秒）才释放名额。
+ *  访问密码：共享端设置密码后，新会话必须先在密码页输入正确密码；同一浏览器已持有有效会话
+ *  时刷新免密复用；会话丢失后心跳返回 needPassword（不自动重连），回密码页重新验证。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, post } from '../shared/api.js';
 import { shareLeaveUrl } from '../shared/tab-context.js';
 import type { ShareAccess } from '../../shared/share.js';
 
-export type ViewerState = 'checking' | 'ok' | 'full' | 'denied' | 'left' | 'kicked';
+export type ViewerState = 'checking' | 'ok' | 'full' | 'denied' | 'left' | 'kicked' | 'password';
+
+/** 密码输入页的错误状态：密码错误（剩余尝试次数）或失败过多被锁定（剩余秒数） */
+export type PasswordError =
+  | { type: 'wrong'; attemptsLeft?: number }
+  | { type: 'locked'; seconds: number };
 
 /** 满员时的重试间隔：有人退出后自动进入，无需手动刷新 */
 const RETRY_FULL_MS = 10_000;
@@ -19,6 +26,16 @@ const RETRY_DENIED_MS = 5_000;
 /** 心跳间隔（服务端 30 秒超时，留足容错） */
 const HEARTBEAT_MS = 10_000;
 
+function passwordErrorOf(r: {
+  passwordError?: 'wrong';
+  attemptsLeft?: number;
+  lockedSeconds?: number;
+}): PasswordError | null {
+  if (r.lockedSeconds) return { type: 'locked', seconds: r.lockedSeconds };
+  if (r.passwordError === 'wrong') return { type: 'wrong', attemptsLeft: r.attemptsLeft };
+  return null;
+}
+
 export function useViewerSession(): {
   state: ViewerState;
   info: ShareAccess | null;
@@ -26,12 +43,19 @@ export function useViewerSession(): {
   leave: () => void;
   /** 重新拉取访问状态（本机在线管理操作后立即刷新列表） */
   refresh: () => void;
+  /** 提交访问密码（密码保护页） */
+  submitPassword: (password: string) => void;
+  /** 密码页的错误/锁定提示 */
+  pwdError: PasswordError | null;
 } {
   const [state, setState] = useState<ViewerState>('checking');
   const [info, setInfo] = useState<ShareAccess | null>(null);
+  const [pwdError, setPwdError] = useState<PasswordError | null>(null);
   const aliveRef = useRef(true);
   const timerRef = useRef<number | null>(null);
   const hbRef = useRef<number | null>(null);
+  /** effect 内定义的重试/心跳动作（提交密码成功后要启动心跳） */
+  const actionsRef = useRef<{ startHeartbeat?: () => void; scheduleJoin?: (ms: number) => void }>({});
 
   const clearTimers = useCallback(() => {
     if (timerRef.current != null) window.clearTimeout(timerRef.current);
@@ -61,6 +85,42 @@ export function useViewerSession(): {
       });
   }, []);
 
+  /** 密码页提交：带密码重新 join；成功则启动心跳进入主界面 */
+  const submitPassword = useCallback(
+    (password: string) => {
+      post
+        .shareJoin(password)
+        .then((r) => {
+          if (!aliveRef.current) return;
+          setInfo(r);
+          if (r.kicked) {
+            setState('kicked');
+            clearTimers();
+            return;
+          }
+          if (r.needPassword) {
+            setPwdError(passwordErrorOf(r));
+            setState('password');
+            return;
+          }
+          if (r.ok) {
+            setPwdError(null);
+            setState('ok');
+            actionsRef.current.startHeartbeat?.();
+            return;
+          }
+          if (r.full) {
+            setState('full');
+            actionsRef.current.scheduleJoin?.(RETRY_FULL_MS);
+          }
+        })
+        .catch(() => {
+          /* 网络不可达/服务重启中：留在密码页，用户可再试 */
+        });
+    },
+    [clearTimers],
+  );
+
   useEffect(() => {
     aliveRef.current = true;
 
@@ -73,9 +133,17 @@ export function useViewerSession(): {
           .then((r) => {
             if (!aliveRef.current) return;
             if (r.kicked) {
-              // 被管理员踢出：停止心跳与自动重试（冷却结束后刷新页面可重新进入）
+              // 被管理员踢出：停止心跳与自动重试（重新访问原地址可再次加入）
               setInfo(r);
               setState('kicked');
+              clearTimers();
+              return;
+            }
+            if (r.needPassword) {
+              // 共享设了访问密码且会话已丢失：不自动重连，回密码页重新验证
+              setInfo(r);
+              setPwdError(null);
+              setState('password');
               clearTimers();
               return;
             }
@@ -112,7 +180,13 @@ export function useViewerSession(): {
           clearTimers();
           return;
         }
+        if (r.needPassword) {
+          setPwdError(passwordErrorOf(r));
+          setState('password');
+          return;
+        }
         if (r.ok) {
+          setPwdError(null);
           setState('ok');
           startHeartbeat();
         } else {
@@ -127,6 +201,8 @@ export function useViewerSession(): {
       }
     };
 
+    actionsRef.current = { startHeartbeat, scheduleJoin };
+
     // 关闭页面立即释放名额（sendBeacon 在页面卸载时仍能发出）；带 tab/page 只移除当前标签页
     const beaconLeave = () => {
       navigator.sendBeacon(shareLeaveUrl());
@@ -136,10 +212,11 @@ export function useViewerSession(): {
 
     return () => {
       aliveRef.current = false;
+      actionsRef.current = {};
       clearTimers();
       window.removeEventListener('pagehide', beaconLeave);
     };
   }, [clearTimers]);
 
-  return { state, info, leave, refresh };
+  return { state, info, leave, refresh, submitPassword, pwdError };
 }

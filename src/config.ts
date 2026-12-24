@@ -70,16 +70,22 @@ const DEFAULTS: AppConfig = {
 /** 共享配置的容错解析：手改 config.json 写出非法值时回退默认，不让脏数据把服务卡在未知状态 */
 function readShare(data: unknown): ShareConfig {
   const raw = (data ?? {}) as Partial<ShareConfig>;
-  const mode: ShareMode = raw.mode === 'lan' || raw.mode === 'custom' ? raw.mode : 'local';
+  const mode: ShareMode = raw.mode === 'lan' || raw.mode === 'custom' || raw.mode === 'password' ? raw.mode : 'local';
   const allow = Array.isArray(raw.allow) ? raw.allow.filter((v): v is string => typeof v === 'string').slice(0, 64) : [];
   const blocked = Array.isArray(raw.blocked)
     ? raw.blocked.map((v) => (typeof v === 'string' ? v.trim() : '')).filter(Boolean).slice(0, 64)
     : [];
+  // 访问密码哈希：只接受 scrypt$salt$hash 格式，脏数据按未设置处理
+  const passwordHash =
+    typeof raw.passwordHash === 'string' && /^scrypt\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(raw.passwordHash)
+      ? raw.passwordHash
+      : undefined;
   const n = Number(raw.maxViewers);
   return {
     mode,
     allow,
     blocked,
+    ...(passwordHash ? { passwordHash } : {}),
     maxViewers: Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 100) : DEFAULT_SHARE.maxViewers,
     readOnly: raw.readOnly === undefined ? DEFAULT_SHARE.readOnly : Boolean(raw.readOnly),
     // 高风险开关：默认关；只有显式 true 才开

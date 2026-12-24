@@ -13,6 +13,7 @@ import { Tooltip } from '../ui/tooltip.js';
 import { ConfirmModal } from '../ui/prompt.js';
 import { IconKick, IconBlock, IconUnlock } from '../ui/icons.js';
 import { useShareSession } from './share-context.js';
+import { hostBadgeLabel, modeShortLabel, scopeNote } from './share-labels.js';
 import { t } from '../../shared/i18n/index.js';
 import type { ShareAccess } from '../../shared/share.js';
 
@@ -52,6 +53,8 @@ export function ShareOnlineBadge(props: { share: ShareAccess; onToast: (m: strin
   const blocked = props.share.blocked ?? [];
   const onlineText =
     props.share.max > 0 ? t('share.online', { n: props.share.viewers, max: props.share.max }) : t('share.unlimited');
+  /** 远程权限（本机访问时 share.readOnly 恒 false，要看配置值 remoteReadOnly） */
+  const remoteReadOnly = props.share.remoteReadOnly ?? props.share.readOnly;
 
   return (
     <>
@@ -61,7 +64,7 @@ export function ShareOnlineBadge(props: { share: ShareAccess; onToast: (m: strin
         onClick={(e) => (panel ? setPanel(null) : openPanel(e))}
         aria-expanded={panel !== null}
       >
-        {t('share.hostBadge')}
+        {hostBadgeLabel(props.share.mode)}
         {props.share.max > 0 ? ` · ${onlineText}` : ''}
       </button>
       {panel && (
@@ -81,12 +84,15 @@ export function ShareOnlineBadge(props: { share: ShareAccess; onToast: (m: strin
             aria-label={t('share.onlinePanelTitle')}
           >
             <div className="share-panel-head">
-              <span className="share-panel-title">{t('share.onlinePanelTitle')}</span>
+              <span className="share-panel-title">
+                {t('share.onlinePanelTitle')} · {modeShortLabel(props.share.mode)}
+              </span>
               <span className="grow" />
               <span className="dim small">{onlineText}</span>
             </div>
+            <div className="share-panel-note dim small">{scopeNote(props.share.mode)}</div>
             <div className="share-panel-note dim small">
-              {props.share.readOnly ? t('share.readOnlyNote') : t('share.readWriteWarn')}
+              {remoteReadOnly ? t('share.permNoteReadOnly') : t('share.permNoteReadWrite')}
             </div>
             <div className="share-panel-section-title dim small">{t('share.onlineIps')}</div>
             {viewers.length === 0 ? (

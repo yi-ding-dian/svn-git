@@ -10,7 +10,7 @@ import React from 'react';
 import { t } from '../../shared/i18n/index.js';
 import type { ShareAccess } from '../../shared/share.js';
 import { ShareProvider, ShareSessionProvider } from './share-context.js';
-import { useViewerSession, type ViewerState } from './use-viewer-session.js';
+import { useViewerSession, type PasswordError, type ViewerState } from './use-viewer-session.js';
 
 function GateFrame(props: {
   icon: string;
@@ -54,7 +54,67 @@ function KickedGate() {
   );
 }
 
-export function ShareGate(props: { state: ViewerState; info: ShareAccess | null }) {
+/** 访问密码输入页：共享端设了访问密码时，新会话先输入密码才能进入；
+ *  错误/锁定提示来自服务端（本 IP 连续 3 次失败锁 1 分钟、再错递增），锁定时按钮禁用并倒计时 */
+function PasswordGate(props: { onSubmit: (pw: string) => void; err: PasswordError | null }) {
+  const [pw, setPw] = React.useState('');
+  const [lockLeft, setLockLeft] = React.useState(0);
+  React.useEffect(() => {
+    if (props.err?.type !== 'locked') {
+      setLockLeft(0);
+      return;
+    }
+    setLockLeft(props.err.seconds);
+    const timer = window.setInterval(() => setLockLeft((v) => Math.max(0, v - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [props.err]);
+  const locked = lockLeft > 0;
+  return (
+    <GateFrame
+      icon="🔒"
+      title={t('share.pwdTitle')}
+      message={t('share.pwdMsg')}
+      action={
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!pw || locked) return;
+            props.onSubmit(pw);
+          }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center', minWidth: 260 }}
+        >
+          <input
+            type="password"
+            autoFocus
+            autoComplete="current-password"
+            value={pw}
+            disabled={locked}
+            placeholder={t('share.pwdPlaceholder')}
+            onChange={(e) => setPw(e.target.value)}
+            style={{ width: 240 }}
+          />
+          <button className="primary" type="submit" disabled={!pw || locked}>
+            {t('share.pwdSubmit')}
+          </button>
+          {props.err && (
+            <div className="error small" style={{ textAlign: 'center' }}>
+              {props.err.type === 'locked'
+                ? t('share.pwdLocked', { sec: lockLeft || props.err.seconds })
+                : t('share.pwdWrong', { n: props.err.attemptsLeft ?? 0 })}
+            </div>
+          )}
+        </form>
+      }
+    />
+  );
+}
+
+export function ShareGate(props: {
+  state: ViewerState;
+  info: ShareAccess | null;
+  onSubmitPassword?: (pw: string) => void;
+  pwdError?: PasswordError | null;
+}) {
   if (props.state === 'full') {
     const info = props.info;
     const online = info
@@ -90,6 +150,9 @@ export function ShareGate(props: { state: ViewerState; info: ShareAccess | null 
   if (props.state === 'kicked') {
     return <KickedGate />;
   }
+  if (props.state === 'password') {
+    return <PasswordGate onSubmit={props.onSubmitPassword ?? (() => {})} err={props.pwdError ?? null} />;
+  }
   if (props.state === 'denied') {
     return (
       <GateFrame
@@ -106,7 +169,7 @@ export function ShareGate(props: { state: ViewerState; info: ShareAccess | null 
 
 /** 挂载点：先过共享门禁，成功后把访问状态注入整棵树 */
 export function ShareGuard(props: { children: React.ReactNode }) {
-  const { state, info, leave, refresh } = useViewerSession();
+  const { state, info, leave, refresh, submitPassword, pwdError } = useViewerSession();
   if (state === 'ok' && info) {
     return (
       <ShareSessionProvider value={{ leave, refresh }}>
@@ -114,5 +177,5 @@ export function ShareGuard(props: { children: React.ReactNode }) {
       </ShareSessionProvider>
     );
   }
-  return <ShareGate state={state} info={info} />;
+  return <ShareGate state={state} info={info} onSubmitPassword={submitPassword} pwdError={pwdError} />;
 }
