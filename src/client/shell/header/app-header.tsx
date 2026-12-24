@@ -39,6 +39,7 @@ import { languageEntry } from './menu/application/language.js';
 import { aboutEntry } from './menu/application/about.js';
 import { useToolbarLayout } from './use-toolbar-layout.js';
 import { useShareStatus, useShareSession } from '../../share/share-context.js';
+import { ShareOnlineBadge } from '../../share/online-viewers-panel.js';
 
 /** 文件夹项目（无版本控制）下保留的顶栏项：刷新/打开项目/终端/代码统计/字体/退出。
  *  key 是布局持久化的标识（见 menu/types.ts），改名会丢用户布局。 */
@@ -475,15 +476,36 @@ export function AppHeader(props: {
       <span className="spacer" />
       {/* 远程访问：应用所在环境的 CPU / 内存实时状态（本机不显示） */}
       <SystemStats />
-      {/* 远程访问标记：局域网访问一律只读 */}
+      {/* 本机开启局域网共享：点击打开在线访问者管理面板（踢出 / 拉黑 / 解除拉黑） */}
+      {share && share.local && share.mode !== 'local' && (
+        <ShareOnlineBadge share={share} onToast={props.onToast} />
+      )}
+      {/* 远程访问标记：显示权限说明与在线访问者 IP（只读展示，无管理操作） */}
       {share && !share.local && (
-        <span
-          className="share-badge"
-          title={share.readOnly ? t('share.readOnlyNote') : t('share.readWriteWarn')}
+        <Tooltip
+          content={
+            <>
+              <div className="tip-text">
+                {share.readOnly ? t('share.readOnlyNote') : t('share.readWriteWarn')}
+              </div>
+              <div className="tip-text" style={{ marginTop: 6 }}>
+                <span className="dim">{t('share.onlineIps')}</span>
+                {(share.viewerIps?.length ?? 0) > 0 ? (
+                  share.viewerIps!.map((ip) => (
+                    <div key={ip} className="mono">{ip}</div>
+                  ))
+                ) : (
+                  <div className="dim">{t('share.noOnlineIps')}</div>
+                )}
+              </div>
+            </>
+          }
         >
-          {share.readOnly ? t('share.readOnlyBadge') : t('share.sharedBadge')}
-          {share.max > 0 ? ` · ${t('share.online', { n: share.viewers, max: share.max })}` : ''}
-        </span>
+          <span className="share-badge">
+            {share.readOnly ? t('share.readOnlyBadge') : t('share.sharedBadge')}
+            {share.max > 0 ? ` · ${t('share.online', { n: share.viewers, max: share.max })}` : ''}
+          </span>
+        </Tooltip>
       )}
       {/* 可定制工具栏按钮 + 可拖拽分隔符（顺序 = 用户布局 shown；退出应用固定末尾不在此区） */}
       <span

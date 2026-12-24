@@ -822,3 +822,24 @@ export function IconHelp({ size = 15 }: IconProps) {
     </svg>
   );
 }
+
+/** 踢出（在线访问者管理）：人像 + 右侧离开箭头（currentColor） */
+export function IconKick({ size = 14 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ verticalAlign: 'middle', flexShrink: 0 }}>
+      <circle cx="8.5" cy="8" r="3.2" />
+      <path d="M2.5 19c.5-3.2 2.7-5 6-5 .9 0 1.7.15 2.4.45" />
+      <path d="M14.5 13h7m0 0-2.8-2.8M21.5 13l-2.8 2.8" />
+    </svg>
+  );
+}
+
+/** 拉黑（在线访问者管理）：禁止符号（currentColor） */
+export function IconBlock({ size = 14 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" style={{ verticalAlign: 'middle', flexShrink: 0 }}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M6 6l12 12" />
+    </svg>
+  );
+}

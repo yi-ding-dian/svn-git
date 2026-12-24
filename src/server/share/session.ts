@@ -106,8 +106,14 @@ export function isValidIpRule(rule: string): boolean {
   return Boolean(base && isIpv4(base) && Number.isInteger(bits) && bits >= 0 && bits <= 32);
 }
 
-/** 远程来源是否允许访问：lan 自动放行私网段；custom 按白名单 */
+/** IP 是否命中黑名单（share.blocked，支持 IP / CIDR；任意共享模式下生效，本机不受影响） */
+export function isBlockedIp(ip: string, cfg: ShareConfig): boolean {
+  return (cfg.blocked ?? []).some((rule) => ipMatchesRule(ip, rule));
+}
+
+/** 远程来源是否允许访问：先看黑名单；lan 自动放行私网段；custom 按白名单 */
 export function ipAllowed(ip: string, cfg: ShareConfig): boolean {
+  if (isBlockedIp(ip, cfg)) return false;
   if (cfg.mode === 'lan') return isPrivateIp(ip);
   if (cfg.mode === 'custom') return cfg.allow.some((rule) => ipMatchesRule(ip, rule));
   return false;
@@ -144,6 +150,9 @@ function prune(): void {
     if (now - v.lastSeen > VIEWER_TTL_MS) viewers.delete(id);
     else pruneTabs(v, now);
   }
+  for (const [page, until] of kickedPages) {
+    if (now >= until) kickedPages.delete(page);
+  }
 }
 
 // 定时清理：unref 让它不阻止进程退出
@@ -152,6 +161,59 @@ setInterval(prune, PRUNE_INTERVAL_MS).unref();
 export function viewerCount(): number {
   prune();
   return viewers.size;
+}
+
+/** 被踢出标签页的页面加载令牌（page）→ 过期时间：踢出后这些旧页面的心跳返回 kicked，
+ *  前端停止重试并替换页面；刷新/重新访问会生成新的 page 令牌，可立刻重新加入（不设 IP 冷却）。
+ *  TTL 只用于清理记录（旧页面收到 kicked 后不会再请求）。 */
+const KICKED_PAGE_TTL_MS = 2 * 60_000;
+const kickedPages = new Map<string, number>();
+
+/** 踢出某个 IP 的全部在线会话（返回移除的会话数），并记录被踢标签页的 page 令牌 */
+export function kickViewersByIp(ip: string): number {
+  prune();
+  const now = Date.now();
+  let n = 0;
+  for (const [id, v] of viewers) {
+    if (v.ip !== ip) continue;
+    for (const t of v.tabs.values()) {
+      if (t.page) kickedPages.set(t.page, now + KICKED_PAGE_TTL_MS);
+    }
+    viewers.delete(id);
+    n += 1;
+  }
+  return n;
+}
+
+/** 该页面令牌是否属于已被踢出的旧页面（heartbeat 时检查；刷新后的新页面不命中，立刻可重新加入） */
+export function isKickedPage(page: string | null | undefined): boolean {
+  if (!page) return false;
+  const until = kickedPages.get(page);
+  if (until === undefined) return false;
+  if (Date.now() < until) return true;
+  kickedPages.delete(page);
+  return false;
+}
+
+/** 当前在线访问者明细（按 IP 聚合：tabs = 该 IP 所有浏览器会话的活跃标签页数，sessions = 浏览器会话数） */
+export function viewerList(): { ip: string; tabs: number; sessions: number }[] {
+  prune();
+  const byIp = new Map<string, { ip: string; tabs: number; sessions: number }>();
+  for (const v of viewers.values()) {
+    const cur = byIp.get(v.ip);
+    if (cur) {
+      cur.tabs += v.tabs.size;
+      cur.sessions += 1;
+    } else {
+      byIp.set(v.ip, { ip: v.ip, tabs: v.tabs.size, sessions: 1 });
+    }
+  }
+  return [...byIp.values()];
+}
+
+/** 当前在线远程会话的来源 IP 列表（去重，保持加入顺序）：供顶栏共享徽标悬浮展示 */
+export function viewerIps(): string[] {
+  return viewerList().map((v) => v.ip);
 }
 
 /** 加入（或复用同一浏览器的会话）。满员返回 full；joined 表示这次是**新**会话（用于通知本机）。
@@ -244,4 +306,5 @@ export function shareEventsSince(since: number): { events: ShareEvent[]; lastId:
 /** 测试用：清空会话 */
 export function resetViewers(): void {
   viewers.clear();
+  kickedPages.clear();
 }

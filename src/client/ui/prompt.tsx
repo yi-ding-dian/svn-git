@@ -43,13 +43,15 @@ export function ConfirmModal(props: {
   commands?: string[];
   /** 弹窗宽度（默认 440） */
   width?: number;
+  /** 层级：从浮层面板（如共享在线面板，z 300）里点开时传高值，否则会被面板盖住 */
+  zIndex?: number;
   /** 确认回调（带点击事件——个别调用方需要起点坐标做飞行动画；无参函数同样兼容） */
   onConfirm: (e: React.MouseEvent<HTMLButtonElement>) => void;
   onCancel: () => void;
   onSecondary?: () => void;
 }) {
   return (
-    <div className="modal-mask">
+    <div className="modal-mask" style={props.zIndex ? { zIndex: props.zIndex } : undefined}>
       <ResizableModal width={props.width ?? 440} minWidth={420} onEsc={props.onCancel}>
         <h3>{props.title}</h3>
         <div className="body" style={{ whiteSpace: 'pre-wrap' }}>

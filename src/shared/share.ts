@@ -13,6 +13,8 @@ export interface ShareConfig {
   mode: ShareMode;
   /** 允许访问的 IP 或 CIDR 网段（仅 custom 模式使用） */
   allow: string[];
+  /** 禁止访问的 IP 或 CIDR 网段（任意模式下生效，优先级最高；本机不受影响） */
+  blocked?: string[];
   /** 远程同时访问人数上限；0 = 不限。默认 1 */
   maxViewers: number;
   /** 远程是否只读。当前产品只支持只读，保留字段便于以后扩展 */
@@ -26,6 +28,7 @@ export interface ShareConfig {
 export const DEFAULT_SHARE: ShareConfig = {
   mode: 'local',
   allow: [],
+  blocked: [],
   // 本机不占名额；默认只允许 1 个远程访问者（按 IP 计）
   maxViewers: 1,
   readOnly: true,
@@ -52,6 +55,12 @@ export interface ShareAccess {
   allowRemoteTerminal: boolean;
   /** 当前远程在线人数（不含本机） */
   viewers: number;
+  /** 当前在线远程会话的来源 IP（去重；顶栏共享徽标悬浮显示） */
+  viewerIps?: string[];
+  /** 当前在线访问者明细（按 IP 聚合）：标签页数 / 会话数（本机管理面板用） */
+  viewerList?: { ip: string; tabs: number; sessions: number }[];
+  /** 已拉黑 IP / CIDR（仅本机返回；管理面板展示与解除） */
+  blocked?: string[];
   /** 人数上限；0 = 不限 */
   max: number;
   mode: ShareMode;

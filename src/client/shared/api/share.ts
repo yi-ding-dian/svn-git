@@ -17,9 +17,16 @@ export const postShare = {
   shareSave: (config: ShareConfig) => api<{ ok: boolean; config: ShareConfig }>('/api/share', json(config)),
   /** 保存后重启服务（仅本机） */
   shareRestart: () => api<{ ok: boolean }>('/api/share/restart', json({})),
-  /** 加入共享会话：满员时 ok=false / full=true（不是 HTTP 错误） */
+  /** 加入共享会话：满员时 ok=false / full=true（不是 HTTP 错误）；被踢冷却中返回 kicked=true */
   shareJoin: (signal?: AbortSignal) =>
-    api<{ ok: boolean; full?: boolean } & ShareAccess>('/api/share/join', json({}, signal)),
-  /** 心跳：会话过期时服务端会尝试重新加入，返回 ok=false 表示已满 */
-  shareHeartbeat: () => api<{ ok: boolean; full?: boolean } & ShareAccess>('/api/share/heartbeat', json({})),
+    api<{ ok: boolean; full?: boolean; kicked?: boolean } & ShareAccess>('/api/share/join', json({}, signal)),
+  /** 心跳：会话过期时服务端会尝试重新加入，返回 ok=false 表示已满或被踢出 */
+  shareHeartbeat: () =>
+    api<{ ok: boolean; full?: boolean; kicked?: boolean } & ShareAccess>('/api/share/heartbeat', json({})),
+  /** 踢出指定 IP 的全部在线会话（仅本机；1 分钟冷却内禁止重新加入） */
+  shareKick: (ip: string) => api<{ ok: boolean; kicked?: number }>('/api/share/kick', json({ ip })),
+  /** 拉黑指定 IP：立即踢出并禁止再次访问（仅本机） */
+  shareBlock: (ip: string) => api<{ ok: boolean }>('/api/share/block', json({ ip })),
+  /** 解除拉黑（仅本机） */
+  shareUnblock: (ip: string) => api<{ ok: boolean }>('/api/share/unblock', json({ ip })),
 };

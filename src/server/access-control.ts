@@ -13,7 +13,7 @@ import type http from 'node:http';
 import { loadConfig } from '../config.js';
 import type { ShareConfig } from '../shared/share.js';
 import { t } from '../shared/i18n/index.js';
-import { isLocalIp, ipAllowed, normalizeIp, touchViewer, viewerIdFrom } from './share/session.js';
+import { isLocalIp, ipAllowed, isBlockedIp, normalizeIp, touchViewer, viewerIdFrom } from './share/session.js';
 import { tabContextFromRequest } from './viewer-context.js';
 
 /** 握手接口：未加入会话也可访问（否则远程页面无法显示满员/等待页） */
@@ -41,6 +41,9 @@ const LOCAL_ONLY_PATHS = new Set([
   '/api/share',
   '/api/share/restart',
   '/api/share/events',
+  '/api/share/kick',
+  '/api/share/block',
+  '/api/share/unblock',
   // 工作台迁移：导出会把 token 明文回传给前端（前端再用口令加密），导入会写凭据
   '/api/migrate-export',
   '/api/migrate-import',
@@ -83,6 +86,10 @@ export function checkAccess(req: http.IncomingMessage, p: string): AccessResult 
   const cfg = shareConfig();
   if (local) return { ok: true, local, ip, readOnly: false };
 
+  // 黑名单优先于白名单与局域网放行：拉黑后立刻拒绝（管理面板可解除）
+  if (isBlockedIp(ip, cfg)) {
+    return { ok: false, status: 403, error: t('share.blockedIp'), local, ip, readOnly: true };
+  }
   // 远程：先过 IP 白名单
   if (!ipAllowed(ip, cfg)) {
     return { ok: false, status: 403, error: t('share.notAllowed'), local, ip, readOnly: true };

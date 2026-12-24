@@ -34,6 +34,26 @@ function GateFrame(props: {
   );
 }
 
+/** 被踢出后的页面：先尝试关闭当前标签页（浏览器通常只允许关闭脚本自己打开的窗口，多数会被忽略）；
+ *  关不掉时留在无按钮的提示页——不自动重试，重新访问原地址（刷新/重开）才会生成新页面令牌并可立刻加入 */
+function KickedGate() {
+  React.useEffect(() => {
+    try {
+      window.close();
+    } catch {
+      /* 浏览器拒绝关闭：留在当前提示页 */
+    }
+  }, []);
+  return (
+    <GateFrame
+      icon="⛔"
+      title={t('share.kickedTitle')}
+      message={t('share.kickedMsg')}
+      note={t('share.kickedHint')}
+    />
+  );
+}
+
 export function ShareGate(props: { state: ViewerState; info: ShareAccess | null }) {
   if (props.state === 'full') {
     const info = props.info;
@@ -67,6 +87,9 @@ export function ShareGate(props: { state: ViewerState; info: ShareAccess | null 
       />
     );
   }
+  if (props.state === 'kicked') {
+    return <KickedGate />;
+  }
   if (props.state === 'denied') {
     return (
       <GateFrame
@@ -83,10 +106,10 @@ export function ShareGate(props: { state: ViewerState; info: ShareAccess | null 
 
 /** 挂载点：先过共享门禁，成功后把访问状态注入整棵树 */
 export function ShareGuard(props: { children: React.ReactNode }) {
-  const { state, info, leave } = useViewerSession();
+  const { state, info, leave, refresh } = useViewerSession();
   if (state === 'ok' && info) {
     return (
-      <ShareSessionProvider value={{ leave }}>
+      <ShareSessionProvider value={{ leave, refresh }}>
         <ShareProvider value={info}>{props.children}</ShareProvider>
       </ShareSessionProvider>
     );

@@ -16,9 +16,11 @@ export function useShareStatus(): ShareAccess | null {
   return useContext(ShareContext);
 }
 
-/** 共享会话动作：远程主动离开（释放名额、停止心跳、进入「已退出」页） */
+/** 共享会话动作：远程主动离开（释放名额、停止心跳、进入「已退出」页）；refresh 重新拉取访问状态 */
 export interface ShareSession {
   leave: () => void;
+  /** 重新拉取当前共享访问状态（本机在线管理操作后立即可见新列表，不等 10 秒心跳） */
+  refresh: () => void;
 }
 
 const SessionContext = createContext<ShareSession | null>(null);

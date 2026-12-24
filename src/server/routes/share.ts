@@ -13,9 +13,12 @@ import { t } from '../../shared/i18n/index.js';
 import { invalidateAccessCache } from '../access-control.js';
 import {
   ipAllowed,
+  isBlockedIp,
+  isKickedPage,
   isLocalIp,
   isValidIpRule,
   joinViewer,
+  kickViewersByIp,
   leaveViewer,
   newViewerId,
   normalizeIp,
@@ -26,6 +29,8 @@ import {
   touchViewer,
   viewerCount,
   viewerIdFrom,
+  viewerIps,
+  viewerList,
 } from '../share/session.js';
 import { readBody, sendJson, type Ctx } from '../http/response.js';
 import { tabContextFromRequest } from '../viewer-context.js';
@@ -49,11 +54,20 @@ function parseShare(body: Record<string, unknown>): { cfg: ShareConfig; badRule?
     .filter(Boolean)
     .slice(0, 64);
   const badRule = allow.find((r) => !isValidIpRule(r));
+  // 黑名单由在线管理面板单独维护（踢出/拉黑/解除）；保存共享设置时保留现有黑名单，
+  // 避免配置弹窗一次保存把面板里刚拉黑的 IP 冲掉
+  const blocked = Array.isArray(body.blocked)
+    ? (body.blocked as unknown[])
+        .map((v) => String(v).trim())
+        .filter((v) => v && isValidIpRule(v))
+        .slice(0, 64)
+    : (loadConfig().share.blocked ?? []);
   const n = Number(body.maxViewers);
   return {
     cfg: {
       mode,
       allow,
+      blocked,
       maxViewers: Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 100) : DEFAULT_SHARE.maxViewers,
       // 默认为只读；只有显式传 false 才开放远程写操作
       readOnly: body.readOnly !== false,
@@ -92,6 +106,12 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     // 远程终端开关（本机不受限，前端 remote=false 时不看它）
     allowRemoteTerminal: cfg.allowRemoteTerminal,
     viewers: viewerCount(),
+    /** 在线访问者来源 IP（顶栏共享徽标悬浮显示；请求中途加入/离开时响应里会重新取最新值） */
+    viewerIps: viewerIps(),
+    /** 在线访问者明细（按 IP 聚合标签页数/会话数；本机管理面板用） */
+    viewerList: viewerList(),
+    /** 已拉黑 IP（仅本机返回：管理面板展示与解除） */
+    ...(local ? { blocked: cfg.blocked ?? [] } : {}),
     max: cfg.maxViewers,
     mode: cfg.mode,
   };
@@ -140,6 +160,40 @@ export async function handle(ctx: Ctx): Promise<boolean> {
   }
 
   // ---------- 访问会话 ----------
+  // 在线管理：踢出 / 拉黑 / 解除拉黑（仅本机）
+  if ((p === '/api/share/kick' || p === '/api/share/block' || p === '/api/share/unblock') && req.method === 'POST') {
+    if (!local) {
+      sendJson(res, 403, { error: t('share.localOnly') });
+      return true;
+    }
+    const body = await readBody(req);
+    const target = normalizeIp(String(body.ip ?? ''));
+    const isKick = p === '/api/share/kick';
+    if (!isValidIpRule(target) || (isKick && target.includes('/'))) {
+      sendJson(res, 400, { error: t('share.invalidIp', { value: target }) });
+      return true;
+    }
+    if (isKick) {
+      const n = kickViewersByIp(target);
+      sendJson(res, 200, { ok: true, kicked: n });
+      return true;
+    }
+    const next = loadConfig();
+    const prev = next.share.blocked ?? [];
+    if (p === '/api/share/block') {
+      next.share = { ...next.share, blocked: [...new Set([...prev, target])].slice(0, 64) };
+      saveConfig(next);
+      invalidateAccessCache();
+      kickViewersByIp(target); // 拉黑同时立即踢出在线会话
+    } else {
+      next.share = { ...next.share, blocked: prev.filter((v) => v !== target) };
+      saveConfig(next);
+      invalidateAccessCache();
+    }
+    sendJson(res, 200, { ok: true });
+    return true;
+  }
+
   if (p === '/api/share/access' && req.method === 'GET') {
     sendJson(res, 200, access);
     return true;
@@ -161,8 +215,27 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       sendJson(res, 200, { ok: true, ...access });
       return true;
     }
+    if (isBlockedIp(ip, cfg)) {
+      sendJson(res, 403, { error: t('share.blockedIp') });
+      return true;
+    }
     if (!ipAllowed(ip, cfg)) {
       sendJson(res, 403, { error: t('share.notAllowed') });
+      return true;
+    }
+    const { tab, page } = tabContextFromRequest(req);
+    // 已被踢出的旧页面（page 令牌命中）：返回 kicked 让前端停止重试并替换页面；
+    // 刷新/重新访问会换新 page 令牌，不命中这里 → 立刻可重新加入
+    if (isKickedPage(page)) {
+      sendJson(res, 200, {
+        ok: false,
+        full: false,
+        kicked: true,
+        ...access,
+        viewers: viewerCount(),
+        viewerIps: viewerIps(),
+        viewerList: viewerList(),
+      });
       return true;
     }
     // 会话标识放在 Cookie 里：同一浏览器刷新/多标签复用，经 NAT/端口转发也能区分设备
@@ -171,11 +244,10 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       viewerId = newViewerId();
       setViewerCookie(res, viewerId);
     }
-    const { tab, page } = tabContextFromRequest(req);
     const r = joinViewer(viewerId, ip, cfg, tab, page);
     // 新会话才通知本机（同浏览器刷新/重连不重复弹）
     if (r.joined) notifyJoin(ip, cfg);
-    sendJson(res, 200, { ok: r.ok, full: r.full, ...access, viewers: viewerCount() });
+    sendJson(res, 200, { ok: r.ok, full: r.full, ...access, viewers: viewerCount(), viewerIps: viewerIps(), viewerList: viewerList() });
     return true;
   }
 
@@ -184,16 +256,33 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       sendJson(res, 200, { ok: true, ...access });
       return true;
     }
+    if (isBlockedIp(ip, cfg)) {
+      sendJson(res, 403, { error: t('share.blockedIp') });
+      return true;
+    }
+    const { tab, page } = tabContextFromRequest(req);
+    // 被踢出的旧页面心跳：返回 kicked，前端停止心跳/重试并关闭或替换页面
+    if (isKickedPage(page)) {
+      sendJson(res, 200, {
+        ok: false,
+        full: false,
+        kicked: true,
+        ...access,
+        viewers: viewerCount(),
+        viewerIps: viewerIps(),
+        viewerList: viewerList(),
+      });
+      return true;
+    }
     // 会话已因超时被剔除：尝试重新加入（可能已满）；缺失 Cookie（清过缓存）时补发
     let viewerId = viewerIdFrom(req);
     if (!viewerId) {
       viewerId = newViewerId();
       setViewerCookie(res, viewerId);
     }
-    const { tab, page } = tabContextFromRequest(req);
     const alive = touchViewer(viewerId, tab, page);
     const r = alive ? { ok: true, full: false } : joinViewer(viewerId, ip, cfg, tab, page);
-    sendJson(res, 200, { ok: r.ok, full: r.full, ...access, viewers: viewerCount() });
+    sendJson(res, 200, { ok: r.ok, full: r.full, ...access, viewers: viewerCount(), viewerIps: viewerIps(), viewerList: viewerList() });
     return true;
   }
 

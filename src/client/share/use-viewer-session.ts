@@ -6,11 +6,11 @@
  *  最后一个标签页离开或全部心跳超时（30 秒）才释放名额。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { post } from '../shared/api.js';
+import { get, post } from '../shared/api.js';
 import { shareLeaveUrl } from '../shared/tab-context.js';
 import type { ShareAccess } from '../../shared/share.js';
 
-export type ViewerState = 'checking' | 'ok' | 'full' | 'denied' | 'left';
+export type ViewerState = 'checking' | 'ok' | 'full' | 'denied' | 'left' | 'kicked';
 
 /** 满员时的重试间隔：有人退出后自动进入，无需手动刷新 */
 const RETRY_FULL_MS = 10_000;
@@ -24,6 +24,8 @@ export function useViewerSession(): {
   info: ShareAccess | null;
   /** 主动离开：释放名额、停止心跳，由 ShareGuard 切到「已退出」页 */
   leave: () => void;
+  /** 重新拉取访问状态（本机在线管理操作后立即刷新列表） */
+  refresh: () => void;
 } {
   const [state, setState] = useState<ViewerState>('checking');
   const [info, setInfo] = useState<ShareAccess | null>(null);
@@ -47,6 +49,18 @@ export function useViewerSession(): {
     navigator.sendBeacon(shareLeaveUrl());
   }, [clearTimers]);
 
+  /** 重新拉取当前访问状态（本机操作踢出/拉黑后立刻更新在线列表，不等心跳） */
+  const refresh = useCallback(() => {
+    get
+      .shareAccess()
+      .then((r) => {
+        if (aliveRef.current) setInfo(r);
+      })
+      .catch(() => {
+        /* 失败静默：下一轮心跳会刷新 */
+      });
+  }, []);
+
   useEffect(() => {
     aliveRef.current = true;
 
@@ -58,6 +72,13 @@ export function useViewerSession(): {
           .shareHeartbeat()
           .then((r) => {
             if (!aliveRef.current) return;
+            if (r.kicked) {
+              // 被管理员踢出：停止心跳与自动重试（冷却结束后刷新页面可重新进入）
+              setInfo(r);
+              setState('kicked');
+              clearTimers();
+              return;
+            }
             if (r.ok) setInfo(r);
             else {
               setInfo(r);
@@ -86,6 +107,11 @@ export function useViewerSession(): {
         const r = await post.shareJoin();
         if (!aliveRef.current) return;
         setInfo(r);
+        if (r.kicked) {
+          setState('kicked');
+          clearTimers();
+          return;
+        }
         if (r.ok) {
           setState('ok');
           startHeartbeat();
@@ -95,7 +121,7 @@ export function useViewerSession(): {
         }
       } catch {
         if (!aliveRef.current) return;
-        // IP 不在白名单 / 服务刚重启 / 网络不可达：统一显示无法访问，并继续重试
+        // IP 不在白名单 / 已被拉黑 / 服务刚重启 / 网络不可达：统一显示无法访问，并继续重试
         setState('denied');
         scheduleJoin(RETRY_DENIED_MS);
       }
@@ -115,5 +141,5 @@ export function useViewerSession(): {
     };
   }, [clearTimers]);
 
-  return { state, info, leave };
+  return { state, info, leave, refresh };
 }

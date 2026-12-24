@@ -72,10 +72,14 @@ function readShare(data: unknown): ShareConfig {
   const raw = (data ?? {}) as Partial<ShareConfig>;
   const mode: ShareMode = raw.mode === 'lan' || raw.mode === 'custom' ? raw.mode : 'local';
   const allow = Array.isArray(raw.allow) ? raw.allow.filter((v): v is string => typeof v === 'string').slice(0, 64) : [];
+  const blocked = Array.isArray(raw.blocked)
+    ? raw.blocked.map((v) => (typeof v === 'string' ? v.trim() : '')).filter(Boolean).slice(0, 64)
+    : [];
   const n = Number(raw.maxViewers);
   return {
     mode,
     allow,
+    blocked,
     maxViewers: Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 100) : DEFAULT_SHARE.maxViewers,
     readOnly: raw.readOnly === undefined ? DEFAULT_SHARE.readOnly : Boolean(raw.readOnly),
     // 高风险开关：默认关；只有显式 true 才开
