@@ -328,4 +328,8 @@ export const srv = {
   'srv.chmodTimeout': '提权超时，请重试',
   'srv.chmodFailed': '修改权限失败：{msg}',
   'srv.chmodFailedNoMsg': '修改权限失败',
+
+  // ---- 远程部署（/api/deploy/*）----
+  'srv.deployUnavailable': '远程部署仅开发机可用（未找到 deploy/wsl-preconfig.mjs）',
+  'srv.deployRunning': '已有部署任务在执行，请等待完成',
 } as const;

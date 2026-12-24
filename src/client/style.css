@@ -2234,6 +2234,19 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 .open-grid-item.dir .open-grid-name { color: var(--accent); font-weight: 600; }
 .open-grid-item:not(.dir) .open-grid-name { color: var(--dim); }
 
+/* ---------- 远程部署（发布弹窗「远程部署」tab） ---------- */
+.deploy-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; min-width: 0; }
+.deploy-field > span { color: var(--dim); }
+.deploy-field select {
+  width: 100%; background: var(--panel2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px; padding: 7px 8px; font-size: 13px;
+}
+.deploy-banner { border-radius: 8px; padding: 7px 10px; font-size: 12.5px; line-height: 1.6; }
+.deploy-banner.ok { background: rgba(26,127,55,.12); color: var(--ok); border: 1px solid rgba(26,127,55,.35); }
+.deploy-banner.info { background: rgba(9,105,218,.1); color: var(--accent); border: 1px solid rgba(9,105,218,.3); }
+/* 滚动区子项不收缩：内容超出时整体滚动，结果行/日志框不被压扁 */
+.deploy-scroll > * { flex-shrink: 0; }
+
 /* ---------- 打开仓库页 ---------- */
 .open-wrap { max-width: 760px; margin: 0 auto; padding: 30px 10px; }
 .open-wrap h1 { font-size: 20px; margin-bottom: 6px; }

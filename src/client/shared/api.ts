@@ -48,6 +48,16 @@ export type {
   LocalBuildDetect,
   LocalBuildArtifact,
   LocalBuildEvent,
+  DeployPackage,
+  DeployStatus,
+  DeploySsh,
+  DeployMode,
+  DeployPayload,
+  DeployTestResult,
+  DeployBrowseResult,
+  DeployPreviewAccess,
+  DeployPreview,
+  DeployEvent,
   GitHubTag,
 } from './api/release.js';
 

@@ -171,6 +171,119 @@ export type LocalBuildEvent =
     }
   | { type: 'error'; message: string };
 
+/** 远程部署（开发机专属，/api/deploy/*）：本地部署包候选 */
+export interface DeployPackage {
+  name: string;
+  path: string;
+  size: number;
+  mtimeMs: number;
+  mtime: string;
+}
+
+export interface DeployStatus {
+  available: boolean;
+  packages: DeployPackage[];
+  /** 本机自动探测到的默认 SSH 私钥路径（私钥认证预填用） */
+  defaultKey?: string;
+  /** 上次测试/部署连接过的服务器（只存地址/端口/用户名，不存密码） */
+  saved?: { host: string; port: number; user: string } | null;
+}
+
+/** 远程部署：SSH 连接参数（密码/口令只在本次请求内使用，不落盘） */
+export interface DeploySsh {
+  host: string;
+  port: number;
+  user: string;
+  auth: 'key' | 'password';
+  keyPath?: string;
+  keyPassphrase?: string;
+  password?: string;
+}
+
+export type DeployMode = 'package' | 'upgrade' | 'apply';
+
+/** 远程部署提交参数（预览与执行共用） */
+export interface DeployPayload {
+  pkg: string;
+  mode: 'lan' | 'custom' | 'password';
+  password?: string;
+  readOnly?: boolean;
+  maxViewers?: number;
+  allowText?: string;
+  allowRemoteTerminal?: boolean;
+  deployMode: DeployMode;
+  ssh: DeploySsh;
+  remoteDir?: string;
+}
+
+/** 远程目录浏览结果（/api/deploy/browse） */
+export interface DeployBrowseResult {
+  ok: boolean;
+  error?: string;
+  path: string;
+  parent: string | null;
+  home: string;
+  hasRunWsl: boolean;
+  dirs: string[];
+}
+
+/** 测试 SSH 连接结果（/api/deploy/test） */
+export interface DeployTestResult {
+  ok: boolean;
+  error?: string;
+  host?: string;
+  port?: number;
+  user?: string;
+  target?: string;
+  home?: string;
+  /** 实际用到的私钥路径（私钥认证留空自动探测时回填） */
+  keyPath?: string;
+}
+
+export interface DeployPreviewAccess {
+  mode: 'lan' | 'custom' | 'password';
+  readOnly: boolean;
+  maxViewers: number;
+  allow: string[];
+  allowRemoteTerminal: boolean;
+  passwordSet: boolean;
+}
+
+/** 部署预览（/api/deploy/preview）：升级模式 access 为 null（保留现有配置） */
+export interface DeployPreview {
+  target: string;
+  host: string;
+  port: number;
+  user: string;
+  home: string;
+  remoteDir: string;
+  remoteDirExists: boolean;
+  hasRunWsl: boolean;
+  existingDirs: string[];
+  deployMode: DeployMode;
+  packageName: string;
+  packageRoot: string;
+  targetDir: string;
+  targetExists: boolean;
+  runningService: { version: string; commit: string; dirty: boolean; root: string } | null;
+  access: DeployPreviewAccess | null;
+  warnings: string[];
+}
+
+/** 部署执行 NDJSON 事件（/api/deploy/run） */
+export type DeployEvent =
+  | { type: 'log'; line: string }
+  | {
+      type: 'done';
+      ok: boolean;
+      summary: {
+        info?: { version?: string; commit?: string; dirty?: boolean; root?: string };
+        share?: { mode?: string; remoteReadOnly?: boolean; hasPassword?: boolean };
+      } | null;
+      warning: string | null;
+    }
+  | { type: 'error'; message: string };
+
 /** 没有 Release 的版本标签 */
 export interface GitHubTag {
   name: string;
@@ -215,6 +328,8 @@ export const getRelease = {
     api<LocalBuildDetect>(`/api/local-build/detect${script ? `?script=${encodeURIComponent(script)}` : ''}`),
   /** GitHub 下载加速开关 + 自定义加速前缀（发布历史用） */
   gitDownloadProxy: () => api<{ enabled: boolean; prefix: string }>('/api/git-download-proxy'),
+  /** 远程部署是否可用（仅开发机存在 deploy/wsl-preconfig.mjs）+ 本地 wsl 部署包候选 */
+  deployStatus: () => api<DeployStatus>('/api/deploy/status'),
 };
 
 export const postRelease = {
@@ -277,4 +392,56 @@ export const postRelease = {
   /** 开启/关闭 GitHub 下载加速（prefix 空 = 默认 gh-proxy.com） */
   gitDownloadProxySave: (enabled: boolean, prefix: string) =>
     api<{ ok: boolean; enabled: boolean; prefix: string }>('/api/git-download-proxy', json({ enabled, prefix })),
+  /** 远程部署：测试 SSH 连接（返回远程 HOME） */
+  deployTest: (ssh: DeploySsh) => api<DeployTestResult>('/api/deploy/test', json({ ssh })),
+  /** 远程部署：浏览远程目录（SSH） */
+  deployBrowse: (ssh: DeploySsh, dir: string) =>
+    api<DeployBrowseResult>('/api/deploy/browse', json({ ssh, dir })),
+  /** 远程部署：只读预览（不改远程） */
+  deployPreview: (payload: DeployPayload) =>
+    api<{ ok: boolean; error?: string; preview?: DeployPreview }>('/api/deploy/preview', json(payload)),
+  /** 远程部署：执行，逐行回调 NDJSON 事件（日志 → done / error）；HTTP 非 2xx 抛 Error */
+  deployRun: async (payload: DeployPayload, onEvent: (ev: DeployEvent) => void, signal?: AbortSignal): Promise<void> => {
+    const res = await fetch('/api/deploy/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+    if (!res.ok || !res.body) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const j = (await res.json()) as { error?: string };
+        if (j.error) msg = j.error;
+      } catch {
+        /* 非 JSON：保留状态码 */
+      }
+      throw new Error(msg);
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop() ?? '';
+      for (const l of lines) {
+        if (!l.trim()) continue;
+        try {
+          onEvent(JSON.parse(l) as DeployEvent);
+        } catch {
+          /* 半行/坏行：忽略 */
+        }
+      }
+    }
+    if (buf.trim()) {
+      try {
+        onEvent(JSON.parse(buf) as DeployEvent);
+      } catch {
+        /* 尾部残行：忽略 */
+      }
+    }
+  },
 };

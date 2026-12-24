@@ -312,4 +312,8 @@ export const srv = {
   'srv.chmodTimeout': 'Elevation timed out, please try again',
   'srv.chmodFailed': 'Failed to change permissions: {msg}',
   'srv.chmodFailedNoMsg': 'Failed to change permissions',
+
+  // ---- Remote deploy (/api/deploy/*) ----
+  'srv.deployUnavailable': 'Remote deploy is only available on the dev machine (deploy/wsl-preconfig.mjs not found)',
+  'srv.deployRunning': 'A deployment is already running; wait for it to finish',
 } as const;

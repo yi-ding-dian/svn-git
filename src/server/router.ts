@@ -24,6 +24,7 @@ import { handle as handleSshKey } from './routes/ssh-key.js';
 import { handle as handleAppUpdate } from './routes/app-update.js';
 import { handle as handleRelease } from './routes/release.js';
 import { handle as handlePackaging } from './routes/packaging.js';
+import { handle as handleDeploy } from './routes/deploy.js';
 import { handle as handleModuleIndex } from './routes/module-index.js';
 import { handle as handleUpload } from './routes/upload.js';
 import { handle as handleWc } from './routes/wc.js';
@@ -60,6 +61,7 @@ const HANDLERS: ReadonlyArray<(ctx: Ctx) => Promise<boolean>> = [
   handleAppUpdate,
   handleRelease,
   handlePackaging,
+  handleDeploy,
   handleModuleIndex,
   handleUpload,
   handleWc,
