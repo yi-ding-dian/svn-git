@@ -12,7 +12,7 @@ import { recoverInflight } from '../inflight.js';
 import { detectRepoOrDir } from '../vcs/detect.js';
 import { platform } from '../platform/index.js';
 import { dedupeHistory, loadHistory } from '../server/recent/history-store.js';
-import { loadConfig } from '../config.js';
+import { loadConfig, applyPreconfigShare } from '../config.js';
 import { t, setLang } from '../shared/i18n/index.js';
 import { TITLE_BAR_HEIGHT } from '../shared/titlebar.js';
 
@@ -31,6 +31,10 @@ const START_DIR = process.env.SVNGIT_DIR ?? process.cwd();
 // SVNGIT_REPO_DIR 只应由本进程在 boot() 里「启动目录不是仓库→选常用项目」时设置；
 // 从外部 shell 继承的旧值优先级高于 SVNGIT_DIR/当前目录，会让每次重启都打开上次遗留的项目。
 delete process.env.SVNGIT_REPO_DIR;
+
+// 预配置包（deploy/wsl-preconfig.mjs 生成）：首次启动把包内 preconfig.json 的 share 配置
+// 写入用户配置（仅 ~/.config/svngit/config.json 不存在时）；必须早于监听地址读取 share.mode
+if (applyPreconfigShare()) console.log('[svngit] 已应用包内预配置 preconfig.json');
 
 /**
  * 打开界面：

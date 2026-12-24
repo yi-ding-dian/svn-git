@@ -62,13 +62,51 @@ npm run dist:win            # NSIS 安装包（装到 Program Files + 开始菜�
 ```bash
 tar -xzf svn-git-<版本>-wsl.tar.gz
 cd svn-git-<版本>-wsl
-./run-wsl.sh          # 后台常驻（本终端可关闭）
+./run-wsl.sh          # 后台常驻（本终端可关闭；WSL 下自动打开 Windows 浏览器）
 ./run-wsl.sh fg       # 前台运行，日志直接打在终端
+./run-wsl.sh --no-browser   # 后台常驻但不打开浏览器（或设 SVNGIT_NO_BROWSER=1）
 ```
 
 Windows 浏览器打开 `http://localhost:23456`。WSL2 默认把 Windows 的 localhost 转发到 WSL；
 工作副本放 WSL 文件系统（如 `~/projects`），不要放 `/mnt/c`。页面里的文件浏览/上传操作的是
 WSL 文件系统，不是 Windows 盘。内置 Node 的版本可用 `WSL_NODE_VERSION=<版本>` 覆盖打包时下载的版本。
+
+### 无界面服务器：预配置访问模式 / 访问密码（`deploy/wsl-preconfig.mjs`）
+
+服务器没有图形界面时，可以选择：
+
+1. **SSH 隧道用界面配置**（零额外工具）：本机执行 `ssh -N -L 23456:127.0.0.1:23456 用户@服务器`，
+   浏览器打开 `http://127.0.0.1:23456`（服务端视为本机）→ 顶栏「⋯ → 迁移与共享 → 共享配置」设置访问模式/密码并保存。
+2. **预配置打包（推荐，解压即用）**：在本机用 `deploy/wsl-preconfig.mjs` 选择部署包、访问模式、密码等，
+   生成带 `preconfig.json` 的预配置包，上传服务器解压后直接 `./run-wsl.sh`：
+
+```bash
+# 本地网页表单（推荐，随机端口 127.0.0.1）
+node deploy/wsl-preconfig.mjs --ui
+
+# 或命令行（密码从 stdin 传入，避免进入命令行历史）
+printf '你的访问密码\n' | node deploy/wsl-preconfig.mjs \
+  --pkg deploy/release/svn-git-3.4.0-wsl.tar.gz \
+  --mode password --password-stdin --max 2 --read-only
+```
+
+- 输出 `<原名>-preconfig.tar.gz`：包根多 `preconfig.json`（只含共享配置，密码只存 scrypt 哈希、不含明文）。
+  目标机首次启动且 `~/.config/svngit/config.json` 不存在时自动写入并生效（`password/custom/lan` 模式会监听 `0.0.0.0`）；
+  **已有配置不覆盖**（避免冲掉已有凭据/设置）。
+- 同时输出 `apply-share-config.sh`：给已在运行的服务器用，写入 `config.json` 的 `share` 段（保留其它字段、权限 600），
+  放到部署包目录执行 `bash apply-share-config.sh --restart` 会自动关闭旧服务并 `./run-wsl.sh` 重启。
+- 访问模式：`lan` 局域网 / `custom` 自定义 IP（需 `--allow` 白名单）/ `password` 密码访问（任意 IP + 访问密码，本机免密）；
+  密码在 `lan/custom` 模式也可叠加。共享为 HTTP 明文，公网使用建议配合 VPN/HTTPS，远程权限默认只读。
+- **SSH 直接部署**（`--ui` 第 3 块或 CLI，需本机有 `ssh`/`scp`）：
+  - 填服务器地址/端口/用户名，认证支持**私钥**（默认推荐，可填口令）或**密码**（仅本次内存使用、askpass 临时文件用后删，不回显不落日志）；
+  - 「选择路径」会 SSH 连上后弹出**远程目录选择弹窗**（仿主程序「打开项目」目录浏览器：输入路径回车/上级/文件夹网格/「选择此目录」，横幅提示目录是否带 `run-wsl.sh`）；
+  - 「部署到服务器」先调用只读探测给出**部署预览**（目标路径、现有版本目录是否会被备份、当前运行服务、将执行的步骤、访问设置、警告），确认后才真正部署：
+    - `package`：上传预配置包 → 远程备份同名旧目录 → 解压 → 停旧服务 → `./run-wsl.sh` → 验证 `/api/info` 与 `/api/share`（已有 `config.json` 不覆盖，仅首次启动的新机器应用 preconfig）；
+    - `upgrade`：仅更新包并重启——上传原始包（不注入 `preconfig.json`、不改 `config.json`）→ 远程备份同名旧目录 → 解压 → 停旧服务 → `./run-wsl.sh` → 验证；已有部署升级推荐用这个；
+    - `apply`：上传 `apply-share-config.sh` → 远程 `--restart` → 验证（不换包）。
+    - 三种方式远程重启都带 `SVNGIT_NO_BROWSER=1 ./run-wsl.sh --no-browser`（并 `unset WSL_DISTRO_NAME` 兼容旧包），**不会在服务器上弹出浏览器**。
+  - CLI：`--ssh-host <host> [--ssh-port 22] --ssh-user <user> (--ssh-key <path> | --ssh-password-stdin) [--remote-dir ~/svn-git-wsl] [--deploy-mode package|upgrade|apply]`；`--ssh-test` 仅测试连接并打印远程 HOME。
+  - 注意：部署会重启远程 svn-git 服务（在线访问者断开）；`--ssh-password-stdin` 与 `--password-stdin` 互斥（同时需要时用私钥或 `--ui`）；目标机需 `tar`、`curl`、`node`（或内置 Node 包）及 `git`/`svn`。
 
 ## 产物怎么用（自己拿到产物、或发给别人时看这节）
 
@@ -120,3 +158,10 @@ svn-git-1.7.2-portable.exe --browser -d    # Windows：同上（portable 包装�
 - **但仍需要 `svn.exe` / `git.exe`** —— 工具本身只做图形界面，实际版本控制操作调的是系统命令行。SVN 命令行两条路：装纯命令行的 [SlikSVN](https://sliksvn.com/)（推荐，`winget install --id=Slik.Subversion -e`——工具本身就是图形界面，不需要再来个 GUI），或装 [TortoiseSVN](https://tortoisesvn.net/) 时**必须勾选 `command line client tools`**（默认不勾选）；Git 装 [Git for Windows](https://git-scm.com/)。工具内「环境检测 → 下载安装」可一键装上 SlikSVN。
 
 **发版机**（跑 `release.bat` / `release.sh` 那台）额外需要：能 push 到 `origin`（Git 凭据已配好）。CI 是 tag 触发的，构建与上传都在 GitHub 侧完成，见 `../.github/workflows/release.yml`。
+
+### 应用内「远程部署」（发布弹窗第 4 个 tab，仅开发机可见）
+开发机运行应用（应用根有 `deploy/wsl-preconfig.mjs`）时，「发布」弹窗多一个「远程部署」tab：
+选本地 `deploy/release` 的 wsl 包（或手填路径）→ 填服务器/认证/远程目录（带「选择路径」弹窗浏览远程目录）→
+选部署方式（仅更新包并重启 / 上传预配置包并启动 / 仅写入共享配置并重启）→ 部署预览确认 → 实时日志。
+后端 `/api/deploy/*` 动态 import 同一个 `deploy/wsl-preconfig.mjs`（与 `--ui`/CLI 共用逻辑，不另维护一套），
+本机专属（远程共享访问被 403 拒绝）；普通用户的发布版不含 `deploy/` 目录，自动不显示该 tab。

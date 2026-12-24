@@ -248,6 +248,30 @@ export function saveConfig(cfg: AppConfig): void {
   }
 }
 
+/** 预配置包首次启动应用（deploy/wsl-preconfig.mjs 把 share 配置写在包根 preconfig.json）：
+ *  仅当用户配置 ~/.config/svngit/config.json 尚不存在时，把 preconfig 的 share 段写入（0600）；
+ *  已有配置不覆盖，避免冲掉已有凭据/手动设置（已有部署请用 apply-share-config.sh）。
+ *  返回是否应用成功（供启动日志）。 */
+export function applyPreconfigShare(): boolean {
+  try {
+    if (fs.existsSync(CONFIG_PATH)) return false;
+    // 编译产物 dist/config.js 的上一级是包根（包内有 dist/、run-wsl.sh、preconfig.json）
+    const root = path.resolve(import.meta.dirname ?? '.', '..');
+    const prePath = path.join(root, 'preconfig.json');
+    if (!fs.existsSync(prePath)) return false;
+    const raw = JSON.parse(fs.readFileSync(prePath, 'utf8')) as { share?: unknown };
+    if (!raw || typeof raw !== 'object' || !raw.share || typeof raw.share !== 'object') return false;
+    const share = readShare(raw.share);
+    if (share.mode === 'password' && !share.passwordHash) return false;
+    const base = loadConfig(); // 文件不存在 → 默认配置
+    base.share = share;
+    saveConfig(base);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function configPath(): string {
   return CONFIG_PATH;
 }

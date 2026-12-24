@@ -106,8 +106,9 @@ fi`;
   const script = `#!/usr/bin/env bash
 # svn-git WSL 启动脚本：启动 HTTP 服务，用 Windows 浏览器访问。
 # 用法：
-#   ./run-wsl.sh       后台常驻（本终端可关闭）
+#   ./run-wsl.sh       后台常驻（本终端可关闭；WSL 下自动打开 Windows 浏览器）
 #   ./run-wsl.sh fg    前台运行（Ctrl+C 停止，日志直接打在终端）
+#   ./run-wsl.sh --no-browser   后台常驻但不打开浏览器（或设环境变量 SVNGIT_NO_BROWSER=1）
 # 停止：页面右上角「退出」，或 curl -X POST http://127.0.0.1:23456/api/shutdown
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -117,6 +118,11 @@ ${versionCheck}
 
 command -v git >/dev/null 2>&1 || { echo "缺少 git：sudo apt install -y git" >&2; exit 1; }
 command -v svn >/dev/null 2>&1 || { echo "缺少 subversion：sudo apt install -y subversion" >&2; exit 1; }
+
+NO_BROWSER="\${SVNGIT_NO_BROWSER:-}"
+for _arg in "$@"; do
+  if [ "$_arg" = "--no-browser" ]; then NO_BROWSER=1; fi
+done
 
 URL="http://localhost:23456"
 if [ "\${1:-}" = "fg" ]; then
@@ -130,8 +136,8 @@ fi
 
 "$NODE_BIN" dist/main/index.js -d
 
-# WSL 下自动打开 Windows 默认浏览器（非 WSL/没有 cmd.exe 时静默跳过）
-if [ -n "\${WSL_DISTRO_NAME:-}" ] && command -v cmd.exe >/dev/null 2>&1; then
+# WSL 下自动打开 Windows 默认浏览器（非 WSL/没有 cmd.exe/指定 --no-browser 时静默跳过）
+if [ -z "$NO_BROWSER" ] && [ -n "\${WSL_DISTRO_NAME:-}" ] && command -v cmd.exe >/dev/null 2>&1; then
   for _ in $(seq 1 20); do
     if command -v curl >/dev/null 2>&1; then
       curl -sf -o /dev/null "$URL" && break
