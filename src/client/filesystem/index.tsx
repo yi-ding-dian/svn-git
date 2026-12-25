@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../../shared/i18n/index.js';
 import { get, post, CODE_DESC, codeRank, type FsData, type FsEntry } from '../shared/api.js';
 import { IconDiff, IconEyeClosed, IconEye, IconLock, IconPlus, IconClean, IconCleanup, IconList, IconTree, IconGrid, IconHome, IconUp, GridIcon, MiniIcon } from '../ui/icons.js';
-import { CodeBadge, DirBadge, TreeConflictBadge } from './badges.js';
+import { CodeBadge, DirBadge, SymlinkMark, TreeConflictBadge } from './badges.js';
 import { Tooltip } from '../ui/tooltip.js';
 import { ContextMenu, type CtxMenuItem } from '../ui/context-menu.js';
 import {
@@ -403,7 +403,7 @@ export function FsView(props: Props) {
   const shiftAnchorRef = useRef<string | null>(null); // Shift 范围选择锚点（上次单击项）
   const [focusIndex, setFocusIndex] = useState(0);
   // 网格目录悬浮提示（替代原生 title：状态字母带颜色、紧凑排列）
-  const [tip, setTip] = useState<{ x: number; y: number; name: string; isDir?: boolean; count?: number; size?: number; mtime?: string; perm?: string; owner?: string; mode?: number; dirSizeText?: string; desc?: string; code?: string; codes?: string[]; miss?: boolean; nestedWc?: boolean; draft?: boolean; tc?: { state: 'missing' | 'present' | 'unknown'; inner?: boolean; innerCount?: number }; tcItem?: { fromRev?: string; fromAuthor?: string; fromDate?: string } } | null>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; name: string; isDir?: boolean; count?: number; size?: number; mtime?: string; perm?: string; owner?: string; mode?: number; dirSizeText?: string; desc?: string; code?: string; codes?: string[]; miss?: boolean; nestedWc?: boolean; draft?: boolean; isSymlink?: boolean; linkTarget?: string; linkBroken?: boolean; tc?: { state: 'missing' | 'present' | 'unknown'; inner?: boolean; innerCount?: number }; tcItem?: { fromRev?: string; fromAuthor?: string; fromDate?: string } } | null>(null);
   /** 忽略写入去向的说明（JSX 用；状态本身在 useIgnoreFlow 里）。每次渲染重建，故可直接 t() */
   const IGNORE_WHERE_LABEL: Record<'gitignore' | 'global' | 'exclude', string> = {
     // 仓库 .gitignore（随仓库分发）
@@ -658,6 +658,9 @@ export function FsView(props: Props) {
           treeConflicted: e.treeConflicted,
           readable: e.readable,
           writable: e.writable,
+          isSymlink: e.isSymlink,
+          linkTarget: e.linkTarget,
+          linkBroken: e.linkBroken,
         });
         if (e.isDir && open) walk(rel, depth + 1);
       }
@@ -839,7 +842,7 @@ export function FsView(props: Props) {
       }}
       onRowClick={(ev, r, idx) => {
         // 单击只选中/聚焦；目录的展开/折叠只走前面的箭头（或双击行），避免误触
-        onRowClick(r.rel, idx, ev, { name: r.name, isDir: r.isDir, code: r.code, size: r.size, mtime: r.mtime, codes: r.codes, count: r.count, miss: r.miss, treeConflicted: r.treeConflicted, readable: r.readable, writable: r.writable, relPath: r.rel } as FsEntry);
+        onRowClick(r.rel, idx, ev, { name: r.name, isDir: r.isDir, code: r.code, size: r.size, mtime: r.mtime, codes: r.codes, count: r.count, miss: r.miss, treeConflicted: r.treeConflicted, readable: r.readable, writable: r.writable, isSymlink: r.isSymlink, linkTarget: r.linkTarget, linkBroken: r.linkBroken, relPath: r.rel } as FsEntry);
       }}
       onToggleArrow={row.isDir ? () => toggleTreeDir(row.rel, filtered, lineMode) : undefined}
       onDoubleClick={(r) => {
@@ -1536,7 +1539,7 @@ export function FsView(props: Props) {
         key={rel}
         data-fs-rel={rel} /* 动画域/会话恢复按它定位行（树视图的 TreeRow 同款；列表模式原先漏了） */
         data-dir-rel={e.isDir ? rel : undefined} /* 拖入落点：容器按事件委托读它 */
-        className={`tree-row ${isMatch ? 'search-hit' : ''}${pulseRels.includes(rel) ? ' file-pulse' : ''}${e.miss ? ' miss' : ''}${drop.hoverDir === rel ? ' dir-drop-hover' : ''}${cutRels.has(rel) ? ' clip-cut' : ''}${dragRels.has(rel) ? ' drag-src' : ''}`}
+        className={`tree-row ${isMatch ? 'search-hit' : ''}${pulseRels.includes(rel) ? ' file-pulse' : ''}${e.miss ? ' miss' : ''}${e.linkBroken ? ' link-broken' : ''}${drop.hoverDir === rel ? ' dir-drop-hover' : ''}${cutRels.has(rel) ? ' clip-cut' : ''}${dragRels.has(rel) ? ' drag-src' : ''}`}
         draggable={!(inline?.kind === 'rename' && inline.rel === rel)} /* 正在就地改名时不拖：否则没法用鼠标选名字里的字 */
         onDragStart={(ev) => onRowDragStart(ev, rel, e.name, e.isDir, e.code)}
         onDragEnd={onRowDragEnd}
@@ -1602,6 +1605,7 @@ export function FsView(props: Props) {
             style={{ color: statusColor(e.isDir ? e.codes?.[0] : e.code) }}
           >
             {inline?.kind === 'rename' && inline.rel === rel ? inlineInput('left', e.name) : e.name}
+            {!(inline?.kind === 'rename' && inline.rel === rel) && e.isSymlink && <SymlinkMark target={e.linkTarget} broken={e.linkBroken} />}
             {/* （{n} 项） */}
             {e.count ? <span className="count"> {t('fs.countItems', { n: e.count })}</span> : null}
             {descOf(rel) && (
@@ -1623,7 +1627,7 @@ export function FsView(props: Props) {
         <span className="dim small nowrap fs-col-type" title={fileTypeLabel(e.name, e.isDir)}>
           {fileTypeLabel(e.name, e.isDir)}
         </span>
-        <span className="dim small nowrap fs-col-size">{e.isDir ? (formatDirSize(dirSizes.get(rel)) ?? '') : formatFileSize(e.size)}</span>
+        <span className="dim small nowrap fs-col-size">{e.isDir ? (formatDirSize(dirSizes.get(rel)) ?? '') : e.linkBroken ? <span style={{ color: 'var(--err)' }}>{t('fs.symlink.broken')}</span> : formatFileSize(e.size)}</span>
         <span className="dim small nowrap fs-col-mtime">{e.mtime}</span>
       </div>
     );
@@ -2401,6 +2405,7 @@ export function FsView(props: Props) {
                       desc: descOf(rel) || undefined,
                       code: e.code, codes: e.codes, count: e.count,
                       miss: e.miss, nestedWc: e.nestedWc,
+                      isSymlink: e.isSymlink, linkTarget: e.linkTarget, linkBroken: e.linkBroken,
                       draft: !e.isDir && draftRels.has(rel),
                       tc: tcState(e, rel, conflictLookup),
                       tcItem: e.treeConflicted ? conflictLookup(rel).item : undefined,
@@ -2506,6 +2511,16 @@ export function FsView(props: Props) {
                   <tr><td>{t('fs.detail.mtime')}</td><td>{sel.mtime}</td></tr>
                   {/* 类型 / 文件夹 / 文件 */}
                   <tr><td>{t('fs.detail.type')}</td><td>{sel.isDir ? t('fs.kind.folder') : t('fs.kind.file')}</td></tr>
+                  {/* 符号链接：指向的目标路径；目标不存在时标红说明 */}
+                  {sel.isSymlink && (
+                    <tr>
+                      <td>{t('fs.detail.symlink')}</td>
+                      <td style={{ wordBreak: 'break-all' }}>
+                        {sel.linkTarget || '—'}
+                        {sel.linkBroken && <span style={{ color: 'var(--err)' }}> · {t('fs.symlink.broken')}</span>}
+                      </td>
+                    </tr>
+                  )}
                   {/* 权限位/所有者：Windows 上后端不提供（undefined，这两行自动隐藏）；树行缺字段时用 file-stat 补 */}
                   {selPerm && (
                     <tr>

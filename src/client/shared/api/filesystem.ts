@@ -85,6 +85,12 @@ export interface FsEntry {
   /** 按服务进程用户实际权限判定（fs.access）：false 时行上标「只读」/「不可读」 */
   readable?: boolean;
   writable?: boolean;
+  /** 符号链接（Windows 软链接/目录联接、Linux symlink）：名字后显示链环，悬浮看目标 */
+  isSymlink?: boolean;
+  /** 链接指向的目标路径（后端 readlink，已去掉 Windows \\?\ 前缀） */
+  linkTarget?: string;
+  /** 链接目标不存在（失效链接）：条目仍保留，灰化并提示 */
+  linkBroken?: boolean;
 }
 
 export interface FsData {

@@ -158,6 +158,10 @@ export interface VisibleRow {
   /** 实际可读/可写（fs.access）；false 时行上标「只读」/「不可读」 */
   readable?: boolean;
   writable?: boolean;
+  /** 符号链接：名字后显示链环，悬浮看目标；linkBroken = 目标不存在 */
+  isSymlink?: boolean;
+  linkTarget?: string;
+  linkBroken?: boolean;
 }
 
 /** 文件名状态染色：按状态码返回文字色（M 橙黄/A 绿/D 红/C 红/? 灰），无状态返回 undefined（默认色）。
