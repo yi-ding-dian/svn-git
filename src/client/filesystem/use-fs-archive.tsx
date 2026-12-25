@@ -20,10 +20,12 @@ export function useFsArchive(opts: {
   /** 仓库根绝对路径（data.root 优先） */
   root: string;
   renderPickDir?: RenderPickDir;
+  /** 解压成功后定位解压结果：destDir 为解压目标目录（相对仓库根，'/' 分隔），items 为本次新建的顶层条目名 */
+  locateExtracted?: (destDir: string, items: string[]) => void;
   invalidateCache: () => void;
   load: (dir: string, force: boolean, quiet?: boolean) => Promise<unknown>;
 }) {
-  const { dir, dirRef, repoRoot, root, renderPickDir, invalidateCache, load } = opts;
+  const { dir, dirRef, repoRoot, root, renderPickDir, locateExtracted, invalidateCache, load } = opts;
   /** 压缩 / 解压弹窗（右键菜单回调设置） */
   const [archiveAsk, setArchiveAsk] = useState<ArchiveAsk>(null);
 
@@ -32,8 +34,9 @@ export function useFsArchive(opts: {
   const runArchiveTask = (
     title: string,
     chan: string,
-    fn: (signal: AbortSignal) => Promise<{ ok?: boolean; error?: string; path?: string; dir?: string; files?: number; canceled?: boolean }>,
+    fn: (signal: AbortSignal) => Promise<{ ok?: boolean; error?: string; path?: string; dir?: string; files?: number; items?: string[]; canceled?: boolean }>,
     okMsg: (r: { path?: string; dir?: string; files?: number }) => string,
+    onSuccess?: (r: { path?: string; dir?: string; files?: number; items?: string[] }) => void,
   ) => {
     let stop: (() => void) | null = null;
     let taskId = 0;
@@ -47,6 +50,8 @@ export function useFsArchive(opts: {
           if (r.ok === false) return { ok: false, message: r.error ?? '' };
           invalidateCache();
           await load(dirRef.current, true, true);
+          // 定位排在刷新之后：当前目录数据就绪，再切到解压目标/选中新建条目
+          onSuccess?.(r);
           return { ok: true, message: okMsg(r) };
         } finally {
           stop?.();
@@ -85,6 +90,12 @@ export function useFsArchive(opts: {
       chan,
       (signal) => post.archiveExtract(fileRel, destDir, signal),
       (r) => t('fs.archive.doneExtract', { n: r.files ?? 0, dir: r.dir ?? destDir }),
+      (r) => {
+        // 定位到解压结果：服务端 dir 是 Windows 反斜杠，定位用的 rel 统一成 '/'
+        const destRel = (r.dir ?? destDir).replace(/\\/g, '/');
+        const items = r.items ?? [];
+        if (items.length > 0) locateExtracted?.(destRel, items);
+      },
     );
   };
 

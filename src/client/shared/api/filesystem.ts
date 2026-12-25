@@ -416,7 +416,7 @@ export const postFilesystem = {
     ),
   /** 解压到 destDir（相对仓库根）：目标已存在任一条目时后端整批拒绝。 */
   archiveExtract: (file: string, destDir: string, signal?: AbortSignal) =>
-    api<{ ok: boolean; dir?: string; files?: number; error?: string; conflicts?: string[]; canceled?: boolean }>(
+    api<{ ok: boolean; dir?: string; files?: number; items?: string[]; error?: string; conflicts?: string[]; canceled?: boolean }>(
       '/api/archive-extract',
       json({ file, destDir }, signal),
     ),

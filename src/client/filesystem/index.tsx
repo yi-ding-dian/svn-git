@@ -1316,6 +1316,23 @@ export function FsView(props: Props) {
     repoRoot: props.repoRoot ?? undefined,
     root: data?.root ?? props.repoRoot ?? '',
     renderPickDir: props.renderPickDir,
+    // 解压完成后定位解压结果：跳到解压目标目录，选中并脉冲高亮本次解压出的顶层条目
+    // （复用 pendingLocate：列表/网格按 rel 的父目录切目录，树模式展开父链；only 可一次选多项）
+    locateExtracted: (destDir, items) => {
+      const rels = items.map((name) => (destDir ? `${destDir}/${name}` : name));
+      if (rels.length === 0) return;
+      // 目标目录可能仍在内存缓存里（树里展开过，invalidateCache 会保留展开节点）：
+      // 清掉它的缓存项，切换过去时才会重新拉取——否则列表是解压前的旧数据、定位不到新建条目
+      dataLayer.setNodeData((prev) => {
+        if (!prev.has(destDir)) return prev;
+        const next = new Map(prev);
+        next.delete(destDir);
+        return next;
+      });
+      // 根目录没有父链可展开（树模式定位不会自动加载它），主动拉一次；列表/网格切回根时会因缓存已清而重拉
+      if (destDir === '') void loadNode('', true);
+      setPendingLocate({ rel: rels[0]!, at: Date.now(), only: rels });
+    },
     invalidateCache,
     load,
   });
