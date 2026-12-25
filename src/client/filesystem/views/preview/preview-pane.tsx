@@ -47,6 +47,7 @@ import {
   patchActiveSession,
   addSession,
   captureActiveSession,
+  type MediaState,
 } from '../../../shared/file-sessions.js';
 
 /** 预览目标：{文件名, 相对路径, 状态码?, 是否图片?}；文本内容由面板自行加载 */
@@ -65,8 +66,19 @@ export interface PreviewTarget {
   line?: number;
   /** 内容搜索跳入：读**工作区**版本（搜的是工作区内容，打开的必须同一份；否则行号对不上） */
   worktree?: boolean;
-  /** 从挂起会话恢复：打开后切到对应模式并定位 */
-  restore?: { mode: 'raw' | 'md' | 'html' | 'editing'; line?: number; scrollTop?: number; page?: number; scrollLeft?: number };
+  /** 从挂起会话恢复：打开后切到对应模式并定位（媒体另带进度/播放状态/音量/倍速） */
+  restore?: {
+    mode: 'raw' | 'md' | 'html' | 'editing';
+    line?: number;
+    scrollTop?: number;
+    page?: number;
+    scrollLeft?: number;
+    time?: number;
+    playing?: boolean;
+    volume?: number;
+    muted?: boolean;
+    rate?: number;
+  };
   /** 打开即全屏浏览（对比视图「全屏」复用文件预览） */
   full?: boolean;
   /** 从对比视图进入：退出全屏时回到对比（由父级处理） */
@@ -557,9 +569,58 @@ export function PreviewPane(props: Props) {
     return () => host.removeEventListener('scroll', onScroll, true);
   }, [officeKind, target]);
 
+  /** 媒体播放现场（音视频预览实时上报）：高频更新只写 ref + patchActiveSession，不触发渲染 */
+  const mediaStateRef = useRef<MediaState>({ time: 0, duration: 0, playing: false, volume: 1, muted: false, rate: 1 });
+  const lastMediaRelRef = useRef('');
+  const onMediaState = useCallback((s: MediaState) => {
+    mediaStateRef.current = s;
+    patchActiveSession({
+      time: s.time,
+      playing: s.playing,
+      volume: s.volume,
+      muted: s.muted,
+      rate: s.rate,
+      // 时长在 metadata 就绪前是 0：不把它写回去覆盖已记下的总时长
+      ...(s.duration > 0 ? { duration: s.duration } : null),
+    });
+  }, []);
+
   /** 把当前预览状态报到会话模块：切换项目时 capture 成右侧悬浮胶囊（diff 等视图不经过这里） */
   useEffect(() => {
-    if (!props.repoRoot || !props.repoType || target.img || target.media || target.archive) return;
+    if (!props.repoRoot || !props.repoType || target.img || target.archive) return;
+    // 音视频：带上进度/播放状态/音量/静音/倍速（从胶囊恢复时先用 restore 里的值，
+    // 等播放器 loadedmetadata 后再被实际状态覆盖，避免还没加载完就关闭把旧进度冲成 0）
+    if (target.media) {
+      if (lastMediaRelRef.current !== target.rel) {
+        lastMediaRelRef.current = target.rel;
+        const r = target.restore;
+        mediaStateRef.current = {
+          time: r?.time ?? 0,
+          duration: 0,
+          playing: r?.playing ?? false,
+          volume: r?.volume ?? 1,
+          muted: r?.muted ?? false,
+          rate: r?.rate ?? 1,
+        };
+      }
+      const m = mediaStateRef.current;
+      setActiveSession({
+        root: props.repoRoot,
+        type: props.repoType,
+        rel: target.rel,
+        name: target.name,
+        ...(target.code !== undefined ? { code: target.code } : null),
+        mode: 'raw',
+        time: m.time,
+        ...(m.duration > 0 ? { duration: m.duration } : null),
+        playing: m.playing,
+        volume: m.volume,
+        muted: m.muted,
+        rate: m.rate,
+        ts: Date.now(),
+      });
+      return;
+    }
     const mode = editing ? 'editing' : mdPreview ? 'md' : htmlPreview && isHtml ? 'html' : 'raw';
     // 办公文档滚动容器不同：Excel 在表格内部 .xlsx-scroll，PDF/Word 在外层 .diff
     const xlsxScroller = officeKind === 'xlsx' ? diffRef.current?.querySelector<HTMLElement>('.xlsx-scroll') : null;
@@ -1600,7 +1661,14 @@ export function PreviewPane(props: Props) {
             onToast={props.onToast}
           />
         ) : target.media ? (
-          <MediaView kind={target.media} rel={target.rel} name={target.name} onError={props.onError} />
+          <MediaView
+            kind={target.media}
+            rel={target.rel}
+            name={target.name}
+            restore={target.restore}
+            onState={onMediaState}
+            onError={props.onError}
+          />
         ) : target.archive ? (
           <ArchiveView rel={target.rel} name={target.name} onError={props.onError} />
         ) : text === null ? (

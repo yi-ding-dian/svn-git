@@ -213,9 +213,9 @@ export function FsView(props: Props) {
       // 会话只负责打开预览：**不改文件列表目录与滚动位置**——用户可能正停在别的目录里，
       // 关闭预览时自然回到点击胶囊前的目录和位置（打开预览的 effect 已记下当前列表滚动）
       keepPreviewRef.current = true;
-      // 兜底：二进制（pdf/zip/音视频等）不能内嵌预览——当文本读会把大文件拖死。
-      // 胶囊点击已在 app 层改走「定位并选中」，这里再拦一道，防其他恢复入口漏进来
-      if (!isImageFile(p.rel) && !officeKindOf(p.rel) && isBinaryFile(p.rel)) return;
+      // 兜底：二进制（pdf/zip 等）不能内嵌预览——当文本读会把大文件拖死。
+      // 音视频有自己的媒体预览（mediaKindOf），不在这条拦截里
+      if (!isImageFile(p.rel) && !officeKindOf(p.rel) && !mediaKindOf(p.rel) && isBinaryFile(p.rel)) return;
       setPreview({
         name: p.name,
         rel: p.rel,
@@ -226,7 +226,19 @@ export function FsView(props: Props) {
         ...(mediaKindOf(p.rel) ? { media: mediaKindOf(p.rel)! } : null),
         ...(isArchiveFile(p.rel) ? { archive: true } : null),
         ...(p.worktree ? { worktree: true } : null),
-        restore: { mode: p.mode, line: p.line, scrollTop: p.scrollTop, page: p.page, scrollLeft: p.scrollLeft },
+        restore: {
+          mode: p.mode,
+          line: p.line,
+          scrollTop: p.scrollTop,
+          page: p.page,
+          scrollLeft: p.scrollLeft,
+          // 音视频：跳回进度并还原播放状态/音量/倍速
+          time: p.time,
+          playing: p.playing,
+          volume: p.volume,
+          muted: p.muted,
+          rate: p.rate,
+        },
         full: p.full,
         fromDiff: p.fromDiff,
       });
@@ -273,8 +285,19 @@ export function FsView(props: Props) {
     code?: string;
     line?: number;
     worktree?: boolean;
-    /** 从挂起会话恢复：打开后切到对应模式并定位 */
-    restore?: { mode: 'raw' | 'md' | 'html' | 'editing'; line?: number; scrollTop?: number; page?: number; scrollLeft?: number };
+    /** 从挂起会话恢复：打开后切到对应模式并定位（媒体另带进度/播放状态/音量/倍速） */
+    restore?: {
+      mode: 'raw' | 'md' | 'html' | 'editing';
+      line?: number;
+      scrollTop?: number;
+      page?: number;
+      scrollLeft?: number;
+      time?: number;
+      playing?: boolean;
+      volume?: number;
+      muted?: boolean;
+      rate?: number;
+    };
     /** 打开即全屏（对比视图「全屏」复用文件预览） */
     full?: boolean;
     /** 从对比视图进入：退出全屏时返回对比 */

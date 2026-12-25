@@ -4,6 +4,8 @@
  *  底层仍是原生 <audio>（隐藏控件），复用浏览器解码与 /api/media 的流式 Range。 */
 import React, { useEffect, useRef, useState } from 'react';
 import { t } from '../../../../shared/i18n/index.js';
+import type { MediaRestore, MediaState } from '../../../shared/file-sessions.js';
+import { applyMediaRestore, readMediaState } from './media-state.js';
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 const SEEK_STEP = 5;
@@ -58,13 +60,30 @@ function MuteGlyph() {
   );
 }
 
-export function AudioPlayer(props: { src: string; onError?: () => void }) {
+export function AudioPlayer(props: {
+  src: string;
+  onError?: () => void;
+  /** 从「稍后看」胶囊恢复：跳回进度并还原播放状态/音量/倍速 */
+  restore?: MediaRestore;
+  /** 播放状态变化上报给预览面板写入会话 */
+  onState?: (s: MediaState) => void;
+}) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const progressRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
   const onErrorRef = useRef(props.onError);
   onErrorRef.current = props.onError;
+  const onStateRef = useRef(props.onState);
+  onStateRef.current = props.onState;
+  const restoreRef = useRef(props.restore);
+  restoreRef.current = props.restore;
+  /** 恢复只对当前 src 应用一次 */
+  const appliedSrcRef = useRef('');
+  const report = () => {
+    const a = audioRef.current;
+    if (a) onStateRef.current?.(readMediaState(a));
+  };
 
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -80,6 +99,7 @@ export function AudioPlayer(props: { src: string; onError?: () => void }) {
 
   // 换文件：重置进度/状态并把键盘焦点交给卡片，空格/方向键立即可用
   useEffect(() => {
+    appliedSrcRef.current = '';
     setPlaying(false);
     setLoading(false);
     setDuration(0);
@@ -243,34 +263,61 @@ export function AudioPlayer(props: { src: string; onError?: () => void }) {
         ref={audioRef}
         src={props.src}
         preload="metadata"
-        onLoadedMetadata={syncDuration}
+        onLoadedMetadata={() => {
+          syncDuration();
+          const a = audioRef.current;
+          if (a) {
+            if (appliedSrcRef.current !== props.src) {
+              appliedSrcRef.current = props.src;
+              applyMediaRestore(a, restoreRef.current);
+              // 音量/静音/倍速是元素属性：同步回 UI 状态，否则恢复后显示 100%/1x 与实听不符
+              setVolume(a.volume);
+              setMuted(a.muted);
+              setRate(a.playbackRate);
+            }
+            report();
+          }
+        }}
         onDurationChange={syncDuration}
         onTimeUpdate={() => {
           const a = audioRef.current;
           if (a && !draggingRef.current) setCurrent(a.currentTime);
+          report();
         }}
+        onSeeking={report}
+        onSeeked={report}
         onProgress={syncBuffered}
         onPlay={() => {
           setPlaying(true);
           setLoading(false);
+          report();
         }}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
+        onPause={() => {
+          setPlaying(false);
+          report();
+        }}
+        onEnded={() => {
+          setPlaying(false);
+          report();
+        }}
         onWaiting={() => setLoading(true)}
         onCanPlay={() => setLoading(false)}
         onPlaying={() => {
           setLoading(false);
           setPlaying(true);
+          report();
         }}
         onVolumeChange={() => {
           const a = audioRef.current;
           if (!a) return;
           setVolume(a.volume);
           setMuted(a.muted);
+          report();
         }}
         onRateChange={() => {
           const a = audioRef.current;
           if (a) setRate(a.playbackRate);
+          report();
         }}
         onError={() => {
           setLoading(false);

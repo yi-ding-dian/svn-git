@@ -33,6 +33,15 @@ export interface FileSession {
   page?: number;
   /** 办公文档横向滚动位置（Excel 表格内 .xlsx-scroll） */
   scrollLeft?: number;
+  /** 音视频播放现场：已看到的时间（秒）与总时长（秒）——胶囊显示进度、点胶囊跳回该位置 */
+  time?: number;
+  duration?: number;
+  /** 离开预览时是否正在播放：点胶囊恢复时按此状态继续播放或停在进度处 */
+  playing?: boolean;
+  /** 音量（0~1）/ 静音 / 倍速：媒体恢复时一并还原 */
+  volume?: number;
+  muted?: boolean;
+  rate?: number;
   /** 打开即进入全屏浏览/编辑（对比视图的「全屏」复用文件预览全屏） */
   full?: boolean;
   /** 从对比视图进入：退出全屏时返回对比视图（而不是留在文件预览） */
@@ -42,6 +51,17 @@ export interface FileSession {
   /** 挂起时间（排序/淘汰最旧用） */
   ts: number;
 }
+
+/** 媒体播放现场：播放器上报的状态 / 恢复时读取的字段（进度 + 播放状态 + 音量/静音/倍速） */
+export interface MediaState {
+  time: number;
+  duration: number;
+  playing: boolean;
+  volume: number;
+  muted: boolean;
+  rate: number;
+}
+export type MediaRestore = Partial<MediaState>;
 
 const SESS_KEY = 'svngit-file-sessions';
 const DRAFT_PREFIX = 'svngit-file-draft:';
@@ -184,6 +204,13 @@ function syncSessionFromActive(s: FileSession): void {
     // active 缺省字段（如 PDF 页码上报前）保留胶囊原值，避免把已记录的位置误清空
     ...(s.page != null ? { page: s.page } : null),
     ...(s.scrollLeft != null ? { scrollLeft: s.scrollLeft } : null),
+    // 媒体播放现场：进度/播放状态/音量/倍速
+    ...(s.time != null ? { time: s.time } : null),
+    ...(s.duration != null ? { duration: s.duration } : null),
+    ...(s.playing != null ? { playing: s.playing } : null),
+    ...(s.volume != null ? { volume: s.volume } : null),
+    ...(s.muted != null ? { muted: s.muted } : null),
+    ...(s.rate != null ? { rate: s.rate } : null),
   };
   if (
     prev.code === next.code &&
@@ -192,7 +219,13 @@ function syncSessionFromActive(s: FileSession): void {
     prev.line === next.line &&
     prev.scrollTop === next.scrollTop &&
     prev.page === next.page &&
-    prev.scrollLeft === next.scrollLeft
+    prev.scrollLeft === next.scrollLeft &&
+    prev.time === next.time &&
+    prev.duration === next.duration &&
+    prev.playing === next.playing &&
+    prev.volume === next.volume &&
+    prev.muted === next.muted &&
+    prev.rate === next.rate
   ) {
     return;
   }
