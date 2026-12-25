@@ -1,5 +1,6 @@
 /** 文件系统浏览 / 状态 / 搜索 / 文件变更相关的 API。 */
 import { api, json, type FileStatus, type RepoInfo, type VcsResult } from './core.js';
+import { TAB_HEADER, PAGE_HEADER, getTabId, getPageId } from '../tab-context.js';
 import type { LineCondition } from '../../../shared/types.js';
 
 /** 清理助手扫描结果条目 */
@@ -544,6 +545,10 @@ export async function uploadFile(
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/upload?${qs}`);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    // XHR 不走 installTabFetch 的 fetch 包装：必须手动带标签页/页面头，否则服务端取不到本标签页的
+    // 当前项目（多标签各开不同项目时会落到别的标签的项目/默认项目，文件被传错仓库）
+    xhr.setRequestHeader(TAB_HEADER, getTabId());
+    xhr.setRequestHeader(PAGE_HEADER, getPageId());
     if (onProgress) {
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) onProgress(e.loaded, e.total);

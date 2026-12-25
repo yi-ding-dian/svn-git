@@ -7,9 +7,10 @@
  *    把 tab 放进 URL（服务端对 query 与 /api/raw/tab-<id>/<rel> 路径前缀同样识别）。
  */
 const TAB_KEY = 'svngit-tab-id';
-const TAB_HEADER = 'x-svngit-tab';
+/** 标签页/页面请求头名：fetch 包装（installTabFetch）与不走 fetch 的 XHR 共用 */
+export const TAB_HEADER = 'x-svngit-tab';
 /** 页面加载令牌请求头：每次页面加载随机（刷新即换新；只给共享会话的离开判定用） */
-const PAGE_HEADER = 'x-svngit-page';
+export const PAGE_HEADER = 'x-svngit-page';
 /** 与服务端校验保持一致：16~64 位小写十六进制（防任意构造值撑大服务端会话 Map） */
 const TAB_RE = /^[a-f0-9]{16,64}$/;
 
