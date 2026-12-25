@@ -381,3 +381,25 @@
 /* ---------- HTML 渲染预览（iframe 沙箱加载 /api/raw/<rel>）：铺满正文区，iframe 自己滚动 ---------- */
 .diff.html-preview-host { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 .html-preview-frame { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; display: block; background: #fff; }
+/* HTML 无法站内预览：已在原文顶部显示的横幅 + 用户手动切预览时的占位提示（替代白屏） */
+.html-preview-warn {
+  display: flex; align-items: center; gap: 10px;
+  margin: 8px 12px 4px; padding: 8px 12px;
+  border: 1px solid #d29922; border-radius: 6px;
+  background: rgba(210, 153, 34, 0.12);
+  color: var(--text); font-size: 12px; line-height: 1.5;
+}
+.html-preview-warn-text { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.html-preview-warn-text strong { color: #d29922; font-weight: 600; }
+.html-preview-warn-text span { word-break: break-word; opacity: 0.9; }
+.html-preview-warn button { flex: 0 0 auto; }
+.html-preview-unavailable {
+  flex: 1 1 auto; min-height: 0; overflow: auto;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 32px 24px; text-align: center;
+  background: var(--panel); color: var(--text);
+}
+.html-preview-unavailable-icon { font-size: 26px; line-height: 1; }
+.html-preview-unavailable-title { font-size: 14px; font-weight: 600; }
+.html-preview-unavailable-body { max-width: 520px; font-size: 12px; line-height: 1.6; opacity: 0.85; word-break: break-word; }
+.html-preview-unavailable-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }

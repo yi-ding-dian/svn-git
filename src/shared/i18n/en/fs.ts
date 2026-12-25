@@ -682,6 +682,10 @@ export const fs = {
   'fs.pv.full': 'Fullscreen',
   'fs.pv.mdPreviewTitle': 'Markdown rendered preview',
   'fs.pv.htmlPreviewTitle': 'HTML rendered preview (scripts run in a sandboxed context)',
+  // HTML that cannot be previewed inside the app (depends on build tool/dev-server entries such as Vite's /src/main.tsx)
+  'fs.pv.htmlUnpreviewableTitle': 'This HTML cannot be previewed inside the app',
+  'fs.pv.htmlUnpreviewableSwitched': 'It depends on modules that require a build tool or dev server ({detail}); previewing in-app only shows a blank page, so the source is shown instead. Use “Open in browser” for the full page.',
+  'fs.pv.htmlUnpreviewableBody': 'It depends on modules that require a build tool or dev server ({detail}); previewing in-app only shows a blank page. View the source, or use “Open in browser” for the full page.',
   'fs.pv.openInBrowser': 'Open in browser',
   'fs.pv.openInBrowserTitle': 'Open in the system default browser (full interactivity / debugging)',
   'fs.pv.viewRaw': '📄 View Source',

@@ -684,6 +684,10 @@ export const fs = {
   'fs.pv.mdPreviewTitle': 'Markdown 渲染预览',
   // HTML 渲染预览（iframe 沙箱，脚本可运行但无同源权限）
   'fs.pv.htmlPreviewTitle': 'HTML 渲染预览（脚本在受限沙箱中运行）',
+  // 无法在站内预览的 HTML（依赖构建工具/开发服务器入口，如 Vite 的 /src/main.tsx）
+  'fs.pv.htmlUnpreviewableTitle': '该 HTML 无法在应用内直接预览',
+  'fs.pv.htmlUnpreviewableSwitched': '它依赖需要构建工具或开发服务器才能加载的模块（{detail}），站内预览只会白屏，已自动切换为显示原文。可用「浏览器打开」查看完整页面。',
+  'fs.pv.htmlUnpreviewableBody': '它依赖需要构建工具或开发服务器才能加载的模块（{detail}），站内预览只会白屏。请查看原文，或用「浏览器打开」查看完整页面。',
   // 预览工具栏：用系统默认浏览器打开 HTML 文件
   'fs.pv.openInBrowser': '浏览器打开',
   'fs.pv.openInBrowserTitle': '用系统默认浏览器打开（完整交互 / 调试）',

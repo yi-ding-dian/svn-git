@@ -9,6 +9,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../../../../shared/i18n/index.js';
 import { get, post } from '../../../shared/api.js';
 import { rawTabPath } from '../../../shared/tab-context.js';
+import { detectHtmlPreviewIssue, type HtmlPreviewIssue } from '../../../../shared/html-preview.js';
 import { isImeComposing } from '../../../shared/utils.js';
 import { ContextMenu } from '../../../ui/context-menu.js';
 import { ConfirmModal } from '../../../ui/prompt.js';
@@ -147,6 +148,8 @@ export function PreviewPane(props: Props) {
   const officeKind: OfficeFileKind | null = officeKindOf(target.name);
   /** 原文内容（null = 加载中；img 目标不使用） */
   const [text, setText] = useState<string | null>(null);
+  /** 当前 text 对应的 rel（避免切换文件时用上一个文件的内容做判断） */
+  const [textRel, setTextRel] = useState<string | null>(null);
   /** 内容搜索跳入的定位行（1-based；渲染高亮 + 文本就绪后滚动居中） */
   const [jumpLine, setJumpLine] = useState<number | undefined>(target.line);
   // md 文件渲染预览模式（预览按钮切换；false=原文高亮，true=Markdown 渲染）
@@ -333,6 +336,25 @@ export function PreviewPane(props: Props) {
   const [domSearchHits, setDomSearchHits] = useState(0);
   const mdRenderView = !editing && mdPreview && isMd;
   const htmlRenderView = !editing && htmlPreview && isHtml;
+  /** 无法在站内 iframe 预览的 HTML（依赖构建工具/开发服务器入口）：用于自动切原文并给出提示 */
+  const htmlPreviewIssue: HtmlPreviewIssue | null = useMemo(
+    () => (isHtml && text && textRel === target.rel ? detectHtmlPreviewIssue(text) : null),
+    [isHtml, text, textRel, target.rel],
+  );
+  const htmlPreviewIssueKey = htmlPreviewIssue
+    ? `${target.rel}|${htmlPreviewIssue.kind}|${htmlPreviewIssue.detail}`
+    : null;
+  // 每个文件只自动切一次原文：之后用户手动点「预览」时保留预览态（改为展示不可预览提示，不白屏）
+  const htmlAutoRawKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    htmlAutoRawKeyRef.current = null;
+  }, [target.rel]);
+  useEffect(() => {
+    if (!htmlPreviewIssueKey || !htmlPreview) return;
+    if (htmlAutoRawKeyRef.current === htmlPreviewIssueKey) return;
+    htmlAutoRawKeyRef.current = htmlPreviewIssueKey;
+    setHtmlPreview(false);
+  }, [htmlPreviewIssueKey, htmlPreview]);
   /** Word / Excel 办公预览可搜索（PDF 是 canvas，暂不支持预览内搜索） */
   const officeSearchable = officeKind === 'docx' || officeKind === 'xlsx';
   const domSearchView = mdRenderView || officeSearchable;
@@ -414,10 +436,12 @@ export function PreviewPane(props: Props) {
     setOfficePage(null);
     if (target.img || officeKind || target.media || target.archive) {
       setText(null);
+      setTextRel(null);
       return;
     }
     let cancelled = false;
     setText(null); // 进入加载态
+    setTextRel(null);
     setFileEnc('');
     setFileTruncated(false);
     get
@@ -430,6 +454,7 @@ export function PreviewPane(props: Props) {
         setFileTruncated(!!r.truncated);
         eolRef.current = r.output.includes('\r\n') ? '\r\n' : '\n'; // 记下原文行尾
         setText(r.output);
+        setTextRel(target.rel);
         // 有未保存草稿 → 直接进编辑态，接着上次的修改继续改（用户要求：列表已标「未保存」，
         // 双击进去不该还停在只读原文）。守卫与「编辑」菜单一致：非 UTF-8 / 超限文件不给内联编辑；
         // 草稿与磁盘一致（已无实际修改）也不进。胶囊恢复（target.restore）按它自己的模式走，不抢。
@@ -709,6 +734,14 @@ export function PreviewPane(props: Props) {
       if (next) setSearchActive(false);
       return next;
     });
+  };
+  const openHtmlInBrowser = () => {
+    void post
+      .openInBrowser(target.rel)
+      .then((x) => {
+        if (!x.ok) props.onError(x.error || x.message || t('fs.pv.openFailedShort'));
+      })
+      .catch((e: Error) => props.onError(t('fs.menu.openFailed', { msg: e.message })));
   };
   const toggleMdPreview = () => {
     if (editing) {
@@ -1197,17 +1230,7 @@ export function PreviewPane(props: Props) {
         {isHtml && !props.remote && (
           // 沙箱预览有交互限制（外链 / 同源存储 / 弹窗等）：完整交互或调试用系统浏览器打开
           <Tooltip content={t('fs.pv.openInBrowserTitle')}>
-            <button
-              className="mini"
-              onClick={() => {
-                void post
-                  .openInBrowser(target.rel)
-                  .then((x) => {
-                    if (!x.ok) props.onError(x.error || x.message || t('fs.pv.openFailedShort'));
-                  })
-                  .catch((e: Error) => props.onError(t('fs.menu.openFailed', { msg: e.message })));
-              }}
-            >
+            <button className="mini" onClick={openHtmlInBrowser}>
               🌐 {t('fs.pv.openInBrowser')}
             </button>
           </Tooltip>
@@ -1574,6 +1597,20 @@ export function PreviewPane(props: Props) {
         onContextMenu={target.img || target.media || target.archive || officeKind ? undefined : copyMenu.openMenu}
         onMouseDownCapture={target.img || target.media || target.archive || officeKind ? undefined : copyMenu.captureSelection}
       >
+        {/* 无法在站内预览的 HTML：已自动切到原文，给横幅说明原因并提供浏览器打开入口 */}
+        {htmlPreviewIssue && !editing && !htmlRenderView && text !== null && (
+          <div className="html-preview-warn" role="status">
+            <div className="html-preview-warn-text">
+              <strong>{t('fs.pv.htmlUnpreviewableTitle')}</strong>
+              <span>{t('fs.pv.htmlUnpreviewableSwitched', { detail: htmlPreviewIssue.detail })}</span>
+            </div>
+            {!props.remote && (
+              <button className="mini" onClick={openHtmlInBrowser} title={t('fs.pv.openInBrowserTitle')}>
+                🌐 {t('fs.pv.openInBrowser')}
+              </button>
+            )}
+          </div>
+        )}
         {/* 办公文档预览（PDF / Word / Excel）：纯前端解析渲染，只读 */}
         {officeKind ? (
           <OfficeView
@@ -1620,6 +1657,25 @@ export function PreviewPane(props: Props) {
             searchActive={searchActive ? matchIdx : 0}
             onSearchHits={setDomSearchHits}
           />
+        ) : htmlRenderView && htmlPreviewIssue ? (
+          // 用户手动切回预览时也不要白屏：直接说明无法预览并给出查看原文 / 浏览器打开入口
+          <div className="html-preview-unavailable" role="status">
+            <div className="html-preview-unavailable-icon">🚫</div>
+            <div className="html-preview-unavailable-title">{t('fs.pv.htmlUnpreviewableTitle')}</div>
+            <div className="html-preview-unavailable-body">
+              {t('fs.pv.htmlUnpreviewableBody', { detail: htmlPreviewIssue.detail })}
+            </div>
+            <div className="html-preview-unavailable-actions">
+              <button className="mini" onClick={() => setHtmlPreview(false)}>
+                {t('fs.pv.viewRaw')}
+              </button>
+              {!props.remote && (
+                <button className="mini" onClick={openHtmlInBrowser} title={t('fs.pv.openInBrowserTitle')}>
+                  🌐 {t('fs.pv.openInBrowser')}
+                </button>
+              )}
+            </div>
+          </div>
         ) : htmlRenderView ? (
           <iframe
             className="html-preview-frame"
