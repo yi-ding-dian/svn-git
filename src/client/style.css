@@ -481,6 +481,8 @@ body {
 .sidebar-recent { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; border-radius: 6px; }
 .sidebar-recent.drop-active { outline: 2px dashed var(--accent); outline-offset: -2px; background: rgba(9,105,218,.08); }
 .recent-drop-hint { margin: 4px 8px; padding: 4px 6px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 0.78em; text-align: center; line-height: 1.4; }
+.recent-drop-tip { position: fixed; z-index: 400; max-width: 248px; padding: 6px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(0,0,0,.22); font-size: 12px; line-height: 1.5; color: var(--text); pointer-events: none; animation: recent-drop-tip-fade 3s ease forwards; }
+@keyframes recent-drop-tip-fade { 0% { opacity: 0; } 8% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
 .recent-drop-empty { margin: 6px 8px; padding: 8px 6px; border: 1px dashed var(--border); border-radius: 6px; color: var(--dim); font-size: 0.78em; text-align: center; line-height: 1.5; }
 .history-item {
   display: flex; align-items: center; gap: 6px;

@@ -306,6 +306,7 @@ export const shell = {
 
   // ---- 侧边栏：最近项目 ----
   'shell.recent.dropHint': 'Drop to add to Recent Projects (as folder project)',
+  'shell.recent.dropPickTip': 'The browser cannot read the folder path; please select the folder in the dialog that opens',
   'shell.recent.dropNotFolder': 'Only folders can be dropped as projects',
   'shell.recent.dropDesktopOnly': 'Cannot open the system folder picker here; use the desktop app window or open the project by typing its path',
   'shell.recent.dropEmptyHint': 'Drag a folder here to add it to Recent Projects',

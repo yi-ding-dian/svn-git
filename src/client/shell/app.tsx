@@ -534,6 +534,7 @@ export function App() {
               onOpenHistory={openHistoryItem}
               onDropFolders={openFoldersAsProjects}
               onPickFolder={pickFolderForRecent}
+              remote={shareStatus ? !shareStatus.local : false}
               onRemoveHistory={removeHistory}
               onSetFav={setFav}
               onSetRemark={setRemark}

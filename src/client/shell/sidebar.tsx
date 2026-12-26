@@ -228,6 +228,8 @@ export function Sidebar(props: {
   onDropFolders?: (paths: string[]) => void;
   /** 浏览器版拖入文件夹（拿不到本机路径）：弹系统目录选择框选原文件夹，作为 DIR 项目引用原目录加入并打开 */
   onPickFolder?: () => void;
+  /** 共享远程访问（非本机）：拖入最近项目不响应（和没有这个功能一样） */
+  remote?: boolean;
 }) {
   // 最近项目右键菜单（设常用 / 备注 / 浏览仓库 / 删除 / 取消）。remark/type 一并带出：
   // 菜单项要用它预填备注弹窗、决定是否显示「浏览仓库」（仅 SVN）
@@ -238,10 +240,23 @@ export function Sidebar(props: {
   const [remarkFor, setRemarkFor] = useState<{ path: string; scope?: string; name: string; current: string } | null>(null);
   /** 外部文件夹拖到最近项目区域：悬停高亮 + 松手按 DIR 项目加入并打开 */
   const [dropActive, setDropActive] = useState(false);
+  /** 浏览器模式松手位置的一次性提示（3 秒淡出）：随后弹系统目录选择框 */
+  const [dropTip, setDropTip] = useState<{ x: number; y: number } | null>(null);
+  const tipTimerRef = useRef<number | null>(null);
+  const pickTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (tipTimerRef.current) window.clearTimeout(tipTimerRef.current);
+      if (pickTimerRef.current) window.clearTimeout(pickTimerRef.current);
+    },
+    [],
+  );
   const isFileDrag = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
   const onRecentDragOver = (e: React.DragEvent) => {
     if (!isFileDrag(e)) return;
     e.preventDefault();
+    // 共享远程访客：静默阻止浏览器默认行为（不导航），但不做任何视觉反馈
+    if (props.remote) return;
     e.dataTransfer.dropEffect = 'copy';
     if (!dropActive) setDropActive(true);
   };
@@ -253,6 +268,7 @@ export function Sidebar(props: {
   const onRecentDrop = (e: React.DragEvent) => {
     if (!isFileDrag(e)) return;
     e.preventDefault();
+    if (props.remote) return; // 共享模式其他用户拖入不受理（无高亮、无提示、无弹框）
     setDropActive(false);
     // webkitGetAsEntry() 必须在 drop 事件同步阶段取（之后 dataTransfer 失效）
     const { folders, hasUnresolvedDir } = collectDroppedFolders(e.dataTransfer);
@@ -261,12 +277,18 @@ export function Sidebar(props: {
       return;
     }
     if (hasUnresolvedDir) {
-      // 浏览器拿不到本机路径：弹系统目录选择框选原文件夹（引用原目录，不复制）
-      if (props.onPickFolder) {
-        props.onPickFolder();
+      // 浏览器拿不到本机路径：先在松手位置提示（3 秒淡出），稍后弹系统目录选择框选原文件夹
+      if (!props.onPickFolder) {
+        props.onToast(t('shell.recent.dropDesktopOnly'), true);
         return;
       }
-      props.onToast(t('shell.recent.dropDesktopOnly'), true);
+      setDropTip({ x: e.clientX, y: e.clientY });
+      if (tipTimerRef.current) window.clearTimeout(tipTimerRef.current);
+      if (pickTimerRef.current) window.clearTimeout(pickTimerRef.current);
+      tipTimerRef.current = window.setTimeout(() => setDropTip(null), 3000);
+      pickTimerRef.current = window.setTimeout(() => {
+        props.onPickFolder?.();
+      }, 600);
       return;
     }
     // 拖的是文件 → 提示只收文件夹
@@ -814,6 +836,17 @@ export function Sidebar(props: {
         </Tooltip>
       </div>
         </>
+      )}
+      {dropTip && (
+        <div
+          className="recent-drop-tip"
+          style={{
+            left: Math.max(8, Math.min(dropTip.x + 12, window.innerWidth - 260)),
+            top: Math.max(8, Math.min(dropTip.y + 12, window.innerHeight - 80)),
+          }}
+        >
+          {t('shell.recent.dropPickTip')}
+        </div>
       )}
       {hideHint && (
         <div className="sidebar-hide-hint" style={{ left: hideHint.x, top: hideHint.y }}>

@@ -308,6 +308,7 @@ export const shell = {
 
   // ---- 侧边栏：最近项目 ----
   'shell.recent.dropHint': '松开放入最近项目（作为文件夹项目）',
+  'shell.recent.dropPickTip': '浏览器无法直接读取文件夹位置，请在弹出窗口中选择该文件夹',
   'shell.recent.dropNotFolder': '只能拖入文件夹作为项目',
   'shell.recent.dropDesktopOnly': '无法弹出系统目录选择框，请使用桌面应用窗口版拖入，或手动输入路径打开项目',
   'shell.recent.dropEmptyHint': '把文件夹拖到这里加入最近项目',
