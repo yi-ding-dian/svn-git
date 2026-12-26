@@ -307,6 +307,13 @@ export const shell = {
   'shell.theme.more': '更多主题 · 自定义配色',
 
   // ---- 侧边栏：最近项目 ----
+  'shell.recent.dropHint': '松开放入最近项目（作为文件夹项目）',
+  'shell.recent.dropNotFolder': '只能拖入文件夹作为项目',
+  'shell.recent.dropDesktopOnly': '当前浏览器不支持拖入文件夹，请使用桌面应用窗口版',
+  'shell.recent.importing': '正在导入文件夹「{name}」…',
+  'shell.recent.importFailed': '导入文件夹失败：{msg}',
+  'shell.recent.untitledFolder': '未命名文件夹',
+  'shell.recent.dropEmptyHint': '把文件夹拖到这里加入最近项目',
   'shell.recent.title': '最近项目',
   'shell.recent.invalid': '{path}（打不开，目录已删除或不是工作副本）',
   'shell.recent.tipRemark': '备注：{remark}',

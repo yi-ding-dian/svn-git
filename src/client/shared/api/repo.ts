@@ -386,7 +386,31 @@ export const postRepo = {
   /** 移除工作树 / 清理失效记录 */
   worktreeAction: (action: 'remove' | 'prune', path = '', force = false) =>
     api<VcsResult>('/api/worktree', json({ action, path, force })),
-  open: (dir: string) => api<{ ok: boolean; repo?: { root: string; type: 'svn' | 'git' } }>('/api/open', json({ path: dir })),
+  /** 浏览器拖入文件夹导入为新 DIR 项目：初始化导入目录（重名自动加 (2)…） */
+  folderImportInit: (name: string) =>
+    api<{ ok: boolean; dir: string; name: string }>('/api/folder-import/init', json({ name })),
+  /** 浏览器拖入文件夹导入：上传其中一个文件（dir=init 返回的绝对路径，rel=相对文件夹的路径） */
+  folderImportFile: async (dir: string, rel: string, file: File): Promise<void> => {
+    const qs = `dir=${encodeURIComponent(dir)}&path=${encodeURIComponent(rel)}`;
+    const res = await fetch(`/api/folder-import/file?${qs}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    });
+    let j: { ok?: boolean; error?: string } = {};
+    try {
+      j = (await res.json()) as { ok?: boolean; error?: string };
+    } catch {
+      /* 非 JSON */
+    }
+    if (!res.ok || !j.ok) throw new Error(j.error || `HTTP ${res.status}`);
+  },
+  /** 打开项目；asDir=true 强制按文件夹项目（DIR）打开（即使目录含 .git/.svn，拖入最近项目用） */
+  open: (dir: string, asDir?: boolean) =>
+    api<{ ok: boolean; repo?: { root: string; type: 'svn' | 'git' | 'dir' } }>(
+      '/api/open',
+      json(asDir ? { path: dir, asDir: true } : { path: dir }),
+    ),
   /** GitHub 新建仓库（⋯ 菜单，git 项目且 origin 尚未指向 github.com 时可用）。
    *  服务端用已存凭据调 GitHub API 建空仓库，成功后自动把 origin 指向新仓库。 */
   githubCreateRepo: (name: string, description: string, isPrivate: boolean) =>

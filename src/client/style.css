@@ -477,6 +477,11 @@ body {
 /* 最近项目列表：随可用高收缩、超出**列表内滚动**（用户定稿：项目多时滚列表，不裁「…」、
    也不把侧边栏/页面撑出滚动条）。项目 > RECENT_LIMIT 时另有单行紧凑模式 */
 .history-list { display: flex; flex-direction: column; gap: 3px; padding-top: 2px; flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+/* 最近项目区域：外部文件夹拖入投放 */
+.sidebar-recent { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; border-radius: 6px; }
+.sidebar-recent.drop-active { outline: 2px dashed var(--accent); outline-offset: -2px; background: rgba(9,105,218,.08); }
+.recent-drop-hint { margin: 4px 8px; padding: 4px 6px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 0.78em; text-align: center; line-height: 1.4; }
+.recent-drop-empty { margin: 6px 8px; padding: 8px 6px; border: 1px dashed var(--border); border-radius: 6px; color: var(--dim); font-size: 0.78em; text-align: center; line-height: 1.5; }
 .history-item {
   display: flex; align-items: center; gap: 6px;
   /* wrap + 第二行 flex-basis:100%：让「备注+时间」那行占满整行（含徽标下方那块）。

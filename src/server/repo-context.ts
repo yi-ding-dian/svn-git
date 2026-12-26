@@ -4,6 +4,8 @@
  *  （「当前项目 + 操作范围」已按浏览器会话隔离，见 viewer-context.ts）
  *  所有调用方必须从本模块导入，否则 preflight/remote/status 缓存会分裂成多份。
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { detectRepoOrDir } from '../vcs/detect.js';
 import { createVcs, type RepoInfo, type VcsResult } from '../vcs/index.js';
 import { loadConfig } from '../config.js';
@@ -19,8 +21,18 @@ export const  START_DIR = process.env.SVNGIT_DIR ?? process.cwd();
 
 export function  repoInfo(): RepoInfo | null {
   // 当前浏览器会话选中的项目（团队共享时各人独立）；没选过 / 非请求上下文回退启动默认
-  const sessionRoot = viewerRepo(currentViewerId())?.root;
+  const session = viewerRepo(currentViewerId());
+  const sessionRoot = session?.root;
   const dir = sessionRoot ?? process.env.SVNGIT_REPO_DIR ?? START_DIR;
+  // 会话显式按文件夹项目（DIR）打开（拖入最近项目的文件夹，即使含 .git/.svn）：不识别成版本库
+  if (session?.dir && sessionRoot) {
+    const abs = path.resolve(sessionRoot);
+    try {
+      if (fs.statSync(abs).isDirectory()) return { type: 'dir', root: abs, cwd: abs };
+    } catch {
+      /* 目录已不存在：按常规路径检测（返回 null 由调用方处理） */
+    }
+  }
   // 版本库优先；普通目录也允许作为「文件夹项目」打开（type='dir'，没有版本控制）
   const first = detectRepoOrDir(dir);
   if (first) return first;

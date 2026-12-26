@@ -7,7 +7,7 @@ import { Tooltip, TipHint } from '../ui/tooltip.js';
 import { RemarkModal } from '../repo/remark.js';
 import { THEMES, THEME_PINNED } from '../shared/themes.js';
 import { get, post, type HistoryItem, type ProjectProbe } from '../shared/api.js';
-import { baseName } from '../shared/utils.js';
+import { baseName, pathFromFile } from '../shared/utils.js';
 import { historyEntryKey, historyOpenPath } from '../repo/recent.js';
 import { startTask, useTasks, pollTransferProgress } from '../shared/tasks.js';
 import { isStatusScanBusy } from '../shared/status-scan-busy.js';
@@ -143,6 +143,37 @@ const SIDEBAR_COLLAPSED_W = 12;
 /** 拖到该宽度以下进入「松开隐藏」吸附（用户确认 80px） */
 const SIDEBAR_HIDE_THRESHOLD = 80;
 
+/** 拖入最近项目区域的外部内容分类：folders=桌面窗口版可用的本机路径；
+ *  dirEntries=浏览器版拿不到路径的文件夹目录项（之后复制导入到 ~/svn-git-projects）；files=非文件夹条目数。 */
+function collectDroppedFolders(dt: DataTransfer): {
+  folders: string[];
+  dirEntries: FileSystemDirectoryEntry[];
+  files: number;
+} {
+  const folders: string[] = [];
+  const dirEntries: FileSystemDirectoryEntry[] = [];
+  let files = 0;
+  const items = dt.items ? Array.from(dt.items).filter((it) => it.kind === 'file') : [];
+  const list = Array.from(dt.files);
+  for (let i = 0; i < list.length; i++) {
+    const f = list[i]!;
+    const entry = items[i]?.webkitGetAsEntry?.();
+    const p = pathFromFile(f);
+    if (entry?.isDirectory) {
+      if (p) folders.push(p);
+      else dirEntries.push(entry as FileSystemDirectoryEntry);
+    } else if (entry ? !entry.isDirectory : !p) {
+      files++;
+    } else if (p) {
+      // 判断不出是不是文件夹：有路径就按文件夹尝试（后端会校验必须是目录）
+      folders.push(p);
+    } else {
+      files++;
+    }
+  }
+  return { folders, dirEntries, files };
+}
+
 export function Sidebar(props: {
   view: View;
   history: HistoryItem[];
@@ -193,6 +224,10 @@ export function Sidebar(props: {
   onShowTip: (msg: string) => void;
   /** 最近项目下方的「＋ 打开项目」：打开项目选择弹窗（与顶栏 ⋯ 菜单里那个同一入口） */
   onOpenProject: () => void;
+  /** 把外部文件夹拖到最近项目区域：作为 DIR 项目加入最近项目并自动打开（桌面窗口版：用原路径） */
+  onDropFolders?: (paths: string[]) => void;
+  /** 浏览器版拖入文件夹：拿不到本机路径 → 导入为新 DIR 项目并打开（目录项由 drop 事件同步取出） */
+  onImportFolders?: (entries: FileSystemDirectoryEntry[]) => void;
 }) {
   // 最近项目右键菜单（设常用 / 备注 / 浏览仓库 / 删除 / 取消）。remark/type 一并带出：
   // 菜单项要用它预填备注弹窗、决定是否显示「浏览仓库」（仅 SVN）
@@ -201,6 +236,41 @@ export function Sidebar(props: {
   const rmMenuKey = rmMenu ? historyEntryKey(rmMenu) : null;
   // 备注弹窗（右键「备注」打开）：null = 关闭
   const [remarkFor, setRemarkFor] = useState<{ path: string; scope?: string; name: string; current: string } | null>(null);
+  /** 外部文件夹拖到最近项目区域：悬停高亮 + 松手按 DIR 项目加入并打开 */
+  const [dropActive, setDropActive] = useState(false);
+  const isFileDrag = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  const onRecentDragOver = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!dropActive) setDropActive(true);
+  };
+  const onRecentDragLeave = (e: React.DragEvent) => {
+    // 在子元素之间移动也会触发 dragleave：仍停在区域内就不取消高亮
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setDropActive(false);
+  };
+  const onRecentDrop = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    setDropActive(false);
+    // webkitGetAsEntry() 必须在 drop 事件同步阶段取（之后 dataTransfer 失效）
+    const { folders, dirEntries } = collectDroppedFolders(e.dataTransfer);
+    if (folders.length > 0) {
+      props.onDropFolders?.(folders);
+      return;
+    }
+    if (dirEntries.length > 0) {
+      if (props.onImportFolders) {
+        props.onImportFolders(dirEntries);
+        return;
+      }
+      props.onToast(t('shell.recent.dropDesktopOnly'), true);
+      return;
+    }
+    // 拖的是文件 → 提示只收文件夹
+    props.onToast(t('shell.recent.dropNotFolder'), true);
+  };
 
   // 最近项目仪表盘：路径 → 摘要状态。异步补上（先列表后状态，不阻塞渲染）；后端 30 秒缓存挡重复查询。
   // 依赖用"路径串"而非 history 数组——数组引用每次应用刷新都会新建，会让所有项目被无谓重查。
@@ -507,8 +577,15 @@ export function Sidebar(props: {
           </button>
         </Tooltip>
       </div>
-      {/* 最近项目：底部区域（版本号上方） */}
-      {props.history.length > 0 && (
+      {/* 最近项目：底部区域（版本号上方）；外部文件夹可拖到这里作为 DIR 项目加入 */}
+      <div
+        className={`sidebar-recent${dropActive ? ' drop-active' : ''}`}
+        onDragOver={onRecentDragOver}
+        onDragLeave={onRecentDragLeave}
+        onDrop={onRecentDrop}
+      >
+        {dropActive && <div className="recent-drop-hint">{t('shell.recent.dropHint')}</div>}
+      {props.history.length > 0 ? (
         <>
           {/* 最近项目：标题右侧的眼睛 = 状态行显隐开关（关掉后列表更干净；悬浮明细仍在） */}
           <div className="sidebar-title">
@@ -714,7 +791,17 @@ export function Sidebar(props: {
             )}
           </div>
         </>
+      ) : (
+        <>
+          <div className="sidebar-title">
+            <span>{t('shell.recent.title')}</span>
+          </div>
+          <div className="history-list">
+            <div className="recent-drop-empty">{t('shell.recent.dropEmptyHint')}</div>
+          </div>
+        </>
       )}
+      </div>
       {/* 打开项目：常驻在最近项目下方（没有历史记录时更要有这个入口） */}
       <div className="row" style={{ gap: 6, margin: '6px 10px 0 20px' }}>
         {/* 打开其它项目（选择目录） */}

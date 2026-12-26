@@ -233,6 +233,8 @@ export function App() {
     openCommitSelect,
     openRepoBrowse,
     openHistoryItem,
+    openFoldersAsProjects,
+    importFoldersAsProjects,
     touchHistory,
   } = useRepoActions({
     repo,
@@ -530,6 +532,8 @@ export function App() {
                 else setView(v);
               }}
               onOpenHistory={openHistoryItem}
+              onDropFolders={openFoldersAsProjects}
+              onImportFolders={importFoldersAsProjects}
               onRemoveHistory={removeHistory}
               onSetFav={setFav}
               onSetRemark={setRemark}

@@ -2,6 +2,7 @@
  *  本文件只做 HTTP 协议转换：持久化在 recent/history-store，远程探测在 recent/probe，
  *  就地更新在 recent/pull。 */
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { detectRepoOrDir, detectVcsOverlap } from '../../vcs/detect.js';
 import { probeProjectCached } from '../../vcs/probe.js';
@@ -32,21 +33,43 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           sendJson(res, 400, { error: t('srv.missingPath') });
           return true;
         }
-        const r = detectRepoOrDir(dir);
-        if (!r) {
-          // {dir} 不是目录
-          sendJson(res, 400, { error: t('srv.notWc', { dir }) });
-          return true;
+        // asDir：强制按文件夹项目（DIR）打开——即使目录含 .git/.svn 也不识别成版本库
+        // （拖入最近项目的文件夹；打开后由 DIR 项目内的横幅提示可升级为正式项目）
+        const asDir = body.asDir === true;
+        let r;
+        if (asDir) {
+          const abs = path.resolve(dir);
+          let isDir = false;
+          try {
+            isDir = fs.statSync(abs).isDirectory();
+          } catch {
+            isDir = false;
+          }
+          if (!isDir) {
+            // {dir} 不是目录
+            sendJson(res, 400, { error: t('srv.notWc', { dir }) });
+            return true;
+          }
+          r = { type: 'dir' as const, root: abs, cwd: abs };
+        } else {
+          const hit = detectRepoOrDir(dir);
+          if (!hit) {
+            // {dir} 不是目录
+            sendJson(res, 400, { error: t('srv.notWc', { dir }) });
+            return true;
+          }
+          r = hit;
         }
         // 记录操作范围：打开的目录相对仓库根(子项目);打开根目录则为空(全仓库)
-        const scope = dir === r.root ? '' : path.relative(r.root, dir);
+        const scopeAbs = path.resolve(dir);
+        const scope = scopeAbs === r.root ? '' : path.relative(r.root, scopeAbs);
         // **只切换当前浏览器会话的项目**：团队共享时，其它在线用户的当前项目不受影响。
         // 不再改 process.env.SVNGIT_REPO_DIR —— 那是进程全局的，会被所有新会话继承。
-        setViewerRepo(currentViewerId() ?? LOCAL_VIEWER, r.root, scope);
+        setViewerRepo(currentViewerId() ?? LOCAL_VIEWER, r.root, scope, asDir);
         // 最近项目同时记住操作范围：下次从侧栏点开直接回到子项目，不用重新逐级选择
         addHistory({ path: r.root, type: r.type, scope: scope || undefined });
-        // .git / .svn 并存（同目录或嵌套）：让前端打开后弹窗提醒核实（每次打开都提示）
-        sendJson(res, 200, { ok: true, repo: r, overlap: detectVcsOverlap(r.cwd) ?? null });
+        // .git / .svn 并存（同目录或嵌套）：让前端打开后弹窗提醒核实（每次打开都提示）；asDir 不提示（按文件夹项目）
+        sendJson(res, 200, { ok: true, repo: r, overlap: asDir ? null : detectVcsOverlap(r.cwd) ?? null });
         return true;
       }
       if (p === '/api/history') {

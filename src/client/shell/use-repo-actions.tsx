@@ -43,6 +43,39 @@ const OP_BUSY_KEY: Record<Op, I18nKey> = {
   'fs-move': 'shell.busy.fsMove',
 };
 
+/** 浏览器拖入目录项：readEntries 一次最多返回 100 条，必须循环读到空，否则大目录会漏文件 */
+function readAllDirEntries(reader: FileSystemDirectoryReader): Promise<FileSystemEntry[]> {
+  return new Promise((resolve, reject) => {
+    const acc: FileSystemEntry[] = [];
+    const step = () =>
+      reader.readEntries((batch) => {
+        if (batch.length === 0) resolve(acc);
+        else {
+          acc.push(...batch);
+          step();
+        }
+      }, reject);
+    step();
+  });
+}
+
+/** 递归收集拖入文件夹内的文件（相对该文件夹的路径 + File） */
+async function walkDroppedFolder(
+  entry: FileSystemDirectoryEntry,
+  prefix: string,
+  out: { rel: string; file: File }[],
+): Promise<void> {
+  const children = await readAllDirEntries(entry.createReader());
+  for (const child of children) {
+    if (child.isFile) {
+      const file = await new Promise<File>((res, rej) => (child as FileSystemFileEntry).file(res, rej));
+      out.push({ rel: prefix + child.name, file });
+    } else if (child.isDirectory) {
+      await walkDroppedFolder(child as FileSystemDirectoryEntry, `${prefix}${child.name}/`, out);
+    }
+  }
+}
+
 export interface RepoActionsOptions {
   repo: RepoInfo | null;
   unpushedCount: number | null;
@@ -149,6 +182,77 @@ export function useRepoActions(opts: RepoActionsOptions) {
       }
     },
     [refresh, loadHistory, showToast, setOnboard, setInfo, setInvalidPaths, setModal, setOpenTick] // 均为稳定 setter
+  );
+
+  /** 拖入最近项目的文件夹：作为 DIR 项目加入最近项目并自动打开第一个（其余只加入列表）。
+   *  强制 dir 类型——即使文件夹含 .git/.svn 也不识别成版本库；打开后由 DIR 项目内横幅提示可升级为正式项目。 */
+  const openFoldersAsProjects = useCallback(
+    async (paths: string[]) => {
+      const list = paths.map((p) => p.trim()).filter(Boolean);
+      if (list.length === 0) return;
+      try {
+        // 切项目前挂起当前文件预览/编辑现场（与点击最近项目同一套）
+        const snap = captureActiveSession();
+        if (snap) addSession(snap);
+        await post.open(list[0]!, true);
+        const r = await get.info();
+        if (!r.type) {
+          // 打开失败
+          showToast(t('shell.repo.openFailed'), true);
+          return;
+        }
+        for (const p of list.slice(1)) await post.history(p, 'dir');
+        setInfo(r);
+        setOnboard(null);
+        setOpenTick((n) => n + 1); // 重挂载文件视图
+        refresh();
+        loadHistory();
+      } catch (e) {
+        showToast((e as Error).message, true);
+      }
+    },
+    [refresh, loadHistory, showToast, setOnboard, setInfo, setOpenTick] // 均为稳定 setter
+  );
+
+  /** 浏览器版拖入文件夹：拿不到本机路径 → 复制导入到 ~/svn-git-projects/<文件夹名>/ 成为新 DIR 项目，
+   *  再加到最近项目并自动打开第一个（其余只加入列表）。 */
+  const importFoldersAsProjects = useCallback(
+    async (entries: FileSystemDirectoryEntry[]) => {
+      if (entries.length === 0) return;
+      try {
+        // 切项目前挂起当前文件预览/编辑现场
+        const snap = captureActiveSession();
+        if (snap) addSession(snap);
+        const importedDirs: string[] = [];
+        for (const entry of entries) {
+          const name = entry.name || t('shell.recent.untitledFolder');
+          showToast(t('shell.recent.importing', { name }));
+          const init = await post.folderImportInit(name);
+          const files: { rel: string; file: File }[] = [];
+          await walkDroppedFolder(entry, '', files);
+          for (const f of files) await post.folderImportFile(init.dir, f.rel, f.file);
+          importedDirs.push(init.dir);
+        }
+        const first = importedDirs[0];
+        if (!first) return;
+        for (const dir of importedDirs.slice(1)) await post.history(dir, 'dir');
+        await post.open(first, true);
+        const r = await get.info();
+        if (!r.type) {
+          // 打开失败
+          showToast(t('shell.repo.openFailed'), true);
+          return;
+        }
+        setInfo(r);
+        setOnboard(null);
+        setOpenTick((n) => n + 1); // 重挂载文件视图
+        refresh();
+        loadHistory();
+      } catch (e) {
+        showToast(t('shell.recent.importFailed', { msg: (e as Error).message }), true);
+      }
+    },
+    [refresh, loadHistory, showToast, setOnboard, setInfo, setOpenTick] // 均为稳定 setter
   );
 
   /** 内容区点击 = "还在用这个项目"：刷新它在最近项目里的时间戳（后端按 path 更新 lastOpened）。
@@ -875,6 +979,8 @@ export function useRepoActions(opts: RepoActionsOptions) {
     openCommitSelect,
     openRepoBrowse,
     openHistoryItem,
+    openFoldersAsProjects,
+    importFoldersAsProjects,
     touchHistory,
   };
 }

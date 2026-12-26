@@ -84,6 +84,8 @@ interface ViewerRepo {
   root: string;
   /** 操作范围（相对仓库根的子项目；空 = 整个仓库） */
   scope: string;
+  /** 强制按文件夹项目（DIR）打开：即使目录含 .git/.svn 也不识别成版本库（拖入最近项目用） */
+  dir?: boolean;
 }
 
 const als = new AsyncLocalStorage<string>();
@@ -117,10 +119,10 @@ export function viewerRepo(viewerId: string | null): ViewerRepo | null {
 }
 
 /** 切换当前会话的项目（/api/open 调用）；其它会话不受影响 */
-export function setViewerRepo(viewerId: string, root: string, scope: string): void {
+export function setViewerRepo(viewerId: string, root: string, scope: string, dir = false): void {
   // 删了再插：保持 Map 的插入顺序，超出上限时淘汰最早的那条
   repos.delete(viewerId);
-  repos.set(viewerId, { root, scope });
+  repos.set(viewerId, dir ? { root, scope, dir: true } : { root, scope });
   while (repos.size > MAX_VIEWER_REPOS) {
     const oldest = repos.keys().next().value;
     if (oldest == null) break;
