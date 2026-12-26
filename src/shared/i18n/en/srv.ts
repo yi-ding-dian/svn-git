@@ -35,8 +35,7 @@ export const srv = {
   'srv.fileNotFoundAt': 'File not found: {path}',
   'srv.unsupportedOp': 'This operation is not supported for the current repository',
   // Local build: no build script / another build already running for this repo
-  'srv.folderImportBadName': 'Invalid folder name',
-  'srv.folderImportDirInvalid': 'Import directory is invalid or missing',
+  'srv.pickDirTitle': 'Select project folder',
   'srv.localBuildNotFound': 'No build script found (supported: deploy/build.sh, build.sh, or .bat/.cmd variants)',
   'srv.localBuildRunning': 'A build is already running; wait for it to finish or cancel it',
   'srv.localBuildScriptOutside': 'The build script must be inside the current repository',

@@ -144,14 +144,14 @@ const SIDEBAR_COLLAPSED_W = 12;
 const SIDEBAR_HIDE_THRESHOLD = 80;
 
 /** 拖入最近项目区域的外部内容分类：folders=桌面窗口版可用的本机路径；
- *  dirEntries=浏览器版拿不到路径的文件夹目录项（之后复制导入到 ~/svn-git-projects）；files=非文件夹条目数。 */
+ *  hasUnresolvedDir=浏览器版拿不到路径的文件夹（松手后弹系统目录选择框选原文件夹）；files=非文件夹条目数。 */
 function collectDroppedFolders(dt: DataTransfer): {
   folders: string[];
-  dirEntries: FileSystemDirectoryEntry[];
+  hasUnresolvedDir: boolean;
   files: number;
 } {
   const folders: string[] = [];
-  const dirEntries: FileSystemDirectoryEntry[] = [];
+  let hasUnresolvedDir = false;
   let files = 0;
   const items = dt.items ? Array.from(dt.items).filter((it) => it.kind === 'file') : [];
   const list = Array.from(dt.files);
@@ -161,7 +161,7 @@ function collectDroppedFolders(dt: DataTransfer): {
     const p = pathFromFile(f);
     if (entry?.isDirectory) {
       if (p) folders.push(p);
-      else dirEntries.push(entry as FileSystemDirectoryEntry);
+      else hasUnresolvedDir = true;
     } else if (entry ? !entry.isDirectory : !p) {
       files++;
     } else if (p) {
@@ -171,7 +171,7 @@ function collectDroppedFolders(dt: DataTransfer): {
       files++;
     }
   }
-  return { folders, dirEntries, files };
+  return { folders, hasUnresolvedDir, files };
 }
 
 export function Sidebar(props: {
@@ -226,8 +226,8 @@ export function Sidebar(props: {
   onOpenProject: () => void;
   /** 把外部文件夹拖到最近项目区域：作为 DIR 项目加入最近项目并自动打开（桌面窗口版：用原路径） */
   onDropFolders?: (paths: string[]) => void;
-  /** 浏览器版拖入文件夹：拿不到本机路径 → 导入为新 DIR 项目并打开（目录项由 drop 事件同步取出） */
-  onImportFolders?: (entries: FileSystemDirectoryEntry[]) => void;
+  /** 浏览器版拖入文件夹（拿不到本机路径）：弹系统目录选择框选原文件夹，作为 DIR 项目引用原目录加入并打开 */
+  onPickFolder?: () => void;
 }) {
   // 最近项目右键菜单（设常用 / 备注 / 浏览仓库 / 删除 / 取消）。remark/type 一并带出：
   // 菜单项要用它预填备注弹窗、决定是否显示「浏览仓库」（仅 SVN）
@@ -255,14 +255,15 @@ export function Sidebar(props: {
     e.preventDefault();
     setDropActive(false);
     // webkitGetAsEntry() 必须在 drop 事件同步阶段取（之后 dataTransfer 失效）
-    const { folders, dirEntries } = collectDroppedFolders(e.dataTransfer);
+    const { folders, hasUnresolvedDir } = collectDroppedFolders(e.dataTransfer);
     if (folders.length > 0) {
       props.onDropFolders?.(folders);
       return;
     }
-    if (dirEntries.length > 0) {
-      if (props.onImportFolders) {
-        props.onImportFolders(dirEntries);
+    if (hasUnresolvedDir) {
+      // 浏览器拿不到本机路径：弹系统目录选择框选原文件夹（引用原目录，不复制）
+      if (props.onPickFolder) {
+        props.onPickFolder();
         return;
       }
       props.onToast(t('shell.recent.dropDesktopOnly'), true);

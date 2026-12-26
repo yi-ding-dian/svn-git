@@ -307,10 +307,7 @@ export const shell = {
   // ---- 侧边栏：最近项目 ----
   'shell.recent.dropHint': 'Drop to add to Recent Projects (as folder project)',
   'shell.recent.dropNotFolder': 'Only folders can be dropped as projects',
-  'shell.recent.dropDesktopOnly': 'This browser does not support dropping folders; use the desktop app window',
-  'shell.recent.importing': 'Importing folder "{name}"…',
-  'shell.recent.importFailed': 'Failed to import folder: {msg}',
-  'shell.recent.untitledFolder': 'Untitled folder',
+  'shell.recent.dropDesktopOnly': 'Cannot open the system folder picker here; use the desktop app window or open the project by typing its path',
   'shell.recent.dropEmptyHint': 'Drag a folder here to add it to Recent Projects',
   'shell.recent.title': 'Recent Projects',
   'shell.recent.invalid': '{path} (cannot open: directory deleted or not a working copy)',

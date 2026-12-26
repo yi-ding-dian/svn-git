@@ -14,15 +14,8 @@
  *
  *  目录结构由调用方保留在 path 里（拖入 foo/bar/a.txt → path=foo/bar/a.txt，落在 <dir>/foo/bar/a.txt）。
  *  不做大小限制（流式写盘不占内存），磁盘满/写失败时删掉半截文件避免留下损坏文件。
- *
- *  浏览器版拖入文件夹作为新 DIR 项目（拿不到本机绝对路径，只能复制导入）：
- *  - POST /api/folder-import/init  body={name}                 → { dir, name }
- *    在 ~/svn-git-projects/ 下新建目录（重名自动加 (2)… 不覆盖已有项目）
- *  - POST /api/folder-import/file?dir=&path=  body=文件原始字节 → { ok }
- *    写入该导入目录内对应相对路径（保留子目录结构）
- */
+ * */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type http from 'node:http';
@@ -40,27 +33,6 @@ function targetOf(repoRoot: string, dir: string, rel: string): string | null {
   if (!rel || path.isAbsolute(rel) || path.isAbsolute(dir)) return null;
   const abs = path.resolve(repoRoot, dir, rel);
   return inRepoRoot(repoRoot, abs) ? abs : null;
-}
-
-/** 浏览器拖入文件夹的导入根目录：~/svn-git-projects（每个拖入的文件夹成为其中一个 DIR 项目） */
-function projectsRoot(): string {
-  return path.join(os.homedir(), 'svn-git-projects');
-}
-
-/** 文件夹名净化：去掉路径分隔符/控制字符/Windows 非法字符，避免拼出目录外路径 */
-function sanitizeFolderName(raw: string): string {
-  const base = raw
-    .replace(/[\\/]+/g, ' ')
-    .split('')
-    .filter((ch) => {
-      const code = ch.charCodeAt(0);
-      return code >= 0x20 && code !== 0x7f && !'<>:"|?*'.includes(ch);
-    })
-    .join('')
-    .trim()
-    .replace(/^\.+/, '') // 去掉前导点：避免生成 "." / ".." 或以点开头的目录名
-    .trim();
-  return base.slice(0, 100);
 }
 
 /** 同名时的备用名：a.txt → a (1).txt → a (2).txt …… */
@@ -295,71 +267,6 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     return true;
   }
 
-  // ---------- 浏览器版拖入文件夹：导入为新 DIR 项目（~/svn-git-projects/<名>） ----------
-  // 初始化：建导入目录（重名自动加 (2)…，不覆盖已有项目）
-  if (p === '/api/folder-import/init' && req.method === 'POST') {
-    const body = await readBody(req);
-    const name = sanitizeFolderName(String(body.name ?? ''));
-    if (!name) {
-      sendJson(res, 400, { error: t('srv.folderImportBadName') });
-      return true;
-    }
-    const root = projectsRoot();
-    let finalName = name;
-    let dir = path.join(root, finalName);
-    try {
-      fs.mkdirSync(root, { recursive: true });
-      for (let i = 2; fs.existsSync(dir) && i < 1000; i++) {
-        finalName = `${name} (${i})`;
-        dir = path.join(root, finalName);
-      }
-      fs.mkdirSync(dir);
-    } catch (e) {
-      // 写入失败: {msg}
-      sendJson(res, 500, { error: t('srv.writeFailed', { msg: (e as Error).message }) });
-      return true;
-    }
-    sendJson(res, 200, { ok: true, dir, name: finalName });
-    return true;
-  }
-
-  // 导入目录内写入一个文件（body = 原始字节，流式落盘）
-  if (p === '/api/folder-import/file' && req.method === 'POST') {
-    const root = path.resolve(projectsRoot());
-    const dirRaw = url.searchParams.get('dir') ?? '';
-    const rel = url.searchParams.get('path') ?? '';
-    const dir = path.resolve(dirRaw);
-    if (!dirRaw || !path.isAbsolute(dirRaw) || dir === root || !inRepoRoot(root, dir)) {
-      req.resume();
-      sendJson(res, 403, { error: MSG_PATH_OUT_OF_BOUNDS() });
-      return true;
-    }
-    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
-      req.resume();
-      sendJson(res, 400, { error: t('srv.folderImportDirInvalid') });
-      return true;
-    }
-    if (!rel || path.isAbsolute(rel)) {
-      req.resume();
-      sendJson(res, 403, { error: MSG_PATH_OUT_OF_BOUNDS() });
-      return true;
-    }
-    const abs = path.resolve(dir, rel);
-    if (abs === dir || !inRepoRoot(dir, abs)) {
-      req.resume();
-      sendJson(res, 403, { error: MSG_PATH_OUT_OF_BOUNDS() });
-      return true;
-    }
-    try {
-      await pipeToFile(req, abs);
-    } catch (e) {
-      // 写入失败: {msg}
-      sendJson(res, 500, { ok: false, error: t('srv.writeFailed', { msg: (e as Error).message }) });
-      return true;
-    }
-    sendJson(res, 200, { ok: true });
-    return true;
-  }
 
   return false;
 }

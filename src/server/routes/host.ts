@@ -3,6 +3,7 @@
  *  （名字不叫 sys：项目里已有 src/platform/ 做平台抽象，"系统"太笼统，容易和它撞语义。） */
 
 import fs from 'node:fs';
+import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { detectRepo } from '../../vcs/detect.js';
@@ -20,6 +21,61 @@ import { vcsOf, START_DIR } from '../repo-context.js';
 import { MSG_PATH_OUT_OF_BOUNDS } from '../errors.js';
 import { t } from '../../shared/i18n/index.js';
 import type { RepoInfo } from '../../vcs/index.js';
+
+/** 纯 node（浏览器/--browser 模式）的系统目录选择框：Linux zenity/kdialog、Windows PowerShell、macOS osascript。
+ *  Electron 打包版走注入的 pickDirHandler，不经过这里。取消返回 path=null；环境没有可用工具返回 unsupported。 */
+function pickDirSystem(): Promise<{ path: string | null; unsupported: boolean }> {
+  const title = t('srv.pickDirTitle');
+  return new Promise((resolve) => {
+    const tryCmd = (cmd: string, args: string[], onOut: (out: string) => string | null, next: () => void) => {
+      const child = spawn(cmd, args, { windowsHide: true });
+      let out = '';
+      let err = '';
+      let done = false;
+      child.stdout.on('data', (d) => (out += d.toString()));
+      child.stderr.on('data', (d) => (err += d.toString()));
+      child.on('error', () => {
+        if (done) return;
+        done = true;
+        next(); // 命令不存在（ENOENT）→ 试下一个
+      });
+      child.on('close', (code) => {
+        if (done) return;
+        done = true;
+        if (code === 0) resolve({ path: onOut(out), unsupported: false });
+        else if (code === 1 || /cancel/i.test(err)) resolve({ path: null, unsupported: false }); // 用户取消
+        else next();
+      });
+    };
+    if (process.platform === 'win32') {
+      const ps = [
+        'Add-Type -AssemblyName System.Windows.Forms;',
+        '$f = New-Object System.Windows.Forms.FolderBrowserDialog;',
+        `$f.Description = '${title.replace(/'/g, "''")}';`,
+        "if ($f.ShowDialog() -eq 'OK') { Write-Output $f.SelectedPath }",
+      ].join(' ');
+      tryCmd('powershell.exe', ['-NoProfile', '-STA', '-Command', ps], (o) => o.trim() || null, () =>
+        resolve({ path: null, unsupported: true }),
+      );
+      return;
+    }
+    if (process.platform === 'darwin') {
+      tryCmd(
+        'osascript',
+        ['-e', `POSIX path of (choose folder with prompt "${title.replace(/"/g, '\\"')}")`],
+        (o) => o.trim().replace(/\/+$/, '') || null,
+        () => resolve({ path: null, unsupported: true }),
+      );
+      return;
+    }
+    // Linux：zenity 优先，其次 kdialog
+    tryCmd('zenity', ['--file-selection', '--directory', `--title=${title}`], (o) => o.trim().split('\n')[0]?.trim() || null, () => {
+      tryCmd('kdialog', ['--title', title, '--getexistingdirectory', os.homedir()], (o) => o.trim() || null, () =>
+        resolve({ path: null, unsupported: true }),
+      );
+    });
+  });
+}
 
 /** 系统目录选择器（Electron dialog 注入；纯 node 为 null） */
 let pickDirHandler: (() => Promise<string | null>) | null = null;
@@ -179,13 +235,13 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       }
 
       if (p === '/api/pick-dir') {
-        // 系统目录选择对话框（Electron 打包版可用；纯 node 返回不支持）
-        if (!pickDirHandler) {
-          sendJson(res, 200, { path: null, unsupported: true });
+        // 系统目录选择对话框：Electron 用注入的 dialog；浏览器/纯 node 模式用系统工具（zenity/kdialog/PowerShell/osascript）
+        if (pickDirHandler) {
+          const picked = await pickDirHandler();
+          sendJson(res, 200, { path: picked, unsupported: false });
           return true;
         }
-        const picked = await pickDirHandler();
-        sendJson(res, 200, { path: picked, unsupported: false });
+        sendJson(res, 200, await pickDirSystem());
         return true;
       }
 

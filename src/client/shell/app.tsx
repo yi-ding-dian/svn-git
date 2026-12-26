@@ -234,7 +234,7 @@ export function App() {
     openRepoBrowse,
     openHistoryItem,
     openFoldersAsProjects,
-    importFoldersAsProjects,
+    pickFolderForRecent,
     touchHistory,
   } = useRepoActions({
     repo,
@@ -533,7 +533,7 @@ export function App() {
               }}
               onOpenHistory={openHistoryItem}
               onDropFolders={openFoldersAsProjects}
-              onImportFolders={importFoldersAsProjects}
+              onPickFolder={pickFolderForRecent}
               onRemoveHistory={removeHistory}
               onSetFav={setFav}
               onSetRemark={setRemark}

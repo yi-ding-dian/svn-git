@@ -53,7 +53,7 @@ const LOCAL_ONLY_PATHS = new Set([
   '/api/ssh-identity',
   '/api/github-ssh-key-add',
 ]);
-const LOCAL_ONLY_PREFIXES = ['/api/local-build', '/api/deploy', '/api/folder-import'];
+const LOCAL_ONLY_PREFIXES = ['/api/local-build', '/api/deploy'];
 
 export interface AccessResult {
   ok: boolean;

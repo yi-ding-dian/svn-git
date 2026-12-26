@@ -386,25 +386,6 @@ export const postRepo = {
   /** 移除工作树 / 清理失效记录 */
   worktreeAction: (action: 'remove' | 'prune', path = '', force = false) =>
     api<VcsResult>('/api/worktree', json({ action, path, force })),
-  /** 浏览器拖入文件夹导入为新 DIR 项目：初始化导入目录（重名自动加 (2)…） */
-  folderImportInit: (name: string) =>
-    api<{ ok: boolean; dir: string; name: string }>('/api/folder-import/init', json({ name })),
-  /** 浏览器拖入文件夹导入：上传其中一个文件（dir=init 返回的绝对路径，rel=相对文件夹的路径） */
-  folderImportFile: async (dir: string, rel: string, file: File): Promise<void> => {
-    const qs = `dir=${encodeURIComponent(dir)}&path=${encodeURIComponent(rel)}`;
-    const res = await fetch(`/api/folder-import/file?${qs}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: file,
-    });
-    let j: { ok?: boolean; error?: string } = {};
-    try {
-      j = (await res.json()) as { ok?: boolean; error?: string };
-    } catch {
-      /* 非 JSON */
-    }
-    if (!res.ok || !j.ok) throw new Error(j.error || `HTTP ${res.status}`);
-  },
   /** 打开项目；asDir=true 强制按文件夹项目（DIR）打开（即使目录含 .git/.svn，拖入最近项目用） */
   open: (dir: string, asDir?: boolean) =>
     api<{ ok: boolean; repo?: { root: string; type: 'svn' | 'git' | 'dir' } }>(
