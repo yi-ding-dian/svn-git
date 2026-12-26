@@ -3,7 +3,7 @@ import React from 'react';
 import { t } from '../../../shared/i18n/index.js';
 import { CODE_DESC, codeRank, type FsEntry } from '../../shared/api.js';
 import { formatFileSize } from '../../shared/format-size.js';
-import { CodeBadge, DirBadge, TreeConflictBadge, type TreeConflictState } from '../badges.js';
+import { CodeBadge, DirBadge, SymlinkMark, TreeConflictBadge, symlinkTip, type TreeConflictState } from '../badges.js';
 import { GridIcon, IconLock } from '../../ui/icons.js';
 import { Tooltip } from '../../ui/tooltip.js';
 import { ThumbIcon } from './thumb.js';
@@ -59,7 +59,7 @@ export function GridItem(props: {
       draggable={!props.renaming} /* 就地改名时不可拖：否则输入框里没法用鼠标选中文字 */
       onDragStart={props.onDragStart}
       onDragEnd={props.onDragEnd}
-      className={`grid-item ${props.focused || props.multi ? 'selected' : ''} ${props.searchHit ? 'search-hit' : ''}${props.pulse ? ' file-pulse' : ''}${e.miss ? ' miss' : ''}${props.dropHover ? ' dir-drop-hover' : ''}${props.clipCut ? ' clip-cut' : ''}${props.dragSrc ? ' drag-src' : ''}`}
+      className={`grid-item ${props.focused || props.multi ? 'selected' : ''} ${props.searchHit ? 'search-hit' : ''}${props.pulse ? ' file-pulse' : ''}${e.miss ? ' miss' : ''}${e.linkBroken ? ' link-broken' : ''}${props.dropHover ? ' dir-drop-hover' : ''}${props.clipCut ? ' clip-cut' : ''}${props.dragSrc ? ' drag-src' : ''}`}
       ref={props.rowRef}
       onMouseEnter={props.onMouseEnter}
       onMouseLeave={props.onMouseLeave}
@@ -109,12 +109,13 @@ export function GridItem(props: {
           // 从 {path} 移动/重命名而来
         >
           {props.renaming ?? e.name}
+          {!props.renaming && e.isSymlink && <SymlinkMark target={e.linkTarget} broken={e.linkBroken} showTooltip={false} />}
         </span>
       </Tooltip>
       <AccessMark readable={e.readable} writable={e.writable} isDir={e.isDir} />
       {!e.isDir ? (
         <span className="dim small nowrap">
-          {formatFileSize(e.size)}
+          {e.linkBroken ? <span style={{ color: 'var(--err)' }}>{t('fs.symlink.broken')}</span> : formatFileSize(e.size)}
           {/* 磁盘大小 + 「未保存」：草稿只在本机，大小列不能代表编辑中的内容 */}
           {props.draft && <span className="draft-mark" title={t('fs.draft.tip')}> · {t('fs.draft.mark')}</span>}
         </span>
@@ -149,6 +150,10 @@ export interface TipData {
   miss?: boolean;
   /** 编辑器里有未保存草稿（磁盘上没有这些内容） */
   draft?: boolean;
+  /** 符号链接（linkBroken = 目标不存在）：悬浮卡显示目标路径 */
+  isSymlink?: boolean;
+  linkTarget?: string;
+  linkBroken?: boolean;
   /** 独立检出的工作副本：父工作副本未跟踪它，状态按它自己的工作副本显示 */
   nestedWc?: boolean;
   /** 树冲突（undefined = 不是冲突）；tcItem 带复制源明细（该目录是从哪个版本复制来的） */
@@ -278,7 +283,13 @@ export function FileTipCard(props: { tip: TipData | null; statusEnabled?: boolea
         <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>
           {tip.isDir
             ? tip.dirSizeText
-            : `${tip.size !== undefined ? formatFileSize(tip.size) : ''}${tip.size !== undefined && tip.mtime ? ' · ' : ''}${tip.mtime ?? ''}`}
+            : `${tip.size !== undefined ? (tip.linkBroken ? t('fs.symlink.broken') : formatFileSize(tip.size)) : ''}${tip.size !== undefined && tip.mtime ? ' · ' : ''}${tip.mtime ?? ''}`}
+        </div>
+      )}
+      {/* 符号链接：完整目标路径（失效链接标红说明） */}
+      {tip.isSymlink && (
+        <div style={{ fontSize: 11, marginBottom: 4, wordBreak: 'break-all', color: tip.linkBroken ? 'var(--err)' : 'var(--dim)' }}>
+          {symlinkTip(tip.linkTarget, tip.linkBroken)}
         </div>
       )}
       {/* 权限位 / 所有者（Linux/WSL；Windows 上没有这两个字段） */}

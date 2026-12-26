@@ -49,6 +49,33 @@ async function nestedWcOf(
   }
 }
 
+/** 符号链接展示信息（/api/fs 返回给前端标链环 + 悬浮看目标） */
+interface SymlinkInfo {
+  isSymlink: true;
+  /** 链接指向的目标路径（readlink 原样，去掉 Windows 的 \\?\ / \??\ 设备前缀） */
+  linkTarget?: string;
+  /** 目标不存在（失效链接）：stat 跟随失败，条目仍保留展示 */
+  linkBroken?: boolean;
+}
+
+/** 采集符号链接信息：是否链接由 readdir 的 Dirent 给出（省一次 lstat）；
+ *  targetStat 为 null 表示跟随链接 stat 失败 → 判为失效链接。
+ *  Windows 的目录联接（junction）同样被 Dirent 标成符号链接，一并生效。 */
+function symlinkInfoOf(absPath: string, isLink: boolean, targetStat: fs.Stats | null): SymlinkInfo | null {
+  if (!isLink) return null;
+  let linkTarget: string | undefined;
+  try {
+    linkTarget = fs.readlinkSync(absPath).replace(/^(\\\\\?\\|\\\?\?\\)/, '');
+  } catch {
+    /* 读不到目标路径：仍标成链接，只是悬浮提示里没有目标 */
+  }
+  return {
+    isSymlink: true,
+    ...(linkTarget ? { linkTarget } : null),
+    ...(targetStat ? null : { linkBroken: true }),
+  };
+}
+
 function aggregateNestedWc(st: { code: string }[]): { code: string; codes?: string[]; count?: number; unversioned: number } {
   const ops = new Set<string>();
   let count = 0;
@@ -491,25 +518,35 @@ export async function handle(ctx: Ctx): Promise<boolean> {
     // 大 SVN 工作副本每个目录都跑一遍全量 svn status / status --no-ignore，是预加载慢的主因；
     // 状态徽标等用户真正进入目录时由正常请求补齐，目录树缓存照样秒开。
     if (url.searchParams.get('light') === '1') {
-      let names: string[];
+      let dirEntries: fs.Dirent[];
       try {
-        names = fs.readdirSync(abs);
+        dirEntries = fs.readdirSync(abs, { withFileTypes: true });
       } catch (err) {
         sendJson(res, 500, { error: t('srv.readDirFailed', { msg: (err as Error).message }) });
         return true;
       }
       const dirs: string[] = [];
       const files: string[] = [];
-      const meta = new Map<string, { size: number; mtime: string; perm?: string; owner?: string; mode?: number; readable?: boolean; writable?: boolean }>();
-      for (const n of names) {
+      const meta = new Map<string, { size: number; mtime: string; perm?: string; owner?: string; mode?: number; readable?: boolean; writable?: boolean } & Partial<SymlinkInfo>>();
+      for (const ent of dirEntries) {
+        const n = ent.name;
         const p = path.join(abs, n);
-        let st: fs.Stats;
+        let st: fs.Stats | null = null;
         try {
           st = fs.statSync(p);
         } catch {
-          continue;
+          /* 可能是失效的符号链接，下面按 linkBroken 判定是否保留 */
         }
-        meta.set(n, { size: st.size, mtime: fmtMtime(st.mtimeMs), ...fileMeta(st), ...accessFlags(p) });
+        const link = symlinkInfoOf(p, ent.isSymbolicLink(), st);
+        if (!st) {
+          if (!link?.linkBroken) continue;
+          try {
+            st = fs.lstatSync(p);
+          } catch {
+            continue;
+          }
+        }
+        meta.set(n, { size: link?.linkBroken ? 0 : st.size, mtime: fmtMtime(st.mtimeMs), ...fileMeta(st), ...accessFlags(p), ...(link ?? null) });
         if (st.isDirectory()) {
           dirs.push(n);
         } else {
@@ -522,11 +559,11 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         // 目录：size 保持 0（不统计目录大小），mtime 用目录自身的修改时间（列表「修改时间」列）
         ...dirs.map((name) => {
           const m = meta.get(name)!;
-          return { name, isDir: true, size: 0, mtime: m.mtime, code: '', perm: m.perm, owner: m.owner, mode: m.mode, readable: m.readable, writable: m.writable };
+          return { name, isDir: true, size: 0, mtime: m.mtime, code: '', perm: m.perm, owner: m.owner, mode: m.mode, readable: m.readable, writable: m.writable, isSymlink: m.isSymlink, linkTarget: m.linkTarget, linkBroken: m.linkBroken };
         }),
         ...files.map((name) => {
           const m = meta.get(name)!;
-          return { name, isDir: false, size: m.size, mtime: m.mtime, code: '', perm: m.perm, owner: m.owner, mode: m.mode, readable: m.readable, writable: m.writable };
+          return { name, isDir: false, size: m.size, mtime: m.mtime, code: '', perm: m.perm, owner: m.owner, mode: m.mode, readable: m.readable, writable: m.writable, isSymlink: m.isSymlink, linkTarget: m.linkTarget, linkBroken: m.linkBroken };
         }),
       ];
       sendJson(res, 200, { dir: rel, abs, root: repo.root, entries, ...(detectedRepo ? { detectedRepo } : {}) });
@@ -560,28 +597,39 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           ).map((i) => ({ ...i, path: `${statusRootRel}/${i.path}` }))
         : await getStatusCached(repo, force, rel)
     ) as { path: string; code: string; isDir: boolean; treeConflicted?: boolean; origPath?: string }[];
-    const entries: { name: string; isDir: boolean; size: number; mtime: string; code: string; origPath?: string; count?: number; codes?: string[]; unversionedCount?: number; miss?: boolean; treeConflicted?: boolean; innerTreeConflict?: boolean; nestedWc?: boolean; readable?: boolean; writable?: boolean }[] = [];
-    let names: string[];
+    const entries: ({ name: string; isDir: boolean; size: number; mtime: string; code: string; origPath?: string; count?: number; codes?: string[]; unversionedCount?: number; miss?: boolean; treeConflicted?: boolean; innerTreeConflict?: boolean; nestedWc?: boolean; readable?: boolean; writable?: boolean } & Partial<SymlinkInfo>)[] = [];
+    let dirEntries: fs.Dirent[];
     try {
-      names = fs.readdirSync(abs);
+      dirEntries = fs.readdirSync(abs, { withFileTypes: true });
     } catch (err) {
       // 无法读取目录: {msg}
       sendJson(res, 500, { error: t('srv.readDirFailed', { msg: (err as Error).message }) });
       return true;
     }
+    const names = dirEntries.map((d) => d.name);
+    const symlinkNames = new Set(dirEntries.filter((d) => d.isSymbolicLink()).map((d) => d.name));
     // 目录/文件分离：提前到这里——下面的忽略合批预取需要子目录清单，
     // 且必须赶在"祖先链忽略判定"之前完成，否则那里又会逐级各自 spawn 一次 git。
     const prefix = rel ? rel + '/' : '';
     const dirs: string[] = [];
     const files: string[] = [];
+    /** 符号链接展示信息（目标路径 / 是否失效），key 为条目名；普通条目不在表内 */
+    const linkMeta = new Map<string, SymlinkInfo>();
     for (const n of names) {
       const p = path.join(abs, n);
       let st: fs.Stats;
       try {
         st = fs.statSync(p);
       } catch {
+        // 失效的符号链接（目标不存在）：仍保留条目并标记，避免凭空消失
+        if (!symlinkNames.has(n)) continue;
+        const link = symlinkInfoOf(p, true, null);
+        if (link) linkMeta.set(n, link);
+        files.push(n);
         continue;
       }
+      const link = symlinkInfoOf(p, symlinkNames.has(n), st);
+      if (link) linkMeta.set(n, link);
       (st.isDirectory() ? dirs : files).push(n);
     }
     dirs.sort(compareName);
@@ -831,15 +879,23 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         innerTreeConflict: innerConflict || undefined,
         nestedWc: nestedWcChild || undefined,
         ...dirMeta,
+        ...(linkMeta.get(d) ?? null),
       });
     }
     for (const f of files) {
       const p = path.join(abs, f);
+      const link = linkMeta.get(f);
       let st: fs.Stats;
       try {
         st = fs.statSync(p);
       } catch {
-        continue;
+        // 失效链接：stat 跟随失败，用 lstat 拿自身信息继续展示（大小置 0）
+        if (!link?.linkBroken) continue;
+        try {
+          st = fs.lstatSync(p);
+        } catch {
+          continue;
+        }
       }
       const relFile = prefix + f;
       // svn 的 dirSelf（整个目录不在版本库/被排除）：内部残留的 !/A 等条目不可信，一律 ?
@@ -863,7 +919,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
       entries.push({
         name: f,
         isDir: false,
-        size: st.size,
+        size: link?.linkBroken ? 0 : st.size,
         mtime: fmtMtime(st.mtimeMs),
         code,
         // 重命名带出来源（列表 tooltip 用；提交时后端自己按路径补全，前端不参与）
@@ -872,6 +928,7 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         treeConflicted: it?.treeConflicted || undefined,
         ...fileMeta(st),
         ...accessFlags(p),
+        ...(link ?? null),
       });
     }
     // 合并 status 中磁盘已删除的条目：磁盘不存在但版本库有记录 → 显示缺失/删除标识（虚拟行）

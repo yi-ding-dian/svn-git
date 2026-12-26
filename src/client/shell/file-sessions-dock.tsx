@@ -44,6 +44,17 @@ const DRAG_THRESHOLD = 5;
 /** 未拖动过的胶囊默认堆叠间距（px） */
 const STACK_GAP = 56;
 
+/** 秒 → m:ss / h:mm:ss（胶囊显示已看到的媒体进度用） */
+function formatDuration(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const total = Math.floor(sec);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
 export function FileSessionsDock(props: {
   onOpen: (s: FileSession) => void;
   /** 打开文件所在目录（切到项目、进入目录并选中文件，不打开预览） */
@@ -122,6 +133,8 @@ export function FileSessionsDock(props: {
       <div className="fsessions">
         {sessions.map((s, index) => {
           const key = `${s.root}:${s.rel}`;
+          // 媒体会话：第三行显示已看到的时间；原文等其它查看不显示状态（只留项目名 + 文件名）
+          const mediaState = s.kind !== 'dir' && s.time != null ? formatDuration(s.time) : '';
           const state =
             s.kind === 'dir'
               ? '' // 目录书签不显示状态（用 📁 前缀区分）
@@ -131,14 +144,19 @@ export function FileSessionsDock(props: {
                   : t('fs.session.editing')
                 : s.mode === 'md' || s.mode === 'html'
                   ? t('fs.session.preview')
-                  : ''; // 原文查看不显示状态（只留项目名 + 文件名）
+                  : mediaState;
+          // 媒体会话悬浮提示带完整进度（已看到 / 总时长 · 是否在播放）
+          const mediaInfo =
+            s.kind !== 'dir' && s.time != null
+              ? `${formatDuration(s.time)}${s.duration != null ? ` / ${formatDuration(s.duration)}` : ''}${s.playing ? ` · ${t('fs.session.playing')}` : ''}`
+              : '';
           return (
             <button
               key={key}
               className={`fsession${draggingKey === key ? ' dragging' : ''}${menu && `${menu.s.root}:${menu.s.rel}` === key ? ' selected' : ''}`}
               style={styleOf(key, index)}
               data-session-pill={key}
-              title={`${s.root}\n${s.rel}${state ? `\n${state}` : ''}`}
+              title={`${s.root}\n${s.rel}${mediaInfo ? `\n${mediaInfo}` : state ? `\n${state}` : ''}`}
               onPointerDown={(e) => onDown(e, key)}
               onPointerMove={onMove}
               onPointerUp={onUp}

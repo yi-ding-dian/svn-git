@@ -2,7 +2,7 @@
 import React from 'react';
 import { t } from '../../../shared/i18n/index.js';
 import { formatFileSize } from '../../shared/format-size.js';
-import { CodeBadge, DirBadge, TreeConflictBadge } from '../badges.js';
+import { CodeBadge, DirBadge, SymlinkMark, TreeConflictBadge } from '../badges.js';
 import { IconLock, MiniIcon } from '../../ui/icons.js';
 import { ThumbIcon } from './thumb.js';
 import { AccessMark } from './access-mark.js';
@@ -54,7 +54,7 @@ export function TreeRow(props: {
       draggable={!props.renaming} /* 就地改名时不可拖：否则输入框里没法用鼠标选中文字 */
       onDragStart={props.onDragStart}
       onDragEnd={props.onDragEnd}
-      className={`tree-row ${props.searchHit ? 'search-hit' : ''}${props.pulse ? ' file-pulse' : ''}${row.miss ? ' miss' : ''}${props.dropHover ? ' dir-drop-hover' : ''}${props.clipCut ? ' clip-cut' : ''}${props.dragSrc ? ' drag-src' : ''}`}
+      className={`tree-row ${props.searchHit ? 'search-hit' : ''}${props.pulse ? ' file-pulse' : ''}${row.miss ? ' miss' : ''}${row.linkBroken ? ' link-broken' : ''}${props.dropHover ? ' dir-drop-hover' : ''}${props.clipCut ? ' clip-cut' : ''}${props.dragSrc ? ' drag-src' : ''}`}
       style={{
         paddingLeft: 8 + row.depth * 18,
         background: props.focused || props.multi ? 'var(--panel2)' : undefined,
@@ -111,6 +111,7 @@ export function TreeRow(props: {
       <span className="fs-name-wrap">
       <span className={`name ${row.isDir ? 'dir' : 'file'}`} style={{ color: statusColor(row.isDir ? row.codes?.[0] : row.code) }}>
         {props.renaming ?? row.name}
+        {!props.renaming && row.isSymlink && <SymlinkMark target={row.linkTarget} broken={row.linkBroken} />}
         {/* 磁盘上没有、只存在编辑器草稿里的修改：大小列（0 B 等）照磁盘显示，靠这个标记说明 */}
         {!props.renaming && props.draft && <span className="draft-mark" title={t('fs.draft.tip')}> · {t('fs.draft.mark')}</span>}
         {/* （{n} 项） */}
@@ -140,7 +141,7 @@ export function TreeRow(props: {
           大小给固定宽度，否则 "9 B" / "1.2 MB" 长度不同会把行数列推得参差不齐 */}
       {(!props.filtered || row.lines != null) && !row.isDir && (
         <span className="dim small nowrap" style={row.lines != null ? { width: 68, textAlign: 'right' } : undefined}>
-          {formatFileSize(row.size)}
+          {row.linkBroken ? <span style={{ color: 'var(--err)' }}>{t('fs.symlink.broken')}</span> : formatFileSize(row.size)}
         </span>
       )}
       {(!props.filtered || row.lines != null) && !row.isDir && <span className="dim small nowrap" style={{ width: 110 }}>{row.mtime}</span>}

@@ -657,6 +657,9 @@ body {
   vertical-align: middle; white-space: nowrap;
 }
 .access-mark.unreadable { color: var(--err); background: rgba(248, 81, 73, .12); }
+/* 符号链接标记：紧跟名字后的链环图标（失效链接标红）；不参与文字省略，悬浮看目标路径 */
+.symlink-mark { display: inline-flex; align-items: center; vertical-align: middle; margin-left: 3px; color: var(--dim); flex-shrink: 0; }
+.symlink-mark.broken { color: var(--err); }
 /* 修改权限弹窗 */
 .chmod-perm { margin-bottom: 6px; font-family: var(--code-font, Consolas, monospace); font-size: 12px; line-height: 1.7; }
 .chmod-perm-after { color: var(--accent); }
@@ -679,6 +682,9 @@ body {
 /* 磁盘缺失条目（svn '!' / git " D"）：虚化渲染，提示已在磁盘上缺失 */
 .tree-row.miss { opacity: .6; }
 .tree-row.miss .name { font-style: italic; }
+/* 失效的符号链接（目标不存在）：整行淡化，链环标红 + 大小列显示「链接失效」 */
+.tree-row.link-broken { opacity: .65; }
+.grid-item.link-broken { opacity: .65; }
 
 .arrow { color: var(--dim); width: 14px; text-align: center; flex-shrink: 0; }
 .arrow-toggle { cursor: pointer; border-radius: 3px; }

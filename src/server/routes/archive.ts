@@ -314,10 +314,19 @@ export async function handle(ctx: Ctx): Promise<boolean> {
         await extractTar(fileAbs, destAbs, kind, { signal: ac.signal, onProgress, created });
       }
       invalidateStatusCache(repo.root);
+      // 本次解压创建的顶层条目名（相对解压目标目录）：前端解压完成后据此选中/高亮解压出的内容
+      const topItems = new Set<string>();
+      for (const c of created) {
+        const rel = path.relative(destAbs, c);
+        if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;
+        const first = rel.split(path.sep)[0];
+        if (first) topItems.add(first);
+      }
       sendJson(res, 200, {
         ok: true,
         dir: path.relative(repo.root, destAbs),
         files: created.length,
+        items: [...topItems],
       });
     } catch (e) {
       // 半成品清理：记录的都是本次新建的路径（预检已保证目标原本不存在）

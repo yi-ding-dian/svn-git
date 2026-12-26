@@ -86,6 +86,12 @@ export interface FsEntry {
   /** 按服务进程用户实际权限判定（fs.access）：false 时行上标「只读」/「不可读」 */
   readable?: boolean;
   writable?: boolean;
+  /** 符号链接（Windows 软链接/目录联接、Linux symlink）：名字后显示链环，悬浮看目标 */
+  isSymlink?: boolean;
+  /** 链接指向的目标路径（后端 readlink，已去掉 Windows \\?\ 前缀） */
+  linkTarget?: string;
+  /** 链接目标不存在（失效链接）：条目仍保留，灰化并提示 */
+  linkBroken?: boolean;
 }
 
 export interface FsData {
@@ -411,7 +417,7 @@ export const postFilesystem = {
     ),
   /** 解压到 destDir（相对仓库根）：目标已存在任一条目时后端整批拒绝。 */
   archiveExtract: (file: string, destDir: string, signal?: AbortSignal) =>
-    api<{ ok: boolean; dir?: string; files?: number; error?: string; conflicts?: string[]; canceled?: boolean }>(
+    api<{ ok: boolean; dir?: string; files?: number; items?: string[]; error?: string; conflicts?: string[]; canceled?: boolean }>(
       '/api/archive-extract',
       json({ file, destDir }, signal),
     ),

@@ -2,7 +2,7 @@
 import React from 'react';
 import { t } from '../../shared/i18n/index.js';
 import { CODE_DESC } from '../shared/api.js';
-import { IconExternal } from '../ui/icons.js';
+import { IconExternal, IconSymlink } from '../ui/icons.js';
 import { Tooltip } from '../ui/tooltip.js';
 
 function CodeBadge({ code, title, onClick }: { code: string; title?: string; onClick?: (e: React.MouseEvent) => void }) {
@@ -119,6 +119,23 @@ function TreeConflictBadge({ state, inner, innerCount, onClick }: { state: TreeC
       ⚠{num ? <span className="tc-num">{num}</span> : null}
     </span>
   );
+}
+
+/** 符号链接的悬浮提示文本（列表/树/网格/悬浮卡/详情共用） */
+export function symlinkTip(target?: string, broken?: boolean): string {
+  if (broken) return target ? t('fs.symlink.tipBroken', { target }) : t('fs.symlink.tipBrokenUnknown');
+  return target ? t('fs.symlink.tip', { target }) : t('fs.symlink.tipUnknown');
+}
+
+/** 符号链接标记：紧跟名字的链环图标，悬浮显示链接目标；失效链接标红。
+ *  showTooltip=false：网格里悬浮卡已显示目标，不再叠一层图标提示 */
+export function SymlinkMark({ target, broken, size = 12, showTooltip = true }: { target?: string; broken?: boolean; size?: number; showTooltip?: boolean }) {
+  const mark = (
+    <span className={`symlink-mark${broken ? ' broken' : ''}`}>
+      <IconSymlink size={size} />
+    </span>
+  );
+  return showTooltip ? <Tooltip content={symlinkTip(target, broken)}>{mark}</Tooltip> : mark;
 }
 
 export { CodeBadge, DirBadge, TreeConflictBadge };
