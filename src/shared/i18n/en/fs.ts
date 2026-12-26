@@ -696,6 +696,8 @@ export const fs = {
   'fs.pv.openInBrowserTitle': 'Open in the system default browser (full interactivity / debugging)',
   'fs.pv.viewRaw': '📄 View Source',
   'fs.pv.previewToggle': '👁 Preview',
+  // "More" menu that collects low-frequency toolbar buttons when the window is narrow
+  'fs.pv.more': '⋯ More',
   // Markdown preview content layout: centered (same reading column as fullscreen) / left (fill the pane)
   'fs.pv.mdLayoutCenter': '↔ Center',
   'fs.pv.mdLayoutLeft': '⇤ Left',

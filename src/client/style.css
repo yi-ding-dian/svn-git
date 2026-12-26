@@ -2088,6 +2088,15 @@ mark.dom-search-hit.active {
 /* 工具栏自带底色压在文档区上方：md 阅读主题可能把文档染成深色，而界面可能是浅色，
    工具栏跟着文档走会看不见按钮字 */
 .pv-full > .row { padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--border); }
+/* 预览工具栏：单行不换行（窄窗口由 preview-pane 把低频按钮收进「⋯ 更多」，见 .pv-sec）；
+   文件名与说明/提示文本可收缩省略，其余按钮不缩——不再整排掉到第二行、把「返回列表」挤成孤儿 */
+.pv-toolbar { overflow-x: auto; }
+.pv-toolbar > * { flex-shrink: 0; }
+.pv-toolbar > .pv-fname,
+.pv-toolbar > .pv-hint,
+.pv-toolbar > .dim.small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-toolbar > .dim.small:empty { display: none; }
+.pv-toolbar[data-compact="1"] .pv-sec { display: none; }
 /* 文档区铺满工具栏以下（去掉卡片边框/圆角）；md 阅读列居中/靠左统一由 .pv-md-center 决定
    （全屏与非全屏用同一个布局偏好，用户要求全屏也能切换） */
 .pv-full .diff { border: 0; border-radius: 0; }

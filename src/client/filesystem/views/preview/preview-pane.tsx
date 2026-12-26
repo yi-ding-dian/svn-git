@@ -11,7 +11,7 @@ import { get, post } from '../../../shared/api.js';
 import { rawTabPath } from '../../../shared/tab-context.js';
 import { detectHtmlPreviewIssue, type HtmlPreviewIssue } from '../../../../shared/html-preview.js';
 import { isImeComposing } from '../../../shared/utils.js';
-import { ContextMenu } from '../../../ui/context-menu.js';
+import { ContextMenu, type CtxMenuItem } from '../../../ui/context-menu.js';
 import { ConfirmModal } from '../../../ui/prompt.js';
 import { Tooltip } from '../../../ui/tooltip.js';
 import { IconExternal, IconRename } from '../../../ui/icons.js';
@@ -236,9 +236,11 @@ export function PreviewPane(props: Props) {
       setFull(true);
       // md 文件进全屏默认进渲染预览（全屏就是用来读的；想改原文可在全屏里切「查看原文」）。
       // 编辑态不切：正文在 textarea 里，预览按钮另有语义。
-      if (isMd && !editing) setMdPreview(true);
+      // 追溯中不切：全屏要继续看追溯（渲染预览会盖掉追溯逐行视图）
+      if (isMd && !editing && !blameMode) setMdPreview(true);
       // HTML 进全屏同样默认进渲染预览（与 md 一致）
-      if (isHtml && !editing) setHtmlPreview(true);
+      // 追溯中不切：全屏要继续看追溯（渲染预览会盖掉追溯逐行视图）
+      if (isHtml && !editing && !blameMode) setHtmlPreview(true);
       return;
     }
     if (fromDiffRef.current) props.onExitFull?.();
@@ -348,6 +350,18 @@ export function PreviewPane(props: Props) {
   const [domSearchHits, setDomSearchHits] = useState(0);
   const mdRenderView = !editing && mdPreview && isMd;
   const htmlRenderView = !editing && htmlPreview && isHtml;
+  /** 追溯逐行视图只在原文里显示：进入渲染预览（md/html）时自动退出追溯，
+   *  避免追溯按钮还亮着、正文却被渲染预览盖住（看不到追溯信息） */
+
+  useEffect(() => {
+    if (blameMode && (mdRenderView || htmlRenderView)) void toggleBlame();
+  }, [blameMode, mdRenderView, htmlRenderView, toggleBlame]);
+  /** 点「追溯」：md/html 渲染预览下先自动切回原文，再进入追溯（追溯按源码行标注） */
+  const onToggleBlame = () => {
+    if (!blameMode && mdPreview) setMdPreview(false);
+    if (!blameMode && htmlPreview) setHtmlPreview(false);
+    void toggleBlame();
+  };
   /** 无法在站内 iframe 预览的 HTML（依赖构建工具/开发服务器入口）：用于自动切原文并给出提示 */
   const htmlPreviewIssue: HtmlPreviewIssue | null = useMemo(
     () => (isHtml && text && textRel === target.rel ? detectHtmlPreviewIssue(text) : null),
@@ -386,6 +400,57 @@ export function PreviewPane(props: Props) {
   const editOutlineItems = useSourceOutline(editing ? editTocText : '', target.name, editing && !isMd);
   /** md 阅读主题的 inline 变量（只打给 md 的预览容器；「跟随界面」为 undefined 不覆盖） */
   const mdVars = isMd ? mdThemeVars(mdTheme) : undefined;
+
+  /** 预览工具栏自适应：窄窗口放不下时把低频按钮收进「⋯ 更多」，主操作常驻一行（宽屏仍平铺，
+   *  不出现「更多」按钮）。此前整排 flexWrap 换行，窗口小一点就会把「返回列表」单独挤到下一行 */
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const [compactBar, setCompactBar] = useState(false);
+  const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
+  /** 展开态工具栏的自然宽度：收起后靠它判断窗口变宽了没有（够宽就恢复平铺） */
+  const barFullWRef = useRef(0);
+  /** 工具栏内容签名：换文件/切模式后按钮集合变了 → 先把收起态复位，再按展开态重新量一次 */
+  const barSig = [
+    target.rel, editing, isMd, mdPreview, htmlRenderView, full, blameMode, officeKind ?? '',
+    fileEnc, Boolean(target.img), Boolean(target.media), Boolean(target.archive),
+    outlineItems.length, tocItems.length, editOutlineItems.length, editTocItems.length, officeToc.length,
+  ].join('|');
+  const barSigRef = useRef(barSig);
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const sigChanged = barSigRef.current !== barSig;
+    barSigRef.current = barSig;
+    if (compactBar && sigChanged) {
+      setCompactBar(false); // 按钮集合变了：先恢复平铺，下一轮 effect 重新量
+      return;
+    }
+    const measure = () => {
+      // 所需宽度 = 各子项自然宽之和（文件名/提示被省略号截断时 scrollWidth 仍是全文宽）+ 间距；
+      // 不能用 scrollWidth（文件名/提示可收缩，溢不出容器，永远判成"放得下"）
+      const gap = parseFloat(getComputedStyle(el).columnGap || getComputedStyle(el).gap || '0') || 0;
+      let need = 0;
+      let count = 0;
+      for (const k of Array.from(el.children) as HTMLElement[]) {
+        const cs = getComputedStyle(k);
+        if (cs.position === 'fixed' || cs.display === 'none') continue; // 菜单浮层不算占位
+        count++;
+        // 说明/键盘提示（可省略、可隐藏）不算必需宽度：优先截断它们，别为一段提示把按钮收进菜单
+        if (k.classList.contains('pv-hint') || (k.classList.contains('dim') && k.classList.contains('small'))) continue;
+        need += Math.max(k.scrollWidth, k.offsetWidth);
+      }
+      need += gap * Math.max(0, count - 1);
+      if (!compactBar) {
+        barFullWRef.current = need;
+        if (need > el.clientWidth + 1) setCompactBar(true);
+        return;
+      }
+      if (barFullWRef.current > 0 && el.clientWidth >= barFullWRef.current) setCompactBar(false);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [compactBar, barSig]);
 
   /** 文档目录：md 渲染完成后从 **DOM** 提取标题（见 use-md-toc），并给它们挂上锚点 id。
    *  mdTheme 也要入依赖：切 md 主题会重设 innerHTML，锚点 id 得重新挂。 */
@@ -1039,6 +1104,112 @@ export function PreviewPane(props: Props) {
   // ---------- 原文预览搜索 ----------
   const previewLines = useMemo(() => (displayText ?? '').split('\n'), [displayText]);
 
+  /** md 正文布局切换（居中 / 靠左）：全屏与非全屏各记各的 */
+  const toggleMdLayout = () => {
+    const next: MdLayout = viewLayout === 'center' ? 'left' : 'center';
+    if (full) {
+      setMdFullLayout(next);
+      saveFullMdLayout(next);
+    } else {
+      setMdLayout(next);
+      saveMdLayout(next);
+    }
+  };
+  /** 工具栏「更多」菜单（仅窄窗口收起时）：低频操作收进来，主操作仍常驻工具栏 */
+  const moreItems: CtxMenuItem[] = [];
+  if (!editing) {
+    if (!isMd && !target.img && !target.media && !target.archive && !officeKind && !htmlRenderView && outlineItems.length > 0) {
+      moreItems.push({
+        label: `☰ ${t('fs.pv.outlineCount', { n: outlineItems.length })}`,
+        title: t('fs.pv.outlineTitle'),
+        action: (e) => setOutlinePop({ x: e?.clientX ?? 0, y: (e?.clientY ?? 0) + 4 }),
+      });
+    }
+    if (isMd) {
+      moreItems.push({
+        label: mdTheme === 'follow' ? t('fs.pv.themeBtn') : t('fs.pv.themeBtnNamed', { name: mdThemeName(mdTheme) }),
+        title: t('fs.pv.mdThemeTitle'),
+        action: (e) => setMdThemePop({ x: e?.clientX ?? 0, y: (e?.clientY ?? 0) + 4 }),
+      });
+    }
+    moreItems.push({
+      label: t('fs.pv.later'),
+      title: t('fs.pv.laterTip'),
+      action: (e) => later({ x: e?.clientX ?? 0, y: e?.clientY ?? 0 }),
+    });
+    if (isMd && mdPreview) {
+      moreItems.push({
+        label: viewLayout === 'center' ? t('fs.pv.mdLayoutLeft') : t('fs.pv.mdLayoutCenter'),
+        title: t('fs.pv.mdLayoutTitle'),
+        action: () => toggleMdLayout(),
+      });
+    }
+    if (isMd && mdPreview && full && viewLayout === 'left' && !tocDockOpen) {
+      moreItems.push({
+        label: `▥ ${t('fs.pv.mdGutterButton')}`,
+        title: t('fs.pv.mdGutterTitle'),
+        action: (e) => setGutterMenu({ x: e?.clientX ?? 0, y: (e?.clientY ?? 0) + 4 }),
+      });
+    }
+    if (officeKind && !props.remote) {
+      moreItems.push({
+        label: t('fs.pv.openWith'),
+        title: t('fs.pv.openWithTitle'),
+        action: (e) => {
+          if (e) void openEditMenu(e);
+        },
+      });
+    }
+    if (isHtml && !props.remote) {
+      moreItems.push({
+        label: `🌐 ${t('fs.pv.openInBrowser')}`,
+        title: t('fs.pv.openInBrowserTitle'),
+        action: () => openHtmlInBrowser(),
+      });
+    }
+    if ((officeKind === 'docx' || officeKind === 'pdf') && officeToc.length > 0) {
+      moreItems.push({
+        label: `☰ ${t('fs.pv.tocCount', { n: officeToc.length })}`,
+        title: tocDockOpen ? t('fs.pv.tocDockHide') : t('fs.pv.tocDockShow'),
+        action: () => setMdTocDock(!tocDockOpen),
+      });
+    }
+  } else {
+    // 编辑态：主操作「预览 / 全屏编辑 / 保存 / 返回」常驻，其余收进「更多」
+    moreItems.push({
+      label: t('fs.pv.later'),
+      title: t('fs.pv.laterTip'),
+      action: (e) => later({ x: e?.clientX ?? 0, y: e?.clientY ?? 0 }),
+    });
+    if (!isMd && editOutlineItems.length > 0) {
+      moreItems.push({
+        label: `☰ ${t('fs.pv.outlineCount', { n: editOutlineItems.length })}`,
+        title: t('fs.pv.outlineTitle'),
+        action: (e) => setEditOutlinePop({ x: e?.clientX ?? 0, y: (e?.clientY ?? 0) + 4 }),
+      });
+    }
+    if (isMd && editTocItems.length > 0) {
+      moreItems.push({
+        label: `☰ ${t('fs.pv.tocCount', { n: editTocItems.length })}`,
+        title: t('fs.pv.tocTitle'),
+        action: (e) => setEditTocPop({ x: e?.clientX ?? 0, y: (e?.clientY ?? 0) + 4 }),
+      });
+    }
+  }
+  /** 窄窗口工具栏的「⋯ 更多」按钮（宽屏不渲染；没有可收起的项也不渲染） */
+  const moreButton =
+    compactBar && moreItems.length > 0 ? (
+      <button
+        className={`mini${moreMenu ? ' primary' : ''}`}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setMoreMenu((v) => (v ? null : { x: r.left, y: r.bottom + 4 }));
+        }}
+      >
+        {t('fs.pv.more')}
+      </button>
+    ) : null;
+
   // 内容搜索跳入：文本就绪后把定位行滚到视野中间。**不用 smooth**——行离得远时平滑滚动要滚很久，
   // 用户还会以为界面在卡；直接跳到位（block:'center'）更快也更明确
   useEffect(() => {
@@ -1099,10 +1270,15 @@ export function PreviewPane(props: Props) {
           )}
         </div>
       ) : null}
-      <div className="row" style={{ marginBottom: full ? 0 : 8, flexWrap: 'wrap' }}>
-        <span className="dim">{target.name}</span>
-        {note && <span className="small" style={{ color: 'var(--accent)' }}>ℹ {note}</span>}
-        {fileEnc && (
+      <div
+        className="row pv-toolbar"
+        ref={barRef}
+        data-compact={compactBar ? '1' : undefined}
+        style={{ marginBottom: full ? 0 : 8, flexWrap: 'nowrap' }}
+      >
+        <span className="dim pv-fname" title={target.name}>{target.name}</span>
+        {note && !compactBar && <span className="small pv-hint" style={{ color: 'var(--accent)' }}>ℹ {note}</span>}
+        {fileEnc && !compactBar && (
           // 该文件不是 UTF-8 编码，预览按此编码解码显示；保存时会按原编码写回
           <Tooltip content={t('fs.pv.encTip')}>
             <span className="small dim">
@@ -1150,15 +1326,16 @@ export function PreviewPane(props: Props) {
           <button className="mini" onClick={() => setSearchActive(true)}>{t('fs.pv.searchBtn')}</button>
         ))}
         {/* 编辑态「稍后看」：紧挨搜索按钮（与浏览态的位置习惯一致） */}
-        {editing && (
+        {editing && !compactBar && (
           <Tooltip content={t('fs.pv.laterTip')}>
-            <button className="mini" onClick={(e) => later({ x: e.clientX, y: e.clientY })}>{t('fs.pv.later')}</button>
+            <button className="mini pv-sec" onClick={(e) => later({ x: e.clientX, y: e.clientY })}>{t('fs.pv.later')}</button>
+
           </Tooltip>
         )}
         {!editing && (
           <>
         {/* 代码大纲（非 md）：函数 / 类 / 方法，点一条滚到对应行 */}
-        {!isMd && !target.img && !target.media && !target.archive && !officeKind && !htmlRenderView && outlineItems.length > 0 && (
+        {!compactBar && !isMd && !target.img && !target.media && !target.archive && !officeKind && !htmlRenderView && outlineItems.length > 0 && (
           <Tooltip content={t('fs.pv.outlineTitle')}>
             <button
               className={`mini${outlinePop ? ' primary' : ''}`}
@@ -1185,7 +1362,7 @@ export function PreviewPane(props: Props) {
           !target.archive && (
           <button
             className={`mini ${blameMode ? 'primary' : ''}`}
-            onClick={() => void toggleBlame()}
+            onClick={onToggleBlame}
             // 逐行标注提交/作者
             title={t('fs.pv.blameTitle')}
           >
@@ -1197,7 +1374,7 @@ export function PreviewPane(props: Props) {
           // md 阅读主题：只改文档区配色，界面主题不受影响
           <Tooltip content={t('fs.pv.mdThemeTitle')}>
             <button
-              className={`mini ${mdTheme !== 'follow' ? 'primary' : ''}`}
+              className={`mini pv-sec ${mdTheme !== 'follow' ? 'primary' : ''}`}
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
                 setMdThemePop({ x: r.left, y: r.bottom + 4 });
@@ -1210,9 +1387,9 @@ export function PreviewPane(props: Props) {
         )}
         {/* 稍后看：把当前文件挂到右侧胶囊，回到列表 */}
         <Tooltip content={t('fs.pv.laterTip')}>
-          <button className="mini" onClick={(e) => later({ x: e.clientX, y: e.clientY })}>{t('fs.pv.later')}</button>
+          <button className="mini pv-sec" onClick={(e) => later({ x: e.clientX, y: e.clientY })}>{t('fs.pv.later')}</button>
         </Tooltip>
-        {isMd && mdPreview && (
+        {!compactBar && isMd && mdPreview && (
           // 正文布局（紧挨主题按钮，全屏也显示）：居中（默认，1280px 阅读列）/ 靠左（铺满）
           <Tooltip content={t('fs.pv.mdLayoutTitle')}>
             <button
@@ -1233,7 +1410,7 @@ export function PreviewPane(props: Props) {
             </button>
           </Tooltip>
         )}
-        {isMd && mdPreview && full && viewLayout === 'left' && !tocDockOpen && (
+        {!compactBar && isMd && mdPreview && full && viewLayout === 'left' && !tocDockOpen && (
           // 全屏 + 靠左：右侧留白比例（满宽 / 1/5 / 1/4 / 1/3），给目录浮层腾地方；非全屏不提供。
           // 左侧目录栏展开时不需要（目录已在左边占位），按钮随之隐藏。
           <Tooltip content={t('fs.pv.mdGutterTitle')}>
@@ -1260,7 +1437,7 @@ export function PreviewPane(props: Props) {
             ⛶ {full ? t('fs.pv.exitFull') : t('fs.pv.full')}
           </button>
         </Tooltip>
-        {officeKind && !props.remote && (
+        {!compactBar && officeKind && !props.remote && (
           // 办公文档只读预览：用其他程序（WPS/Office 等）打开，菜单同「编辑」的外部程序选择
           <Tooltip content={t('fs.pv.openWithTitle')}>
             <button className="mini" onClick={(ev) => void openEditMenu(ev)}>
@@ -1288,7 +1465,7 @@ export function PreviewPane(props: Props) {
             </button>
           </Tooltip>
         )}
-        {isHtml && !props.remote && (
+        {!compactBar && isHtml && !props.remote && (
           // 沙箱预览有交互限制（外链 / 同源存储 / 弹窗等）：完整交互或调试用系统浏览器打开
           <Tooltip content={t('fs.pv.openInBrowserTitle')}>
             <button className="mini" onClick={openHtmlInBrowser}>
@@ -1335,7 +1512,7 @@ export function PreviewPane(props: Props) {
             </button>
           </Tooltip>
         )}
-        {(officeKind === 'docx' || officeKind === 'pdf') && officeToc.length > 0 && (
+        {!compactBar && (officeKind === 'docx' || officeKind === 'pdf') && officeToc.length > 0 && (
           // 办公文档目录（Word 标题 / PDF 内置书签）：开关左侧目录栏（同 md 全屏预览的目录栏）
           <Tooltip content={tocDockOpen ? t('fs.pv.tocDockHide') : t('fs.pv.tocDockShow')}>
             <button
@@ -1350,6 +1527,7 @@ export function PreviewPane(props: Props) {
             **只给文本**：图片这类没有"文本编辑"的意义（二进制文档更进不到预览——双击时就被拦下了）。
             改完不回读内容：文件在别的程序手里、什么时候保存我们不知道；用户自己按「刷新」即可。
             **预览态不显示**（用户要求）：目录按钮占这个位置，且看渲染稿时想编辑本就该先切回原文。 */}
+        {moreButton}
         {!target.img && !mdPreview && !officeKind && !target.media && !target.archive && (
           // 选择用哪个程序打开来编辑这个文件；改完回到这里按「刷新」即可看到变更
           <Tooltip content={t('fs.pv.editTitle')}>
@@ -1377,7 +1555,7 @@ export function PreviewPane(props: Props) {
             </span>
             <span className="grow" />
             {/* 编辑态大纲（非 md）：条目来自草稿源码，点一条让编辑器跳到那一行 */}
-            {!isMd && editOutlineItems.length > 0 && (
+            {!compactBar && !isMd && editOutlineItems.length > 0 && (
               <Tooltip content={t('fs.pv.outlineTitle')}>
                 <button
                   className={`mini${editOutlinePop ? ' primary' : ''}`}
@@ -1392,7 +1570,7 @@ export function PreviewPane(props: Props) {
               </Tooltip>
             )}
             {/* 编辑态目录（md）：条目来自草稿源码，点一条让编辑器跳到那一行 */}
-            {isMd && editTocItems.length > 0 && (
+            {!compactBar && isMd && editTocItems.length > 0 && (
               <Tooltip content={t('fs.pv.tocTitle')}>
                 <button
                   className={`mini${editTocPop ? ' primary' : ''}`}
@@ -1419,6 +1597,7 @@ export function PreviewPane(props: Props) {
                 ⛶ {full ? t('fs.pv.exitFull') : t('fs.pv.fullEdit')}
               </button>
             </Tooltip>
+            {moreButton}
             {/* 💾 保存（有修改才点亮；保存成功后留在编辑态，按钮自动变灰） */}
             <button
               className={`mini${editDirty ? ' primary' : ''}`}
@@ -1434,8 +1613,8 @@ export function PreviewPane(props: Props) {
           <>
             {/* Esc 退出全屏 ·  / ← 键返回列表 · / 搜索（图片可切换时提示改为 ← → 切换图片） */}
             <span className="dim small">
-              {full ? t('fs.pv.hintFull') : ''}
-              {target.img && props.imageNav ? t('fs.pv.hintImage') : t('fs.pv.hint')}
+              {!compactBar && full ? t('fs.pv.hintFull') : ''}
+              {!compactBar && (target.img && props.imageNav ? t('fs.pv.hintImage') : t('fs.pv.hint'))}
             </span>
             {/* ← 返回列表 */}
             <button className="mini" onClick={props.onClose}>{t('fs.pv.back')}</button>
@@ -1444,6 +1623,10 @@ export function PreviewPane(props: Props) {
         {editMenu && (
           /* mask：点菜单外面 = 不想编辑了，菜单关掉（用户实报：点其他地方菜单不消失） */
           <ContextMenu x={editMenu.x} y={editMenu.y} items={editMenu.items} onClose={() => setEditMenu(null)} mask />
+        )}
+        {/* 工具栏「更多」菜单（窄窗口收起低频按钮时） */}
+        {moreMenu && (
+          <ContextMenu x={moreMenu.x} y={moreMenu.y} items={moreItems} onClose={() => setMoreMenu(null)} mask />
         )}
         {/* 目录按钮右键菜单：固定后点正文/滚正文目录都不消失，并跟随当前章节 */}
         {tocPinMenu && (

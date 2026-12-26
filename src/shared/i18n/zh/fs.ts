@@ -699,6 +699,8 @@ export const fs = {
   'fs.pv.openInBrowserTitle': '用系统默认浏览器打开（完整交互 / 调试）',
   'fs.pv.viewRaw': '📄 查看原文',
   'fs.pv.previewToggle': '👁 预览',
+  // 预览工具栏窄窗口收起低频按钮的「更多」菜单
+  'fs.pv.more': '⋯ 更多',
   // md 预览正文布局：居中（与全屏同一阅读列）/ 靠左（铺满预览区）
   'fs.pv.mdLayoutCenter': '↔ 居中',
   'fs.pv.mdLayoutLeft': '⇤ 靠左',
