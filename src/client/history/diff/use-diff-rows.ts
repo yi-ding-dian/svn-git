@@ -179,6 +179,9 @@ export function useDiffRows(args: {
         if (l.type === 'ctx') rows.push({ no: l.leftNo, text: l.text, change: false, block: -1 });
         else if (l.type === 'del') rows.push({ no: l.leftNo, text: l.text, change: true, block: l.block, line: l });
         else if (l.type === 'add') {
+          // 与「显示全部」的 addAnchorLeft 同口径：配对成修改（mod）的新增行已在右栏以 M 显示、
+          // 左栏对应的删除行也以 M 承接，这里不能再插占位行，否则每个修改行都会多出一条多余的「+」
+          if (lineMarks.get(l) === 'mod') return;
           const idx = phCount.get(l.block) ?? 0;
           phCount.set(l.block, idx + 1);
           rows.push({ no: -l.block, text: '', change: true, block: l.block, line: l, ph: true, phIndex: idx });
@@ -210,7 +213,7 @@ export function useDiffRows(args: {
       for (const a of after.get(no) ?? []) rows.push({ no: -a.block, text: '', change: true, block: a.block, ph: true, phIndex: 0 });
     });
     return rows;
-  }, [versions, diffLines, showAll, addAnchorLeft]);
+  }, [versions, diffLines, lineMarks, showAll, addAnchorLeft]);
 
   /** 左栏渲染行（折叠后）：大块收起为前 COLLAPSE_HEAD 行 + 一行「+n 行（点击展开）」。
    *  左栏不参与展开，始终传 NEVER_EXPANDED。两栏折叠口径一致（共用 blockTotals）。 */
