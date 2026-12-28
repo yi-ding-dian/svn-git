@@ -55,7 +55,7 @@ export interface MenuServices {
   startBatchRename: (items: { rel: string; name: string; isDir: boolean; code: string }[]) => void;
   root?: string;
   setIgnoreTarget: (t: 'gitignore' | 'global' | 'exclude') => void;
-  ignoreFile: (t: { code: string; rel: string; name: string }) => void;
+  ignoreFile: (t: { code: string; rel: string; name: string; isDir: boolean }) => void;
   setIgnoreModal: (v: { dir: string }) => void;
   setUnignoreAsk: (v: { rel: string; name: string; isDir: boolean }) => void;
   setModuleIndexModal: (v: { md: string }) => void;

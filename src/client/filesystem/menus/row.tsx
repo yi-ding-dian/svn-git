@@ -15,6 +15,8 @@ import { archiveItems, clipItems, isRunnableScript, pasteItem, remoteTerminalIte
 /** 单选行右键菜单（ev 传入以便"查看历史"使用点击坐标提示无记录） */
 export function buildRowItems(row: { isDir: boolean; code: string; rel: string; name: string; treeConflicted?: boolean; codes?: string[] }, ev: React.MouseEvent, s: MenuServices): CtxMenuItem[] {
   const items: CtxMenuItem[] = [];
+  /** 加入忽略的默认规则（命令预览用）：git 按路径锚定 /rel（目录带尾斜杠），只忽略这一处、不波及别处同名文件 */
+  const ignorePat = s.repoType === 'git' ? `/${row.rel}${row.isDir ? '/' : ''}` : row.name;
   if (s.repoType === 'dir') {
     // 文件夹项目（无版本控制）：只给文件操作；随后的尾部公共项（打开方式/复制路径/粘贴落点）照常生效
     if (!row.isDir) {
@@ -158,11 +160,11 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
         // 摆出来等于把 git 的机制硬塞给 svn（用户实报"svn 有这个功能吗"）——svn 直接进确认弹窗
         submenu: s.repoType === 'git' ? [
           // 写入仓库 .gitignore——随仓库分发，其他用户拉取后同样被忽略（适合项目通用内容）
-          { icon: <IconIgnore />, label: '.gitignore', cmd: cmdOfRepo(s.repoType, 'ignore_add', { pattern: row.name }), title: t('fs.menu.ignoreGitignoreTitle'), action: () => { s.setIgnoreTarget('gitignore'); s.ignoreFile(row); } },
+          { icon: <IconIgnore />, label: '.gitignore', cmd: cmdOfRepo(s.repoType, 'ignore_add', { pattern: ignorePat }), title: t('fs.menu.ignoreGitignoreTitle'), action: () => { s.setIgnoreTarget('gitignore'); s.ignoreFile(row); } },
           // 写入全局忽略——仅本机生效、所有仓库统一，绝不随仓库分发（适合 record.md 等私人文件）
-          { icon: <IconIgnore />, label: '~/.gitignore_global', cmd: cmdOfRepo(s.repoType, 'ignore_add_global', { pattern: row.name }), title: t('fs.menu.ignoreGlobalTitle'), action: () => { s.setIgnoreTarget('global'); s.ignoreFile(row); } },
+          { icon: <IconIgnore />, label: '~/.gitignore_global', cmd: cmdOfRepo(s.repoType, 'ignore_add_global', { pattern: ignorePat }), title: t('fs.menu.ignoreGlobalTitle'), action: () => { s.setIgnoreTarget('global'); s.ignoreFile(row); } },
           // 写入仓库本地 exclude——仅本机、仅本仓库，绝不随仓库分发（适合本地测试数据）
-          { icon: <IconIgnore />, label: '.git/info/exclude', cmd: cmdOfRepo(s.repoType, 'ignore_add_exclude', { pattern: row.name }), title: t('fs.menu.ignoreExcludeTitle'), action: () => { s.setIgnoreTarget('exclude'); s.ignoreFile(row); } },
+          { icon: <IconIgnore />, label: '.git/info/exclude', cmd: cmdOfRepo(s.repoType, 'ignore_add_exclude', { pattern: ignorePat }), title: t('fs.menu.ignoreExcludeTitle'), action: () => { s.setIgnoreTarget('exclude'); s.ignoreFile(row); } },
         ] : undefined,
         action: s.repoType === 'git' ? undefined : () => s.ignoreFile(row),
       });
@@ -209,11 +211,11 @@ export function buildRowItems(row: { isDir: boolean; code: string; rel: string; 
           // svn 只有 svn:ignore 一种写法（同未版本化目录分支，见上）
           submenu: s.repoType === 'git' ? [
             // 写入仓库 .gitignore——随仓库分发，其他用户拉取后同样被忽略（适合项目通用内容）
-            { icon: <IconIgnore />, label: '.gitignore', cmd: cmdOfRepo(s.repoType, 'ignore_add', { pattern: row.name }), title: t('fs.menu.ignoreGitignoreTitle'), action: () => { s.setIgnoreTarget('gitignore'); s.ignoreFile(row); } },
+            { icon: <IconIgnore />, label: '.gitignore', cmd: cmdOfRepo(s.repoType, 'ignore_add', { pattern: ignorePat }), title: t('fs.menu.ignoreGitignoreTitle'), action: () => { s.setIgnoreTarget('gitignore'); s.ignoreFile(row); } },
             // 写入全局忽略——仅本机生效、所有仓库统一，绝不随仓库分发（适合 record.md 等私人文件）
-            { icon: <IconIgnore />, label: '~/.gitignore_global', cmd: cmdOfRepo(s.repoType, 'ignore_add_global', { pattern: row.name }), title: t('fs.menu.ignoreGlobalTitle'), action: () => { s.setIgnoreTarget('global'); s.ignoreFile(row); } },
+            { icon: <IconIgnore />, label: '~/.gitignore_global', cmd: cmdOfRepo(s.repoType, 'ignore_add_global', { pattern: ignorePat }), title: t('fs.menu.ignoreGlobalTitle'), action: () => { s.setIgnoreTarget('global'); s.ignoreFile(row); } },
             // 写入仓库本地 exclude——仅本机、仅本仓库，绝不随仓库分发（适合本地测试数据）
-            { icon: <IconIgnore />, label: '.git/info/exclude', cmd: cmdOfRepo(s.repoType, 'ignore_add_exclude', { pattern: row.name }), title: t('fs.menu.ignoreExcludeTitle'), action: () => { s.setIgnoreTarget('exclude'); s.ignoreFile(row); } },
+            { icon: <IconIgnore />, label: '.git/info/exclude', cmd: cmdOfRepo(s.repoType, 'ignore_add_exclude', { pattern: ignorePat }), title: t('fs.menu.ignoreExcludeTitle'), action: () => { s.setIgnoreTarget('exclude'); s.ignoreFile(row); } },
           ] : undefined,
           action: s.repoType === 'git' ? undefined : () => s.ignoreFile(row),
         });

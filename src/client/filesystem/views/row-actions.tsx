@@ -45,7 +45,7 @@ export function RowActions(props: {
   statusEnabled?: boolean;
   onDiff: (rel: string) => void;
   onAction: (op: 'add' | 'revert' | 'delete' | 'commit', rel: string, keep?: boolean) => void;
-  onIgnore: (e: { code: string; rel: string; name: string }) => void;
+  onIgnore: (e: { code: string; rel: string; name: string; isDir: boolean }) => void;
   onSvnLock: (rel: string, action: 'lock' | 'unlock') => void;
   onLog: (rel: string, isDir?: boolean) => void;
 }) {

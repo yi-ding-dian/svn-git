@@ -2707,8 +2707,8 @@ export function FsView(props: Props) {
           }
         >
           <div className="dim small" style={{ marginBottom: 8, wordBreak: 'break-all' }}>
-            {/* 加入忽略规则（默认当前文件名）： */}
-            {t('fs.ignoreAsk.hintPre')}<span className="mono">{ignoreAsk.rel}</span>
+            {/* 加入忽略规则（默认当前文件名）： / 加入忽略规则（默认按路径锚定，/ 开头只忽略这一处，别处同名文件不受影响）： */}
+            {props.repoType === 'git' ? t('fs.ignoreAsk.hintPreGit') : t('fs.ignoreAsk.hintPre')}<span className="mono">{ignoreAsk.rel}</span>
           </div>
           {ignorePlan && ignorePlan !== 'loading' && (
             <div className="small" style={{ marginBottom: 8, wordBreak: 'break-all', color: ignorePlan.degraded ? 'var(--warn)' : undefined }}>

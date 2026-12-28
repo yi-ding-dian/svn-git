@@ -438,6 +438,7 @@ export const fs = {
   'fs.ignoreAsk.title': '⚠ 加入忽略（写入 {where}）',
   'fs.ignoreAsk.svnWhere': 'svn:ignore 属性 · 挂在最近的已加入版本库的目录，提交后随仓库分发',
   'fs.ignoreAsk.hintPre': '加入忽略规则（默认当前文件名）：',
+  'fs.ignoreAsk.hintPreGit': '加入忽略规则（默认按路径锚定，/ 开头只忽略这一处，别处同名文件不受影响）：',
   'fs.ignoreAsk.degraded': '⚠ svn 的忽略规则不能带路径：{rel} 所在目录尚未加入版本库，只能忽略整个 {rule}（写入 {target}）。想只忽略这一个，请先把该目录「添加到版本库」。',
   'fs.ignoreAsk.willWrite': '规则将写入：',
   'fs.ignoreAsk.ruleLabel': '规则',

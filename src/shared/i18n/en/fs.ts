@@ -437,6 +437,7 @@ export const fs = {
   'fs.ignoreAsk.title': '⚠ Ignore (writes to {where})',
   'fs.ignoreAsk.svnWhere': 'svn:ignore property · attached to the nearest directory already in the repository; distributed after commit',
   'fs.ignoreAsk.hintPre': 'Ignore rule (defaults to the current file name):',
+  'fs.ignoreAsk.hintPreGit': 'Ignore rule (defaults to the anchored path; a leading / matches only this location, same-named files elsewhere are unaffected):',
   'fs.ignoreAsk.degraded': '⚠ svn ignore rules cannot contain paths: the directory containing {rel} is not yet in the repository, so the whole {rule} will be ignored instead (written to {target}). To ignore only this item, first add that directory to the repository.',
   'fs.ignoreAsk.willWrite': 'The rule will be written to:',
   'fs.ignoreAsk.ruleLabel': 'Rule',

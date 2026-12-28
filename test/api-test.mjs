@@ -592,6 +592,46 @@ src/
     const c3Rm = await post('/api/ignore-remove', { path: '', pattern: 'api-cyc2-demo.txt' });
     check('跨档取反清理', c3Rm.code === 200 && c3Rm.body.ok === true, `msg=${c3Rm.body.message}`);
   }
+  // ---------- 9b. 锚定忽略规则 /rel：只忽略那一处（复制到子目录的副本不受影响，目录也不因全忽略变 I） ----------
+  {
+    const gif = path.join(GIT_DIR, '.gitignore');
+    const giBackup = fs.readFileSync(gif, 'utf8');
+    const anchorDir = path.join(GIT_DIR, 'api-anchor-dir');
+    fs.writeFileSync(path.join(GIT_DIR, 'api-anchor-demo.txt'), 'root');
+    fs.mkdirSync(anchorDir, { recursive: true });
+    fs.writeFileSync(path.join(anchorDir, 'api-anchor-demo.txt'), 'copy');
+    const a1 = await post('/api/ignore', { path: '', pattern: '/api-anchor-demo.txt' });
+    check('锚定-1 规则写入成功', a1.code === 200 && a1.body.ok === true, `msg=${a1.body.message}`);
+    const igRoot = await run('git', ['check-ignore', '-q', '--', 'api-anchor-demo.txt'], { cwd: GIT_DIR });
+    const igSub = await run('git', ['check-ignore', '-q', '--', 'api-anchor-dir/api-anchor-demo.txt'], { cwd: GIT_DIR });
+    check('锚定-2 只命中根目录那一处（子目录同名副本不忽略）', igRoot.code === 0 && igSub.code === 1, `root=${igRoot.code} sub=${igSub.code}`);
+    const fsRoot = await get('/api/fs?dir=');
+    const rootEntry = fsRoot.body.entries?.find((e) => e.name === 'api-anchor-demo.txt');
+    const dirEntry = fsRoot.body.entries?.find((e) => e.name === 'api-anchor-dir');
+    const fsSub = await get('/api/fs?dir=api-anchor-dir');
+    const subEntry = fsSub.body.entries?.find((e) => e.name === 'api-anchor-demo.txt');
+    check(
+      '锚定-3 文件显示 I、子目录仍为 ?（不因全忽略变 I）、副本为 ?',
+      rootEntry?.code === 'I' && dirEntry?.code === '?' && subEntry?.code === '?',
+      `root=${rootEntry?.code} dir=${dirEntry?.code} sub=${subEntry?.code}`,
+    );
+    // 取消忽略写 !rel，再忽略 /rel：两种否定写法都要被清掉，且 git 判定确实忽略（! 行不能留下反覆盖）
+    const a2 = await post('/api/unignore', { path: 'api-anchor-demo.txt' });
+    const a3 = await post('/api/ignore', { path: '', pattern: '/api-anchor-demo.txt' });
+    const giLines = fs.readFileSync(gif, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l.includes('api-anchor-demo'));
+    const igAgain = await run('git', ['check-ignore', '-q', '--', 'api-anchor-demo.txt'], { cwd: GIT_DIR });
+    check(
+      '锚定-4 取消忽略→再忽略生效（否定行已清、git 判定忽略）',
+      a2.code === 200 && a2.body.ok === true && a3.code === 200 && a3.body.ok === true &&
+        giLines.length === 1 && giLines[0] === '/api-anchor-demo.txt' && igAgain.code === 0,
+      `lines=${JSON.stringify(giLines)} checkIgnore=${igAgain.code} msg=${a3.body.message}`,
+    );
+    const a4 = await post('/api/ignore-remove', { path: '', pattern: '/api-anchor-demo.txt' });
+    check('锚定-5 规则清理', a4.code === 200 && a4.body.ok === true, `msg=${a4.body.message}`);
+    fs.rmSync(path.join(GIT_DIR, 'api-anchor-demo.txt'), { force: true });
+    fs.rmSync(anchorDir, { recursive: true, force: true });
+    fs.writeFileSync(gif, giBackup);
+  }
   // ---------- 10. 目录全忽略 → I（.claude 场景：目录名不命中规则,内部文件全部被忽略） ----------
   {
     const gif = path.join(GIT_DIR, '.gitignore');

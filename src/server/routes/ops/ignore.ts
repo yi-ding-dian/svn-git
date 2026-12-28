@@ -52,12 +52,24 @@ function writeIgnoreLines(file: string, lines: string[], enc: TextEncoding): voi
   fs.writeFileSync(file, encodeText(lines.join('\n') + '\n', enc));
 }
 
+/** 同一条规则可能出现的否定行写法：加入忽略写 `/rel`（锚定仓库根），取消忽略写 `!rel`（裸名/路径）——
+ *  `/rel` 与 `rel` 在 git 里指向同一路径，清否定行时两种写法都要认：漏掉任一种，`!` 行留在后面
+ *  反而覆盖正规则，导致「取消忽略 → 再忽略」实际没忽略回去。 */
+function negationForms(pattern: string): Set<string> {
+  const base = pattern.replace(/^\/+/, '');
+  const noSlash = base.replace(/\/+$/, '');
+  return new Set([`!${pattern}`, `!${base}`, `!/${base}`, `!${noSlash}`, `!/${noSlash}`]);
+}
+
 function appendIgnoreLine(file: string, pattern: string): boolean {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const { lines, enc } = fs.existsSync(file) ? readIgnoreLines(file) : { lines: [] as string[], enc: 'utf-8' as TextEncoding };
-  if (!pattern.startsWith('!') && lines.some((l) => l.trim() === '!' + pattern)) {
-    writeIgnoreLines(file, [...lines.filter((l) => { const t = l.trim(); return t !== pattern && t !== '!' + pattern; }), pattern], enc);
-    return true;
+  if (!pattern.startsWith('!')) {
+    const negs = negationForms(pattern);
+    if (lines.some((l) => negs.has(l.trim()))) {
+      writeIgnoreLines(file, [...lines.filter((l) => { const t = l.trim(); return t !== pattern && !negs.has(t); }), pattern], enc);
+      return true;
+    }
   }
   if (lines.some((l) => l.trim() === pattern)) return false;
   writeIgnoreLines(file, [...lines.filter((l) => l.trim()), pattern], enc);
@@ -69,8 +81,9 @@ function appendIgnoreLine(file: string, pattern: string): boolean {
 function removeNegationLine(file: string, pattern: string): void {
   if (pattern.startsWith('!') || !fs.existsSync(file)) return;
   const { lines, enc } = readIgnoreLines(file);
-  if (lines.some((l) => l.trim() === '!' + pattern)) {
-    writeIgnoreLines(file, lines.filter((l) => { const t = l.trim(); return t && t !== '!' + pattern; }), enc);
+  const negs = negationForms(pattern);
+  if (lines.some((l) => negs.has(l.trim()))) {
+    writeIgnoreLines(file, lines.filter((l) => { const t = l.trim(); return t && !negs.has(t); }), enc);
   }
 }
 

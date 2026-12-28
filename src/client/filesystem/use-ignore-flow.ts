@@ -10,6 +10,7 @@ export interface IgnoreAsk {
   code: string;
   rel: string;
   name: string;
+  isDir: boolean;
 }
 export interface UnignoreAsk {
   rel: string;
@@ -59,13 +60,16 @@ export function useIgnoreFlow(opts: {
   };
 
   /**
-   * 打开「加入忽略」弹窗（预填当前文件名作为规则）。
+   * 打开「加入忽略」弹窗（git 预填按路径锚定的规则 /rel，svn 预填条目名）。
+   * git：未锚定的裸名（如 record.md）会命中**任意层级**的同名文件——忽略的文件复制粘贴进新建目录后，
+   * 副本和目录本身都会变成 I（用户实报）；`/rel` 相对仓库根本地化，只有这一处被忽略，复制到别处是 ?。
    * svn 先向后端要「预案」：规则不能带路径，目标在未版本化目录里时会退化成忽略整段
    * （如右键 dist/bundle.js → 实际写 dist）。问清楚再预填，用户点确认前就知道会写入什么，
    * 不再出现「填了 A 却写入 B、点完才从 toast 得知」。
    */
   const ignoreFile = (e: IgnoreAsk) => {
-    setIgnorePattern(e.name);
+    const rel = e.rel.replace(/^\/+/, ''); // 归一：仓库相对路径不带前导斜杠
+    setIgnorePattern(optsRef.current.repoType === 'git' ? `/${rel}${e.isDir ? '/' : ''}` : e.name);
     setIgnoreAsk(e);
     setIgnorePlan(null);
     if (optsRef.current.repoType !== 'svn') return;
