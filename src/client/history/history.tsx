@@ -25,6 +25,21 @@ function subjectOf(msg: string): string {
   return nl < 0 ? msg : msg.slice(0, nl);
 }
 
+/** 长路径紧凑显示：优先保留文件名，向前尽量多保留几级目录，前面用 …/ 省略。
+ *  例：ConfigureTool/.../eFileModel/devicemodelexport.cpp → …/eFileModel/devicemodelexport.cpp
+ *  （只影响显示，完整路径仍挂在 title 里） */
+function tailPath(p: string, max = 56): string {
+  if (p.length <= max) return p;
+  const segs = p.split('/');
+  let out = segs[segs.length - 1];
+  for (let i = segs.length - 2; i >= 0; i--) {
+    const next = `${segs[i]}/${out}`;
+    if (next.length + 2 > max) break; // 给 '…/' 预留 2 个字符
+    out = next;
+  }
+  return out.length + 2 <= max ? `…/${out}` : out; // 文件名本身超长时交给 CSS 兜底
+}
+
 /** 「下载此版本」：先 check=1 探一下（该版本有没有内容、服务端报什么错），
  *  过了再触发浏览器直链下载 —— 否则错误会变成 revision-download.json 被下下来。
  *  下载本身仍是 attachment 直链，不用 fetch + Blob：目录 zip 可能很大，交给浏览器流式落盘。 */
@@ -382,20 +397,43 @@ export function HistoryView(props: Props) {
 
   return (
     <div style={{ display: 'flex', gap: 14, height: '100%', minHeight: 0 }}>
-      <div style={{ width: `${leftRatio}%`, flex: '0 0 auto', display: 'flex', flexDirection: 'column', minWidth: 220 }}>
-        <div className="row dim" style={{ marginBottom: 8, gap: 8 }}>
-          {/* 历史:  / 全部提交 */}
-          {t('hist.title')}{props.path ? <span>{props.path}</span> : t('hist.allCommits')}
+      <div style={{ width: `${leftRatio}%`, flex: '0 0 auto', display: 'flex', flexDirection: 'column', minWidth: 220, overflow: 'hidden' }}>
+        <div className="row dim" style={{ marginBottom: 8, gap: 8, minWidth: 0, flexShrink: 0 }}>
+          {/* 历史:  / 全部提交（nowrap + 不收缩：否则会被长路径压成竖排换行） */}
+          <span className="nowrap" style={{ flexShrink: 0 }}>{t('hist.title')}</span>
+          {props.path ? (
+            // 长路径：优先显示文件名（tailPath 尾部保留，前面 …/ 省略），
+            // 更窄时用 direction:rtl + bdi 让 CSS 省略号也落在左侧，文件名始终可见；
+            // 完整路径挂 title
+            <span
+              className="mono"
+              title={props.path}
+              style={{
+                flex: '1 1 auto',
+                minWidth: 60,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                direction: 'rtl',
+                textAlign: 'left',
+              }}
+            >
+              <bdi>{tailPath(props.path)}</bdi>
+            </span>
+          ) : (
+            <span className="nowrap" style={{ flexShrink: 0 }}>{t('hist.allCommits')}</span>
+          )}
           {!filterQ && logs && (
-            <span className="small" style={{ color: 'var(--dim)' }}>
+            <span className="small nowrap" style={{ color: 'var(--dim)', flexShrink: 0 }}>
               （{loadingMore ? shownLen : logs.length}{total > (loadingMore ? shownLen : logs.length) ? `/${total}` : ''}）
             </span>
           )}
-          {filterQ && <span className="small" style={{ color: 'var(--warn)' }}>{visibleLogs.length}/{logs?.length ?? 0}</span>}
+          {filterQ && <span className="small nowrap" style={{ color: 'var(--warn)', flexShrink: 0 }}>{visibleLogs.length}/{logs?.length ?? 0}</span>}
           {/* 「更多」单按钮：点击下拉选择 600/1200/全部（追加式加载到列表底部） */}
           {logs && !exhausted && ((total > 0 && logs.length < total) || (total === 0 && logs.length >= PAGE)) && (
             <button
-              className="mini"
+              className="mini nowrap"
+              style={{ flexShrink: 0 }}
               disabled={loadingMore}
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
@@ -410,17 +448,17 @@ export function HistoryView(props: Props) {
           )}
           {logs && exhausted && total === 0 && logs.length >= PAGE && (
             // 已全部加载
-            <span className="dim small">{t('hist.allLoaded')}</span>
+            <span className="dim small nowrap" style={{ flexShrink: 0 }}>{t('hist.allLoaded')}</span>
           )}
           <span className="grow" />
-          {/* 模糊过滤：按消息/作者/版本号实时过滤提交列表 */}
+          {/* 模糊过滤：按消息/作者/版本号实时过滤提交列表（窄栏时允许收缩，不把整行挤爆） */}
           <input
             type="text"
             // 🔍 过滤提交（消息/作者/版本号）…
             placeholder={t('hist.filterPlaceholder')}
             value={filterQ}
             onChange={(e) => setFilterQ(e.target.value)}
-            style={{ width: 220, fontSize: 12 }}
+            style={{ flex: '0 1 220px', minWidth: 60, fontSize: 12 }}
           />
         </div>
         {error && (
