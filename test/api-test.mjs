@@ -226,6 +226,26 @@ try {
     fs.rmSync(path.join(GIT_DIR, d), { recursive: true, force: true });
   }
 
+  // ---------- 4b2. 被忽略条目要补 I（回归：根目录 light 加载 + fs-status 补状态，被忽略项显示成干净 ✓） ----------
+  {
+    const gi = path.join(GIT_DIR, '.gitignore');
+    const giBefore = fs.existsSync(gi) ? fs.readFileSync(gi, 'utf8') : '';
+    const ignFile = 'api-ignored.md';
+    const ignDir = 'api-ignored-dir';
+    fs.writeFileSync(gi, `${giBefore}${giBefore && !giBefore.endsWith('\n') ? '\n' : ''}${ignFile}\n`);
+    fs.writeFileSync(path.join(GIT_DIR, ignFile), 'x'); // 根目录下被忽略的文件（名字命中 .gitignore）
+    fs.mkdirSync(path.join(GIT_DIR, ignDir), { recursive: true });
+    fs.writeFileSync(path.join(GIT_DIR, ignDir, ignFile), 'x'); // 目录名不命中规则，内部全部被忽略
+    const st = await get('/api/fs-status?dir=&deep=1&force=1');
+    const byPath = new Map((st.body.items ?? []).map((i) => [i.path, i.code]));
+    check('被忽略文件：/api/fs-status 返回 I（不再显示成干净 ✓）', byPath.get(ignFile) === 'I', `got=${byPath.get(ignFile)}`);
+    check('只含被忽略文件的目录：/api/fs-status 返回 I', byPath.get(ignDir) === 'I', `got=${byPath.get(ignDir)}`);
+    // 清理：恢复 .gitignore、删掉忽略项
+    fs.writeFileSync(gi, giBefore);
+    fs.rmSync(path.join(GIT_DIR, ignDir), { recursive: true, force: true });
+    fs.rmSync(path.join(GIT_DIR, ignFile), { force: true });
+  }
+
   // ---------- 4c. 历史解析重命名（git log 输出 R100\t旧\t新） ----------
   {
     const headBefore = (await run('git', ['rev-parse', 'HEAD'], { cwd: GIT_DIR })).stdout.trim();

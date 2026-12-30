@@ -486,6 +486,39 @@ export async function handle(ctx: Ctx): Promise<boolean> {
           if (await gitIgnore.isIgnored(rel, name)) continue;
           items.push({ path: childRel, code: '?' });
         }
+        // 被忽略条目（I）：git status 默认不报 ignored（要 --ignored 才报），而仓库根目录不拉
+        // /api/fs 完整数据（整仓 status 太大），被忽略的文件/目录在 fs-status 里补不上 I 就会被
+        // 渲染成「干净 ✓」（用户实报：根目录 record/ 里只有被 .gitignore 的 record.md 命中，却显示 √）。
+        // 只补当前目录的直接子项（目录角标聚合只用变更码，深层被忽略项不参与）。
+        // 忽略判定按目录缓存，先把「当前目录 + 无状态子目录」合批预取，避免每项各 spawn 一次 git。
+        const rest: { name: string; childRel: string; isDir: boolean }[] = [];
+        try {
+          for (const name of fs.readdirSync(abs)) {
+            if (name === '.git' || name === '.svn') continue;
+            const childRel = rel ? `${rel}/${name}` : name;
+            // 已有状态条目（已跟踪/未跟踪/变更）或子树里有条目 → 不是忽略项，绝不标 I
+            if (items.some((i) => i.path === childRel || i.path.startsWith(childRel + '/'))) continue;
+            let isDir = false;
+            try {
+              isDir = fs.statSync(path.join(abs, name)).isDirectory();
+            } catch {
+              /* 失效软链等读不到：只按名字判忽略 */
+            }
+            rest.push({ name, childRel, isDir });
+          }
+        } catch {
+          /* 目录读不到：不补 I */
+        }
+        if (rest.length > 0) {
+          await gitIgnore.prefetch([rel, ...rest.filter((r) => r.isDir).map((r) => r.childRel)]);
+          for (const r of rest) {
+            let ignored = await gitIgnore.isIgnored(rel, r.name);
+            // 目录名没被规则命中、但内部条目全部被忽略（如 .claude/ 只含 *.local.json）→ 整体 I
+            // （与 /api/fs 完整数据同口径；record/ 里只有一个被忽略的 record.md 就靠这一条）
+            if (!ignored && r.isDir) ignored = await gitIgnore.allIgnored(r.childRel);
+            if (ignored) items.push({ path: r.childRel, code: 'I' });
+          }
+        }
       }
     }
     sendJson(res, 200, {

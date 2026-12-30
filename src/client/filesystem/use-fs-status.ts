@@ -42,7 +42,7 @@ export function useFsStatus(opts: {
         const CODES_ORDER = ['M', 'A', 'D', 'C', 'R', '!', 'U', '~'];
         const rank: Record<string, number> = { C: 10, '!': 9, D: 8, M: 7, A: 6, R: 5, '~': 4, U: 3 };
         /** 目录深聚合：状态码集合 + 变更项数。
-         *  口径与 /api/fs 完整数据一致：子项未版本化 '?' 与外部引用 'X' 不计入数量；
+         *  口径与 /api/fs 完整数据一致：子项未版本化 '?'、已忽略 'I' 与外部引用 'X' 不计入数量；
          *  目录自身码（?/I/D 等）优先，内部操作码并入集合。 */
         const dirAgg = (rel: string, own?: string) => {
           const prefix = rel + '/';
@@ -50,7 +50,7 @@ export function useFsStatus(opts: {
           let count = 0;
           for (const [p, c] of codes) {
             if (!p.startsWith(prefix)) continue;
-            if (!c || c === ' ' || c === 'none' || c === '?' || c === 'X') continue;
+            if (!c || c === ' ' || c === 'none' || c === '?' || c === 'X' || c === 'I') continue;
             count++;
             ops.add(c);
           }
@@ -157,7 +157,8 @@ export function useFsStatus(opts: {
         const selfOps = new Set<string>();
         if (deep) {
           for (const c of codes.values()) {
-            if (!c || c === ' ' || c === 'none' || c === '?' || c === 'X') continue;
+            // 'I' 同 '?' / 'X'：忽略项不是变更，不能算进父目录的角标与变更数
+            if (!c || c === ' ' || c === 'none' || c === '?' || c === 'X' || c === 'I') continue;
             selfCount++;
             selfOps.add(c);
             if ((rank[c] ?? -1) > (rank[selfCode] ?? -1)) selfCode = c;
