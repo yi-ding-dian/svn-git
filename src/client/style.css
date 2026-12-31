@@ -1836,6 +1836,18 @@ body.resizing .sb-resizer-grip { opacity: 0; }
 .act.R { color: var(--ok); }
 .act.C { color: var(--err); }
 .act.U { color: var(--accent); }
+/* 历史详情头部：改动 N 个文件 + 各状态数量（M4 / D1…）小胶囊。
+   颜色沿用同名 .act.M/A/D/R/C/U 的语义色，底色用 currentColor 调淡，深浅主题通用。
+   对齐用 inline + inline-block（vertical-align: baseline）：字母底与「改动 N 个文件」的中文底
+   同一条基线（原先 inline-flex + align-items:center 按中线对齐，11px 的胶囊字母浮在中文上面） */
+.commit-stat { flex-shrink: 0; font-size: 12px; white-space: nowrap; }
+.commit-stat .c {
+  /* vertical-align 用长度微调 1px：11px 胶囊的字体降部比 12px 中文小，纯 baseline 对齐后
+     字母底仍比中文底高 1px（浏览器实测），下移这 1px 才真正齐平 */
+  display: inline-block; vertical-align: -1px; margin-left: 4px;
+  font-size: 11px; font-weight: 700; line-height: 1; padding: 3px 6px; border-radius: 5px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
 /* ---------- SVN 仓库浏览（远程树） ---------- */
 .repo-arrow { flex: 0 0 14px; text-align: center; color: var(--dim); font-size: 11px; }
 .repo-row.active { background: var(--panel2); outline: 1px solid var(--accent); border-radius: 6px; }

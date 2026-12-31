@@ -35,6 +35,8 @@ export const hist = {
   'hist.expandLines': '展开全文（共 {n} 行）▼',
   'hist.changedFiles': '变更文件（点击查看 diff）：',
   'hist.mergeStatTip': '合并提交：显示相对第一父（本次合入当前分支）的文件数，点开可看差异',
+  'hist.statCount': '改动 {n} 个文件',
+  'hist.statTip': '本提交改动的文件总数与各状态数量（M 修改 / A 新增 / D 删除 / R 替换或重命名 / C 复制）',
   'hist.noChanged': '无文件变更',
   'hist.viewFullDiff': '查看本次提交完整 diff',
   // ---- 文件变动详情弹窗（左侧文件列表 + 右侧差异）----

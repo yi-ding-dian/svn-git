@@ -168,6 +168,18 @@ try {
   check('按钮高度 ≤ 24px（不再超出容器）', btn.h <= 24, `(实测 ${btn.h}px)`);
   check('按钮未上溢面板顶部', btn.top >= btn.outerTop - 0.5, `(按钮 top=${btn.top} vs 面板 top=${btn.outerTop})`);
 
+  console.log('== 详情头部改动统计（改动 N 个文件 + M/A/D 徽章）==');
+  {
+    const stat = await page.locator('[data-commit-stat]').first().innerText().catch(() => '');
+    const total = Number((stat.match(/改动\s*(\d+)\s*个文件/) ?? [])[1] ?? -1);
+    const fileRows = await page.locator('.changed .changed-row').count(); // 不含底部「查看完整 diff」行
+    const chips = await page.locator('[data-commit-stat] .c').allInnerTexts();
+    const chipSum = chips.reduce((n, s) => n + Number((s.match(/\d+$/) ?? ['0'])[0]), 0);
+    check('统计块存在且带状态徽章', total > 0 && chips.length > 0, `(${stat.replace(/\s+/g, ' ').trim()})`);
+    check('总数 = 下方变更文件行数', total === fileRows, `(头部 ${total} vs 列表 ${fileRows})`);
+    check('各徽章数量之和 = 总数', chipSum === total, `(徽章 ${chips.join(' ')} 合计 ${chipSum})`);
+  }
+
   console.log('== 主题气泡（回归：自定义主题切回内置后 inline 变量残留）==');
   await page.locator('.theme-more').click();
   await page.waitForTimeout(600);

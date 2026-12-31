@@ -287,6 +287,17 @@ export function HistoryView(props: Props) {
   const detailMsgLines = detailMsg ? detailMsg.split('\n').length : 0;
   const detailMsgLong = detailMsgLines > 6;
   const detailMsgOpen = msgExpanded || !detailMsgLong;
+  /** 详情头部「改动 N 个文件」各状态数量（M4 / D1…）：固定顺序 M→A→D→R→C→U，0 不列；
+   *  未知字母（SVN 的替换等）排在后面按原字母显示。总数直接用 sel.changed.length，
+   *  与左栏列表行的数字、下方「变更文件」列表同源（历史按路径过滤时同样是过滤后的） */
+  const changedStat = useMemo(() => {
+    const order = ['M', 'A', 'D', 'R', 'C', 'U'];
+    const counts = new Map<string, number>();
+    for (const c of sel?.changed ?? []) counts.set(c.action, (counts.get(c.action) ?? 0) + 1);
+    const known = order.filter((a) => counts.has(a));
+    const extra = [...counts.keys()].filter((a) => !order.includes(a) && a.trim() !== '');
+    return [...known, ...extra].map((a) => ({ action: a, n: counts.get(a) ?? 0 }));
+  }, [sel]);
   /** 当前详情对应的提交 / 本提交是否已做过「自动展开」判断（用户手动收起后不再自动展开） */
   const shownRevRef = useRef<string | null>(null);
   const autoDecidedRevRef = useRef<string | null>(null);
@@ -580,6 +591,18 @@ export function HistoryView(props: Props) {
             <div className="row" style={{ marginBottom: 10, flexShrink: 0 }}>
               <span className="rev" style={{ fontSize: 15 }}>{sel.rev}</span>
               <span className="dim">{sel.author} · {sel.date}</span>
+              {/* 改动 {n} 个文件 + 各状态数量（M4 / D1…）：一眼看出这次提交改了多少、改的什么性质；
+                  空变更（无文件改动的合并提交）不显示，避免出现「改动 0 个文件」 */}
+              {sel.changed.length > 0 && (
+                <Tooltip content={t('hist.statTip')}>
+                  <span data-commit-stat="" className="commit-stat" style={{ marginLeft: 10 }}>
+                    <span className="dim">{t('hist.statCount', { n: sel.changed.length })}</span>
+                    {changedStat.map((s) => (
+                      <span key={s.action} className={`c act ${s.action}`}>{`${s.action}${s.n}`}</span>
+                    ))}
+                  </span>
+                </Tooltip>
+              )}
               <span className="grow" />
             </div>
             {/* 提交说明：优先用完整说明（%B，保留换行/分段），未拉到前回退列表里的 %s 标题。
